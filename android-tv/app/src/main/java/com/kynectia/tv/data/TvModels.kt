@@ -24,6 +24,9 @@ data class TvSessionStatus(
     val pinCode: String,
     val isPaired: Boolean = false,
     val pairedAthleteName: String? = null,
+    val pairedAthleteEmail: String? = null,
+    val pairedAthleteId: Int? = null,
+    val userRoutines: List<WorkoutRoutine>? = null,
     val state: TvLiveWorkoutState? = null,
     val rotateCount: Int = 0,
     val orientation: String? = null

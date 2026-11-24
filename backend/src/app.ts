@@ -41,12 +41,13 @@ export const createApp = (): Application => {
     })
   );
 
-  // 2. Rate Limiting general para la API
+  // 2. Rate Limiting general para la API (las rutas /tv/ de sincronización en tiempo real están exentas)
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 1000,
+    max: 10000,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => req.originalUrl.includes('/tv/'),
     message: { success: false, message: 'Demasiadas solicitudes desde esta IP, por favor intenta más tarde.' },
   });
   app.use(limiter);

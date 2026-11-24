@@ -46,6 +46,9 @@ object TvSessionStorage {
             ?.putBoolean(KEY_IS_PAIRED, isPaired)
             ?.putString(KEY_ATHLETE_NAME, athleteName)
             ?.apply()
+        if (!athleteName.isNullOrBlank()) {
+            TvOfflineCacheStorage.saveLastConnectedAccount(athleteName)
+        }
     }
 
     fun updatePairedStatus(isPaired: Boolean, athleteName: String?) {
@@ -53,6 +56,7 @@ object TvSessionStorage {
         editor.putBoolean(KEY_IS_PAIRED, isPaired)
         if (athleteName != null) {
             editor.putString(KEY_ATHLETE_NAME, athleteName)
+            TvOfflineCacheStorage.saveLastConnectedAccount(athleteName)
         }
         editor.apply()
     }
@@ -81,5 +85,10 @@ object TvSessionStorage {
 
     fun hasSavedSession(): Boolean {
         return getSession() != null
+    }
+
+    fun isAccountLinked(): Boolean {
+        val s = getSession() ?: return false
+        return s.isPaired && !s.athleteName.isNullOrBlank()
     }
 }

@@ -107,7 +107,7 @@ fun TvCastDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = if (isConnected) "VINCULADO A PANTALLA TV" else "TRANSMITIR A ANDROID TV",
+                    text = if (isConnected) "SESIÓN INICIADA EN TV" else "INICIAR SESIÓN EN ANDROID TV",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
                     color = if (isConnected) CianTech else TextPrimary,
@@ -118,9 +118,9 @@ fun TvCastDialog(
 
                 Text(
                     text = if (isConnected)
-                        "La rutina y los temporizadores se sincronizan en vivo en tu Android TV"
+                        "Sesión vinculada como $athleteName. Puedes entrenar de forma independiente en la TV o usarla como monitor en vivo."
                     else
-                        "Sigue tu rutina con temporizadores gigantes en tu televisor de sala o gimnasio",
+                        "Escanea el código QR en tu televisor para iniciar sesión con tu cuenta ($athleteName) y transferir tus rutinas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -157,9 +157,16 @@ fun TvCastDialog(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Atleta emisor: $athleteName",
+                                text = "Usuario logueado: $athleteName",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Vinculación fija activa: No es posible vincular otra pantalla hasta que cierres la sesión manualmente en esta TV.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KynectiaOrange,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -214,7 +221,7 @@ fun TvCastDialog(
                     ) {
                         Icon(Icons.Default.TvOff, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Desconectar de Pantalla", fontWeight = FontWeight.Bold)
+                        Text("Cerrar Sesión en TV", fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))

@@ -41,8 +41,10 @@ interface TvSession {
   createdAt: number;
   expiresAt: number;
   isPaired: boolean;
+  pairedAthleteId?: number;
   pairedAthleteName?: string;
   pairedAthleteEmail?: string;
+  userRoutines?: any[];
   currentState?: TvWorkoutState;
   pendingCommands?: TvRemoteCommand[];
   rotateCount?: number;
@@ -74,7 +76,8 @@ function loadSessionsFromDisk() {
       const list = JSON.parse(data) as TvSession[];
       const now = Date.now();
       for (const s of list) {
-        if (s && s.sessionId && s.expiresAt > now) {
+        // Las sesiones vinculadas a una cuenta permanecen indefinidamente hasta cierre manual de sesión
+        if (s && s.sessionId && (s.isPaired || s.expiresAt > now)) {
           tvSessions.set(s.sessionId, s);
           if (s.pinCode) {
             pinIndex.set(s.pinCode, s.sessionId);
@@ -90,12 +93,12 @@ function loadSessionsFromDisk() {
 // Cargar sesiones persistentes al iniciar el servidor
 loadSessionsFromDisk();
 
-// Limpieza periódica de sesiones realmente expiradas (vigencia extendida de 30 días para recordar conexión)
+// Limpieza periódica de sesiones no vinculadas expiradas (las vinculadas son permanentes hasta sign out)
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
   let changed = false;
   for (const [id, session] of tvSessions.entries()) {
-    if (session.expiresAt < now) {
+    if (!session.isPaired && session.expiresAt < now) {
       pinIndex.delete(session.pinCode);
       tvSessions.delete(id);
       changed = true;
@@ -119,8 +122,8 @@ export class TvService {
 
     const sessionId = `tv_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const now = Date.now();
-    // 30 días de vigencia para recordar la conexión hasta desconexión manual
-    const expiresAt = now + 30 * 24 * 60 * 60 * 1000;
+    // 24 horas de vigencia para el PIN/QR pendiente de vinculación
+    const expiresAt = now + 24 * 60 * 60 * 1000;
 
     const qrPayload = JSON.stringify({
       app: 'kynectia',
@@ -145,53 +148,112 @@ export class TvService {
     return session;
   }
 
-  static pairWithPin(pinCode: string, athleteName?: string, athleteEmail?: string): TvSession | null {
+  static pairWithPin(
+    pinCode: string,
+    athleteName?: string,
+    athleteEmail?: string,
+    athleteId?: number,
+    userRoutines?: any[]
+  ): TvSession | null {
     const sessionId = pinIndex.get(pinCode.trim());
     if (!sessionId) return null;
 
     const session = tvSessions.get(sessionId);
-    if (!session || session.expiresAt < Date.now()) return null;
+    if (!session || (!session.isPaired && session.expiresAt < Date.now())) return null;
 
     session.isPaired = true;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
-    session.expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    session.pairedAthleteId = athleteId;
+    if (userRoutines && Array.isArray(userRoutines)) {
+      session.userRoutines = userRoutines;
+    }
+    // Sesión vinculada permanente (10 años) hasta sign out manual
+    session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
     saveSessionsToDisk();
 
     return session;
   }
 
-  static pairWithSessionId(sessionId: string, athleteName?: string, athleteEmail?: string): TvSession | null {
-    const session = tvSessions.get(sessionId);
-    if (!session || session.expiresAt < Date.now()) return null;
+  static pairWithSessionId(
+    sessionId: string,
+    athleteName?: string,
+    athleteEmail?: string,
+    athleteId?: number,
+    userRoutines?: any[]
+  ): TvSession | null {
+    let session = tvSessions.get(sessionId);
+    if (!session) {
+      loadSessionsFromDisk();
+      session = tvSessions.get(sessionId);
+    }
+    if (!session) {
+      session = {
+        sessionId,
+        pinCode: Math.floor(100000 + Math.random() * 900000).toString(),
+        qrPayload: '',
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+        isPaired: true,
+        pairedAthleteName: athleteName || 'Atleta Kynectia',
+        pairedAthleteEmail: athleteEmail,
+        pairedAthleteId: athleteId,
+        userRoutines: userRoutines || [],
+      };
+      tvSessions.set(sessionId, session);
+      if (session.pinCode) pinIndex.set(session.pinCode, sessionId);
+      saveSessionsToDisk();
+      return session;
+    }
 
     session.isPaired = true;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
-    session.expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    session.pairedAthleteId = athleteId;
+    if (userRoutines && Array.isArray(userRoutines)) {
+      session.userRoutines = userRoutines;
+    }
+    // Sesión vinculada permanente (10 años) hasta sign out manual
+    session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
     saveSessionsToDisk();
 
     return session;
   }
 
   static updateState(sessionId: string, state: Omit<TvWorkoutState, 'lastUpdated'>): boolean {
-    const session = tvSessions.get(sessionId);
-    if (!session) return false;
+    let session = tvSessions.get(sessionId);
+    if (!session) {
+      loadSessionsFromDisk();
+      session = tvSessions.get(sessionId);
+    }
+    if (!session) {
+      session = {
+        sessionId,
+        pinCode: '000000',
+        qrPayload: '',
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+        isPaired: true,
+      };
+      tvSessions.set(sessionId, session);
+    }
 
     session.currentState = {
       ...state,
       lastUpdated: Date.now(),
     };
-    session.expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
     saveSessionsToDisk();
     return true;
   }
 
   static getSession(sessionId: string): TvSession | null {
-    const session = tvSessions.get(sessionId);
-    if (!session || session.expiresAt < Date.now()) return null;
-    // Renovar vigencia en cada lectura activa para mantener la sesión viva
-    session.expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    let session = tvSessions.get(sessionId);
+    if (!session) {
+      loadSessionsFromDisk();
+      session = tvSessions.get(sessionId);
+    }
+    if (!session || (!session.isPaired && session.expiresAt < Date.now())) return null;
     return session;
   }
 
@@ -274,18 +336,20 @@ const pairSchema = z.object({
   sessionId: z.string().optional(),
   athleteName: z.string().optional(),
   athleteEmail: z.string().optional(),
+  athleteId: z.number().optional(),
+  userRoutines: z.array(z.any()).optional(),
 }).refine(data => data.pinCode || data.sessionId, {
   message: 'Debes proporcionar pinCode o sessionId para vincular.',
 });
 
 router.post('/pair', validateRequest({ body: pairSchema as any }), (req: Request, res: Response) => {
-  const { pinCode, sessionId, athleteName, athleteEmail } = req.body;
+  const { pinCode, sessionId, athleteName, athleteEmail, athleteId, userRoutines } = req.body;
   let session: TvSession | null = null;
 
   if (pinCode) {
-    session = TvService.pairWithPin(pinCode, athleteName, athleteEmail);
+    session = TvService.pairWithPin(pinCode, athleteName, athleteEmail, athleteId, userRoutines);
   } else if (sessionId) {
-    session = TvService.pairWithSessionId(sessionId, athleteName, athleteEmail);
+    session = TvService.pairWithSessionId(sessionId, athleteName, athleteEmail, athleteId, userRoutines);
   }
 
   if (!session) {
@@ -298,7 +362,24 @@ router.post('/pair', validateRequest({ body: pairSchema as any }), (req: Request
     pinCode: session.pinCode,
     isPaired: session.isPaired,
     pairedAthleteName: session.pairedAthleteName,
+    pairedAthleteEmail: session.pairedAthleteEmail,
+    userRoutinesCount: session.userRoutines?.length || 0,
   }, 'Vinculación exitosa con la pantalla Android TV.');
+});
+
+// Sincronizar rutinas personalizadas del usuario con la TV en cualquier momento
+router.post('/sync-routines/:sessionId', (req: Request, res: Response) => {
+  const session = TvService.getSession(req.params.sessionId as string);
+  if (!session) {
+    sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
+    return;
+  }
+  const { userRoutines } = req.body;
+  if (Array.isArray(userRoutines)) {
+    session.userRoutines = userRoutines;
+    saveSessionsToDisk();
+  }
+  sendSuccess(res, { count: session.userRoutines?.length || 0 }, 'Rutinas sincronizadas con la pantalla TV.');
 });
 
 // 3. Emitir estado del entrenamiento desde el móvil a la TV
@@ -350,6 +431,9 @@ router.get('/session/:sessionId', (req: Request, res: Response) => {
     pinCode: session.pinCode,
     isPaired: session.isPaired,
     pairedAthleteName: session.pairedAthleteName,
+    pairedAthleteEmail: session.pairedAthleteEmail,
+    pairedAthleteId: session.pairedAthleteId,
+    userRoutines: session.userRoutines || [],
     state: session.currentState || null,
     pendingCommands: session.pendingCommands || [],
     rotateCount: session.rotateCount || 0,
@@ -391,10 +475,22 @@ router.post('/rotate/:sessionId', (req: Request, res: Response) => {
   sendSuccess(res, result, 'Solicitud de giro de pantalla enviada a la TV.');
 });
 
-// 8. Desconectar sesión
+// 8. Desconectar / cerrar sesión definitivamente en la pantalla TV
 router.post('/disconnect/:sessionId', (req: Request, res: Response) => {
   TvService.disconnect(req.params.sessionId as string);
   sendSuccess(res, { disconnected: true }, 'Sesión de TV finalizada.');
+});
+
+// 9. Limpiar entrenamiento activo sin desvincular la cuenta
+router.post('/reset-workout/:sessionId', (req: Request, res: Response) => {
+  const session = TvService.getSession(req.params.sessionId as string);
+  if (!session) {
+    sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
+    return;
+  }
+  session.currentState = undefined;
+  saveSessionsToDisk();
+  sendSuccess(res, { reset: true }, 'Estado de entrenamiento finalizado.');
 });
 
 export default router;

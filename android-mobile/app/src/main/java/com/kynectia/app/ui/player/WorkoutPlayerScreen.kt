@@ -67,9 +67,21 @@ fun WorkoutPlayerScreen(
         }
     }
 
+    val sessionManager = remember { com.kynectia.app.data.api.SessionManager.getInstance(context) }
+    val userProfile = remember { sessionManager.getUserProfile() }
+    val resolvedAthleteName = remember(userProfile) {
+        if (!userProfile.fullName.isNullOrBlank()) {
+            userProfile.fullName!!
+        } else if (!userProfile.email.isNullOrBlank()) {
+            userProfile.email.substringBefore("@").replace(".", " ").replaceFirstChar { it.uppercase() }
+        } else {
+            "Usuario Kynectia"
+        }
+    }
+
     if (showTvCastDialog) {
         TvCastDialog(
-            athleteName = "Atleta Kynectia",
+            athleteName = resolvedAthleteName,
             onDismissRequest = {
                 showTvCastDialog = false
                 viewModel.syncStateToTv()

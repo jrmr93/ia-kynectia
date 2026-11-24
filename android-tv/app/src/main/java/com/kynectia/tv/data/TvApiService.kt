@@ -22,6 +22,9 @@ interface TvApiService {
     @POST("tv/disconnect/{sessionId}")
     suspend fun disconnect(@Path("sessionId") sessionId: String): ApiResponse<Unit>
 
+    @POST("tv/reset-workout/{sessionId}")
+    suspend fun resetWorkout(@Path("sessionId") sessionId: String): ApiResponse<Unit>
+
     @POST("tv/command")
     suspend fun sendRemoteCommand(@Body body: TvCommandRequest): ApiResponse<TvCommandResponse>
 

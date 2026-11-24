@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.KynectiaTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+
+    TvCastManager.initialize(applicationContext)
 
     enableEdgeToEdge()
     setContent {

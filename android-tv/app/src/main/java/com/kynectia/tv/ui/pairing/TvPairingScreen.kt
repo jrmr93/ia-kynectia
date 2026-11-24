@@ -90,21 +90,18 @@ fun TvPairingScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TvRemoteActionButton(
                         icon = Icons.Default.FitnessCenter,
-                        label = "Catálogo",
-                        shortcutKey = "C",
+                        label = "Modo Local",
                         isPrimary = true,
                         onClick = onOpenCatalog
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
-                        shortcutKey = "MENU",
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Mudo",
-                        shortcutKey = "2",
+                        label = if (isSoundEnabled) "Audio" else "Silencio",
                         onClick = onToggleSound
                     )
                 }
@@ -181,7 +178,7 @@ fun TvPairingScreen(
                     }
 
                     Text(
-                        text = "Escanea el código QR con la app móvil para iniciar",
+                        text = "Escanea el código QR con tu móvil para iniciar sesión",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextMuted,
                         textAlign = TextAlign.Center
@@ -215,7 +212,6 @@ fun TvPairingScreen(
                 TvRemoteActionButton(
                     icon = Icons.Default.Refresh,
                     label = "Generar nuevo PIN",
-                    shortcutKey = "OK",
                     onClick = onRefreshCode
                 )
             }
@@ -240,12 +236,12 @@ fun TvPairingScreen(
                 TvBrandLogo(
                     size = 56.dp,
                     showText = true,
-                    subtitle = "Tu entrenador en casa • Google TV"
+                    subtitle = "INICIAR SESIÓN CON TU CUENTA • Google TV"
                 )
 
                 Column {
                     Text(
-                        text = "Entrena en Pantalla Gigante",
+                        text = "Inicia Sesión con tu Móvil",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
@@ -254,10 +250,10 @@ fun TvPairingScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "1. Abre la app Kynectia en tu móvil.\n" +
-                               "2. Inicia tu entrenamiento y presiona 'Transmitir a TV'.\n" +
-                               "3. Escanea el código QR o ingresa el PIN de 6 dígitos.\n" +
-                               "4. Controla la rutina con el control remoto de tu TV.",
+                        text = "1. Abre la app Kynectia en tu teléfono móvil.\n" +
+                               "2. Selecciona 'Iniciar Sesión en TV' o 'Vincular TV'.\n" +
+                               "3. Escanea este código QR o introduce el PIN de 6 dígitos.\n" +
+                               "4. Tu cuenta y tus rutinas quedarán sincronizadas en esta TV permanentemente.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextSecondary,
                         lineHeight = 26.sp
@@ -286,8 +282,7 @@ fun TvPairingScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TvRemoteActionButton(
                             icon = Icons.Default.FitnessCenter,
-                            label = "Entrenar en TV",
-                            shortcutKey = "C",
+                            label = "Modo Local (Sin Cuenta)",
                             isPrimary = true,
                             onClick = onOpenCatalog
                         )
@@ -295,21 +290,18 @@ fun TvPairingScreen(
                         TvRemoteActionButton(
                             icon = Icons.Default.Refresh,
                             label = "Nuevo Código",
-                            shortcutKey = "OK",
                             onClick = onRefreshCode
                         )
 
                         TvRemoteActionButton(
                             icon = Icons.Default.ScreenRotation,
                             label = "Girar Pantalla",
-                            shortcutKey = "MENU",
                             onClick = onRotateScreen
                         )
 
                         TvRemoteActionButton(
                             icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                             label = if (isSoundEnabled) "Audio activado" else "Audio silenciado",
-                            shortcutKey = "2",
                             onClick = onToggleSound
                         )
                     }

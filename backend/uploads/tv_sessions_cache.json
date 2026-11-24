@@ -6,5 +6,165 @@
     "createdAt": 1793076468458,
     "expiresAt": 1795668468458,
     "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795548694119_2qqkgw0",
+    "pinCode": "992087",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795548694119_2qqkgw0\",\"pinCode\":\"992087\"}",
+    "createdAt": 1795548694119,
+    "expiresAt": 1798140697740,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795548838820_rnj9r74",
+    "pinCode": "166910",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795548838820_rnj9r74\",\"pinCode\":\"166910\"}",
+    "createdAt": 1795548838820,
+    "expiresAt": 1798140841487,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795548842131_veelf8o",
+    "pinCode": "523702",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795548842131_veelf8o\",\"pinCode\":\"523702\"}",
+    "createdAt": 1795548842131,
+    "expiresAt": 1798140853953,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795548854556_eccnqrh",
+    "pinCode": "416224",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795548854556_eccnqrh\",\"pinCode\":\"416224\"}",
+    "createdAt": 1795548854556,
+    "expiresAt": 1798140858888,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795551221538_o866m43",
+    "pinCode": "387277",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795551221538_o866m43\",\"pinCode\":\"387277\"}",
+    "createdAt": 1795551221538,
+    "expiresAt": 1798143351365,
+    "isPaired": true,
+    "pairedAthleteName": "Atleta Kynectia",
+    "currentState": {
+      "routineName": "hbj",
+      "exerciseName": "Press de Banca con Barra",
+      "demoImageUrl": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800",
+      "demoVideoUrl": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4",
+      "currentExerciseIndex": 3,
+      "totalExercises": 4,
+      "currentSetNumber": 1,
+      "totalSets": 4,
+      "reps": 12,
+      "weightKg": 40,
+      "isResting": false,
+      "restSecondsRemaining": 60,
+      "restSecondsTotal": 60,
+      "elapsedWorkoutSeconds": 27,
+      "isPaused": true,
+      "isFinished": true,
+      "summary": {
+        "totalDurationSeconds": 27,
+        "totalSetsCompleted": 0,
+        "totalVolumeKg": 0
+      },
+      "lastUpdated": 1795551351365
+    },
+    "pendingCommands": []
+  },
+  {
+    "sessionId": "tv_1795554679489_rzlk702",
+    "pinCode": "528517",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795554679489_rzlk702\",\"pinCode\":\"528517\"}",
+    "createdAt": 1795554679489,
+    "expiresAt": 2110917849423,
+    "isPaired": true,
+    "pairedAthleteName": "Carlos Mendoza",
+    "pairedAthleteEmail": "carlos.mendoza@email.com",
+    "pairedAthleteId": 1,
+    "userRoutines": [
+      {
+        "id": -200249,
+        "name": "hbj",
+        "description": "jjj",
+        "cover_image_url": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=800",
+        "goal": "Hipertrofia y Resistencia",
+        "estimated_duration_minutes": 25,
+        "exercises": [
+          {
+            "id": -32158,
+            "recommended_weight_kg": 16,
+            "specific_instructions": "",
+            "exercise_id": 4,
+            "exercise_name": "Press Militar con Mancuernas",
+            "difficulty_level": "intermediate",
+            "exercise_type": "strength",
+            "demo_image_url": "https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=800",
+            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
+          },
+          {
+            "id": -31272,
+            "sequence_order": 2,
+            "recommended_weight_kg": 35,
+            "specific_instructions": "",
+            "exercise_id": 3,
+            "exercise_name": "Dominadas Pronadas",
+            "difficulty_level": "intermediate",
+            "exercise_type": "strength",
+            "demo_image_url": "https://images.unsplash.com/photo-1598971639058-fab3c3109a00?w=800",
+            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
+          },
+          {
+            "id": -30697,
+            "sequence_order": 3,
+            "recommended_weight_kg": 50,
+            "specific_instructions": "",
+            "exercise_id": 2,
+            "exercise_name": "Sentadilla Libre Profunda",
+            "difficulty_level": "advanced",
+            "exercise_type": "strength",
+            "demo_image_url": "https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=800",
+            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
+          },
+          {
+            "id": -30078,
+            "sequence_order": 4,
+            "sets": 4,
+            "reps": 12,
+            "recommended_weight_kg": 40,
+            "specific_instructions": "",
+            "exercise_id": 1,
+            "exercise_name": "Press de Banca con Barra",
+            "difficulty_level": "intermediate",
+            "exercise_type": "strength",
+            "demo_image_url": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800",
+            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
+          }
+        ],
+        "is_custom": true
+      }
+    ],
+    "pendingCommands": [],
+    "currentState": {
+      "routineName": "hbj",
+      "exerciseName": "Press Militar con Mancuernas",
+      "demoImageUrl": "https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=800",
+      "demoVideoUrl": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4",
+      "currentExerciseIndex": 0,
+      "totalExercises": 4,
+      "currentSetNumber": 1,
+      "totalSets": 3,
+      "reps": 10,
+      "weightKg": 16,
+      "isResting": false,
+      "restSecondsRemaining": 60,
+      "restSecondsTotal": 60,
+      "elapsedWorkoutSeconds": 52,
+      "isPaused": false,
+      "isFinished": false,
+      "lastUpdated": 1795557849423
+    },
+    "rotateCount": 5
   }
 ]

@@ -8,15 +8,19 @@ import androidx.lifecycle.viewModelScope
 import com.kynectia.tv.data.*
 import com.kynectia.tv.sound.TvSoundManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class TvDisplayOrientation(val label: String, val rotationDegrees: Float, val isVerticalLayout: Boolean) {
     HORIZONTAL("Horizontal (16:9)", 0f, false),
+    HORIZONTAL_REVERSE("Horizontal Volteada (180°)", 180f, false),
     VERTICAL_FULL("Vertical Completa", 0f, true),
     VERTICAL_90("Vertical 90°", 90f, true),
     VERTICAL_270("Vertical 270°", 270f, true)
@@ -31,7 +35,11 @@ sealed interface TvUiState {
         val selectedDifficulty: String? = null,
         val isLoading: Boolean = false,
         val isOffline: Boolean = false,
-        val selectedRoutine: WorkoutRoutine? = null
+        val isPaired: Boolean = false,
+        val selectedRoutine: WorkoutRoutine? = null,
+        val lastConnectedAccount: String? = null,
+        val offlineWarning: String? = null,
+        val showSignOutDialog: Boolean = false
     ) : TvUiState
 
     data class Pairing(
@@ -105,12 +113,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         TvSessionStorage.init(application.applicationContext)
+        TvOfflineCacheStorage.init(application.applicationContext)
         restoreOrInitSession()
     }
 
     fun cycleOrientation(activity: Activity? = null) {
         val nextMode = when (_orientationMode.value) {
-            TvDisplayOrientation.HORIZONTAL -> TvDisplayOrientation.VERTICAL_FULL
+            TvDisplayOrientation.HORIZONTAL -> TvDisplayOrientation.HORIZONTAL_REVERSE
+            TvDisplayOrientation.HORIZONTAL_REVERSE -> TvDisplayOrientation.VERTICAL_FULL
             TvDisplayOrientation.VERTICAL_FULL -> TvDisplayOrientation.VERTICAL_90
             TvDisplayOrientation.VERTICAL_90 -> TvDisplayOrientation.VERTICAL_270
             TvDisplayOrientation.VERTICAL_270 -> TvDisplayOrientation.HORIZONTAL
@@ -133,23 +143,135 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Abre el catálogo de rutinas para entrenamiento directo y autónomo en la TV.
+     * Si la cuenta está vinculada, mantiene activo el sondeo en segundo plano para sincronizar con el móvil.
      */
-    fun openRoutinesCatalog(category: String? = null, difficulty: String? = null) {
-        pollingJob?.cancel()
-        localTickerJob?.cancel()
+    fun openRoutinesCatalog(
+        category: String? = null,
+        difficulty: String? = null,
+        offlineWarning: String? = null
+    ) {
+        val saved = TvSessionStorage.getSession()
+        val isPaired = saved?.isPaired == true || TvSessionStorage.isAccountLinked()
+        if (isPaired && saved != null && (pollingJob == null || pollingJob?.isActive != true)) {
+            startPolling(saved.sessionId)
+            startLocalTicker()
+        }
+
         viewModelScope.launch {
             val routines = repository.getWorkouts(
                 difficultyLevel = difficulty,
                 category = category
             )
+            val lastAccount = saved?.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: if (isPaired) "Atleta Kynectia" else null
             _uiState.value = TvUiState.RoutinesCatalog(
                 routines = routines,
                 selectedCategory = category,
                 selectedDifficulty = difficulty,
                 isLoading = false,
                 isOffline = TvTrainingRepository.isOffline.value,
-                selectedRoutine = routines.firstOrNull()
+                isPaired = isPaired,
+                selectedRoutine = routines.firstOrNull(),
+                lastConnectedAccount = lastAccount,
+                offlineWarning = offlineWarning,
+                showSignOutDialog = false
             )
+        }
+    }
+
+    fun openConnectedScreen() {
+        val saved = TvSessionStorage.getSession()
+        if (saved != null && saved.isPaired) {
+            val athlete = saved.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta"
+            _uiState.value = TvUiState.Connected(
+                sessionId = saved.sessionId,
+                pinCode = saved.pinCode,
+                athleteName = athlete
+            )
+        } else {
+            requestPairingFromCatalog()
+        }
+    }
+
+    fun promptSignOutDialog() {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(showSignOutDialog = true)
+        }
+    }
+
+    fun dismissSignOutDialog() {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(showSignOutDialog = false)
+        }
+    }
+
+    fun dismissOfflineWarning() {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(offlineWarning = null)
+        }
+    }
+
+    /**
+     * Intenta abrir vinculación móvil desde el catálogo; si la cuenta ya está vinculada, abre la pantalla conectada.
+     */
+    fun requestPairingFromCatalog() {
+        if (TvSessionStorage.isAccountLinked()) {
+            openConnectedScreen()
+            return
+        }
+
+        if (TvTrainingRepository.isOffline.value) {
+            notifyOfflinePairingBlocked()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val service = TvApiClient.getService()
+                val response = withTimeoutOrNull(2000L) {
+                    service.createSession()
+                }
+                if (response?.success == true && response.data != null) {
+                    withContext(Dispatchers.Main) {
+                        val session = response.data
+                        currentSessionId = session.sessionId
+                        TvSessionStorage.saveSession(
+                            sessionId = session.sessionId,
+                            pinCode = session.pinCode,
+                            qrPayload = session.qrPayload,
+                            isPaired = false
+                        )
+                        _uiState.value = TvUiState.Pairing(
+                            sessionId = session.sessionId,
+                            pinCode = session.pinCode,
+                            qrPayload = session.qrPayload
+                        )
+                        startPolling(session.sessionId)
+                        startLocalTicker()
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        notifyOfflinePairingBlocked()
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                withContext(Dispatchers.Main) {
+                    notifyOfflinePairingBlocked()
+                }
+            }
+        }
+    }
+
+    private fun notifyOfflinePairingBlocked() {
+        TvSoundManager.playCountdownBeep()
+        val warningMsg = "Sin conexión con el servidor. No es posible generar el código de vinculación en este momento. La app continuará funcionando en modo offline."
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(offlineWarning = warningMsg)
+        } else {
+            openRoutinesCatalog(offlineWarning = warningMsg)
         }
     }
 
@@ -216,9 +338,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publishStandaloneLiveState() {
         if (!isStandaloneWorkout) return
+        val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Justo Maldonado"
         _uiState.value = TvUiState.LiveWorkout(
             sessionId = "standalone",
-            athleteName = "Atleta TV",
+            athleteName = athlete,
             state = buildStandaloneState(),
             isStandalone = true
         )
@@ -389,9 +512,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
         TvSoundManager.playWorkoutFinished()
 
+        val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Justo Maldonado"
         _uiState.value = TvUiState.Summary(
             sessionId = "standalone",
-            athleteName = "Atleta TV",
+            athleteName = athlete,
             routineName = routine?.name ?: "Rutina TV",
             summary = summary,
             isStandalone = true
@@ -406,9 +530,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Restaura la última sesión enlazada de Android TV si existe y no ha sido cerrada,
-     * o genera una nueva sesión de vinculación. Si no hay conexión a internet,
-     * abre directamente el catálogo de rutinas en modo sin conexión.
+     * Restaura la última sesión enlazada de Android TV si existe y no ha sido cerrada manualmente,
+     * o genera una nueva sesión de vinculación.
      */
     fun restoreOrInitSession() {
         pollingJob?.cancel()
@@ -422,77 +545,68 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = TvUiState.Loading
 
         val saved = TvSessionStorage.getSession()
-        if (saved == null || saved.sessionId.isBlank()) {
-            createTvSession()
+        val lastAccount = TvOfflineCacheStorage.getLastConnectedAccount()
+
+        // 1. Si la TV ya estaba vinculada a una cuenta móvil, restaurarla inmediatamente:
+        if (saved != null && saved.isPaired && !saved.sessionId.isBlank()) {
+            currentSessionId = saved.sessionId
+            hasCelebratedConnection = true
+            startPolling(saved.sessionId)
+            startLocalTicker()
+            openRoutinesCatalog()
             return
         }
 
-        viewModelScope.launch {
-            try {
-                val service = TvApiClient.getService()
-                val response = service.getSessionStatus(saved.sessionId)
-                if (response.success && response.data != null) {
-                    val status = response.data
-                    currentSessionId = status.sessionId
-                    val athlete = status.pairedAthleteName ?: saved.athleteName ?: "Atleta"
+        // 2. Si hay sesión previa pero estaba pendiente de vincular (esperando QR):
+        if (saved != null && !saved.sessionId.isBlank()) {
+            viewModelScope.launch {
+                try {
+                    val service = TvApiClient.getService()
+                    val response = service.getSessionStatus(saved.sessionId)
+                    if (response.success && response.data != null) {
+                        val status = response.data
+                        currentSessionId = status.sessionId
+                        val athlete = status.pairedAthleteName ?: saved.athleteName ?: "Atleta"
 
-                    TvSessionStorage.saveSession(
-                        sessionId = status.sessionId,
-                        pinCode = status.pinCode,
-                        qrPayload = saved.qrPayload.ifBlank {
-                            "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
-                        },
-                        isPaired = status.isPaired,
-                        athleteName = athlete
-                    )
-
-                    if (status.isPaired) {
-                        hasCelebratedConnection = true
-                        if (status.state != null) {
-                            val liveState = status.state
-                            if (liveState.isFinished && liveState.summary != null) {
-                                _uiState.value = TvUiState.Summary(
-                                    sessionId = status.sessionId,
-                                    athleteName = athlete,
-                                    routineName = liveState.routineName,
-                                    summary = liveState.summary
-                                )
-                            } else {
-                                _uiState.value = TvUiState.LiveWorkout(
-                                    sessionId = status.sessionId,
-                                    athleteName = athlete,
-                                    state = liveState
-                                )
-                            }
+                        android.util.Log.d("TvViewModel", "Polling tick: isPaired=${status.isPaired}, hasState=${status.state != null}, isStandalone=$isStandaloneWorkout, uiState=${_uiState.value::class.simpleName}")
+                        if (status.isPaired) {
+                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                            hasCelebratedConnection = true
+                            startPolling(status.sessionId)
+                            startLocalTicker()
+                            openRoutinesCatalog()
                         } else {
-                            _uiState.value = TvUiState.Connected(
+                            _uiState.value = TvUiState.Pairing(
                                 sessionId = status.sessionId,
                                 pinCode = status.pinCode,
-                                athleteName = athlete
+                                qrPayload = saved.qrPayload.ifBlank {
+                                    "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
+                                }
                             )
+                            startPolling(status.sessionId)
+                            startLocalTicker()
                         }
                     } else {
-                        _uiState.value = TvUiState.Pairing(
-                            sessionId = status.sessionId,
-                            pinCode = status.pinCode,
-                            qrPayload = saved.qrPayload.ifBlank {
-                                "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
-                            }
-                        )
+                        createTvSession()
                     }
-
-                    startPolling(status.sessionId)
-                    startLocalTicker()
-                } else {
-                    TvSessionStorage.clearSession()
-                    createTvSession()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (lastAccount != null) {
+                        openRoutinesCatalog()
+                    } else {
+                        createTvSession()
+                    }
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                // Si no hay red, abrir catálogo en modo offline en lugar de pantalla de error bloqueante
-                openRoutinesCatalog()
             }
+            return
         }
+
+        // 3. Si no hay sesión vinculada, mostrar directamente la pantalla de inicio de sesión por QR
+        createTvSession()
+    }
+
+    fun continueInGuestMode() {
+        openRoutinesCatalog()
     }
 
     fun forceNewTvSession() {
@@ -529,12 +643,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     startPolling(session.sessionId)
                     startLocalTicker()
                 } else {
-                    // Fallback transparente al catálogo si el backend responde con error
                     openRoutinesCatalog()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                // Servidor no disponible o modo sin conexión -> abrir catálogo offline automáticamente
                 openRoutinesCatalog()
             }
         }
@@ -549,7 +661,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     val res = service.getSessionStatus(sessionId)
                     if (res.success && res.data != null) {
                         val status = res.data
-                        val athlete = status.pairedAthleteName ?: "Atleta"
+                        val athlete = if (!status.pairedAthleteName.isNullOrBlank()) {
+                            status.pairedAthleteName
+                        } else {
+                            TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia"
+                        }
 
                         if (lastAppliedRotateCount == -1) {
                             lastAppliedRotateCount = status.rotateCount
@@ -563,8 +679,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
 
-                        if (status.isPaired && status.state != null) {
+                        android.util.Log.d("TvViewModel", "Polling tick: isPaired=${status.isPaired}, hasState=${status.state != null}, isStandalone=$isStandaloneWorkout, uiState=${_uiState.value::class.simpleName}")
+                        if (status.isPaired) {
                             TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                            if (!status.userRoutines.isNullOrEmpty()) {
+                                repository.saveUserCustomRoutines(status.userRoutines)
+                            }
+                        }
+
+                        if (status.isPaired && status.state != null) {
                             hasCelebratedConnection = true
                             val liveState = status.state
 
@@ -585,45 +708,50 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                     sessionId = sessionId,
                                     athleteName = athlete,
                                     routineName = liveState.routineName,
-                                    summary = liveState.summary
+                                    summary = liveState.summary,
+                                    isStandalone = false
                                 )
                             } else {
-                                _uiState.value = TvUiState.LiveWorkout(
-                                    sessionId = sessionId,
-                                    athleteName = athlete,
-                                    state = liveState
-                                )
+                                if (!isStandaloneWorkout) {
+                                    _uiState.value = TvUiState.LiveWorkout(
+                                        sessionId = sessionId,
+                                        athleteName = athlete,
+                                        state = liveState,
+                                        isStandalone = false
+                                    )
+                                }
                             }
                         } else if (status.isPaired && status.state == null) {
-                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
                             if (!hasCelebratedConnection) {
                                 hasCelebratedConnection = true
                                 TvSoundManager.playConnectedSound()
+                                openRoutinesCatalog()
+                            } else {
+                                val current = _uiState.value
+                                if (current is TvUiState.Pairing) {
+                                    openRoutinesCatalog()
+                                } else if (current is TvUiState.LiveWorkout && !current.isStandalone) {
+                                    openRoutinesCatalog()
+                                }
                             }
-                            _uiState.value = TvUiState.Connected(
-                                sessionId = sessionId,
-                                pinCode = status.pinCode,
-                                athleteName = athlete
-                            )
                         } else if (!status.isPaired) {
                             hasCelebratedConnection = false
-                            val current = _uiState.value
-                            if (current !is TvUiState.Pairing && current !is TvUiState.RoutinesCatalog && current !is TvUiState.LiveWorkout) {
-                                _uiState.value = TvUiState.Pairing(
-                                    sessionId = status.sessionId,
-                                    pinCode = status.pinCode,
-                                    qrPayload = "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
-                                )
+                            if (!TvSessionStorage.isAccountLinked()) {
+                                val current = _uiState.value
+                                if (current !is TvUiState.Pairing && current !is TvUiState.RoutinesCatalog && current !is TvUiState.LiveWorkout) {
+                                    _uiState.value = TvUiState.Pairing(
+                                        sessionId = status.sessionId,
+                                        pinCode = status.pinCode,
+                                        qrPayload = "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
+                                    )
+                                }
                             }
                         }
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    if (e is retrofit2.HttpException && e.code() == 404) {
-                        TvSessionStorage.clearSession()
-                        createTvSession()
-                        return@launch
-                    }
+                    android.util.Log.e("TvViewModel", "Polling exception: ${e.message}", e)
+                    // No limpiar sesión automáticamente por caídas de red
                 }
                 delay(800)
             }
@@ -744,15 +872,23 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
-    fun disconnect() {
-        val sessionId = currentSessionId
+    /**
+     * Cierra definitivamente la sesión de la cuenta en la pantalla TV (Sign Out manual).
+     * Solo debe ejecutarse cuando el usuario lo confirma explícitamente.
+     */
+    fun signOut() {
+        val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         TvSessionStorage.clearSession()
+        TvOfflineCacheStorage.clearLastConnectedAccount()
+        currentSessionId = null
         pollingJob?.cancel()
         localTickerJob?.cancel()
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
         isStandaloneWorkout = false
+        hasCelebratedConnection = false
         _uiState.value = TvUiState.Loading
+
         viewModelScope.launch {
             if (sessionId != null) {
                 try {
@@ -761,6 +897,27 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             }
             createTvSession()
         }
+    }
+
+    /**
+     * Sale del entrenamiento en vivo vinculado con el móvil y regresa al catálogo de rutinas,
+     * conservando la vinculación con la cuenta.
+     */
+    fun exitCompanionWorkoutToCatalog() {
+        val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
+        if (sessionId != null) {
+            viewModelScope.launch {
+                try {
+                    TvApiClient.getService().resetWorkout(sessionId)
+                } catch (_: Exception) {}
+            }
+        }
+        openRoutinesCatalog()
+    }
+
+    fun disconnect() {
+        // Por compatibilidad de llamadas anteriores, salir al catálogo conservando la vinculación
+        exitCompanionWorkoutToCatalog()
     }
 
     override fun onCleared() {

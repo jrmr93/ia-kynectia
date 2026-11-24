@@ -43,10 +43,22 @@ fun WorkoutsScreen(
     var showTvCastDialog by remember { mutableStateOf(false) }
     var routineToDelete by remember { mutableStateOf<WorkoutRoutine?>(null) }
 
-    // Diálogo para transmitir a TV
+    val sessionManager = remember { com.kynectia.app.data.api.SessionManager.getInstance(context) }
+    val userProfile = remember { sessionManager.getUserProfile() }
+    val resolvedAthleteName = remember(userProfile) {
+        if (!userProfile.fullName.isNullOrBlank()) {
+            userProfile.fullName!!
+        } else if (!userProfile.email.isNullOrBlank()) {
+            userProfile.email.substringBefore("@").replace(".", " ").replaceFirstChar { it.uppercase() }
+        } else {
+            "Usuario Kynectia"
+        }
+    }
+
+    // Diálogo para iniciar sesión / vincular cuenta en TV
     if (showTvCastDialog) {
         TvCastDialog(
-            athleteName = "Atleta Kynectia",
+            athleteName = resolvedAthleteName,
             onDismissRequest = { showTvCastDialog = false }
         )
     }

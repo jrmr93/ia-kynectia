@@ -34,7 +34,8 @@ fun TvConnectedScreen(
     isSoundEnabled: Boolean,
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
-    onDisconnect: () -> Unit
+    onOpenCatalog: () -> Unit = {},
+    onSignOut: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "connected_pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -81,15 +82,19 @@ fun TvConnectedScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TvRemoteActionButton(
+                        icon = Icons.Default.FitnessCenter,
+                        label = "Catálogo",
+                        isPrimary = true,
+                        onClick = onOpenCatalog
+                    )
+                    TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
-                        shortcutKey = "MENU",
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Mudo",
-                        shortcutKey = "2",
+                        label = if (isSoundEnabled) "Audio" else "Silencio",
                         onClick = onToggleSound
                     )
                 }
@@ -246,16 +251,23 @@ fun TvConnectedScreen(
                 }
             }
 
-            // Footer con atajos de desconexión
+            // Footer con atajos
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TvRemoteActionButton(
-                    icon = Icons.Default.LinkOff,
-                    label = "Desconectar Sesión",
-                    shortcutKey = "ATRÁS",
-                    onClick = onDisconnect
+                    icon = Icons.Default.FitnessCenter,
+                    label = "Entrenar en TV",
+                    isPrimary = true,
+                    onClick = onOpenCatalog,
+                    modifier = Modifier.weight(1f)
+                )
+                TvRemoteActionButton(
+                    icon = Icons.Default.ExitToApp,
+                    label = "Cerrar Sesión",
+                    contentColor = KynectiaOrange,
+                    onClick = onSignOut
                 )
             }
         }
@@ -311,22 +323,26 @@ fun TvConnectedScreen(
                     }
 
                     TvRemoteActionButton(
+                        icon = Icons.Default.FitnessCenter,
+                        label = "Entrenar en TV",
+                        isPrimary = true,
+                        onClick = onOpenCatalog
+                    )
+                    TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar Pantalla",
-                        shortcutKey = "MENU",
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Mudo",
-                        shortcutKey = "2",
+                        label = if (isSoundEnabled) "Audio" else "Silencio",
                         onClick = onToggleSound
                     )
                     TvRemoteActionButton(
-                        icon = Icons.Default.LinkOff,
-                        label = "Desconectar",
-                        shortcutKey = "ATRÁS",
-                        onClick = onDisconnect
+                        icon = Icons.Default.ExitToApp,
+                        label = "Cerrar Sesión",
+                        contentColor = KynectiaOrange,
+                        onClick = onSignOut
                     )
                 }
             }

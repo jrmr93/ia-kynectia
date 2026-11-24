@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -632,7 +633,7 @@ private fun TvLiveWorkoutVerticalContent(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(4.8f),
+                .weight(3.4f),
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
@@ -745,7 +746,7 @@ private fun TvLiveWorkoutVerticalContent(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.3f),
+                .weight(2.0f),
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(
                 containerColor = if (state.isResting) Color(0xFF0F1A08) else DarkSurface
@@ -1533,33 +1534,129 @@ private fun TvRemoteControlBar(
         border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (isStandalone) {
-                    TvRemoteActionButton(
-                        icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
-                        label = if (isResting) "Saltar" else "Registrar Serie",
-                        shortcutKey = "OK",
-                        onClick = {
-                            if (isResting) onSkipRest() else onLogSet()
-                        },
-                        isPrimary = true
-                    )
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Fila 1 (Principal): Registro de serie y navegación de ejercicio
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isStandalone) {
+                            TvRemoteActionButton(
+                                icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
+                                label = if (isResting) "Saltar" else "Registrar Serie",
+                                onClick = {
+                                    if (isResting) onSkipRest() else onLogSet()
+                                },
+                                isPrimary = true
+                            )
 
-                    TvRemoteActionButton(
-                        icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        label = if (isPaused) "Reanudar" else "Pausar",
-                        shortcutKey = "P",
-                        onClick = onTogglePause
-                    )
+                            TvRemoteActionButton(
+                                icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                label = if (isPaused) "Reanudar" else "Pausar",
+                                onClick = onTogglePause
+                            )
 
-                    if (!isCompact) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = DarkSurfaceVariant
+                            ) {
+                                Text(
+                                    text = "▲▼ ±2.5kg",
+                                    color = KynectiaLime,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            TvRemoteActionButton(
+                                icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                label = if (isResting) "Saltar" else if (isPaused) "Continuar" else "Pausar",
+                                onClick = {
+                                    if (isResting) onSkipRest() else onTogglePause()
+                                },
+                                isPrimary = true
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.SkipPrevious,
+                            label = "Anterior",
+                            onClick = onPrevExercise
+                        )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.SkipNext,
+                            label = "Siguiente",
+                            onClick = onNextExercise
+                        )
+                    }
+                }
+
+                // Fila 2 (Utilidades): Rotación, Audio y Salir
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.ScreenRotation,
+                            label = "Girar",
+                            onClick = onRotateScreen
+                        )
+
+                        TvRemoteActionButton(
+                            icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                            label = if (isSoundEnabled) "Audio" else "Silencio",
+                            onClick = onToggleSound
+                        )
+
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Close,
+                            label = "Salir",
+                            onClick = onDisconnect
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isStandalone) {
+                        TvRemoteActionButton(
+                            icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
+                            label = if (isResting) "Saltar" else "Registrar Serie",
+                            onClick = {
+                                if (isResting) onSkipRest() else onLogSet()
+                            },
+                            isPrimary = true
+                        )
+
+                        TvRemoteActionButton(
+                            icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            label = if (isPaused) "Reanudar" else "Pausar",
+                            onClick = onTogglePause
+                        )
+
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = DarkSurfaceVariant,
@@ -1573,61 +1670,55 @@ private fun TvRemoteControlBar(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                         }
+                    } else {
+                        // Botón Acción Principal: Pausa / Continuar / Saltar descanso
+                        TvRemoteActionButton(
+                            icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            label = if (isResting) "Saltar" else if (isPaused) "Continuar" else "Pausar",
+                            onClick = {
+                                if (isResting) onSkipRest() else onTogglePause()
+                            },
+                            isPrimary = true
+                        )
                     }
-                } else {
-                    // Botón Acción Principal: Pausa / Continuar / Saltar descanso
+
+                    // Anterior
                     TvRemoteActionButton(
-                        icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        label = if (isResting) "Saltar" else if (isPaused) "Continuar" else "Pausar",
-                        shortcutKey = "OK",
-                        onClick = {
-                            if (isResting) onSkipRest() else onTogglePause()
-                        },
-                        isPrimary = true
+                        icon = Icons.Default.SkipPrevious,
+                        label = "Anterior",
+                        onClick = onPrevExercise
+                    )
+
+                    // Siguiente
+                    TvRemoteActionButton(
+                        icon = Icons.Default.SkipNext,
+                        label = "Siguiente",
+                        onClick = onNextExercise
                     )
                 }
 
-                // Anterior
-                TvRemoteActionButton(
-                    icon = Icons.Default.SkipPrevious,
-                    label = if (!isCompact) "Anterior" else "",
-                    shortcutKey = "◀",
-                    onClick = onPrevExercise
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Girar Pantalla
+                    TvRemoteActionButton(
+                        icon = Icons.Default.ScreenRotation,
+                        label = "Girar",
+                        onClick = onRotateScreen
+                    )
 
-                // Siguiente
-                TvRemoteActionButton(
-                    icon = Icons.Default.SkipNext,
-                    label = if (!isCompact) "Siguiente" else "",
-                    shortcutKey = "▶",
-                    onClick = onNextExercise
-                )
-            }
+                    // Sonido ON/OFF
+                    TvRemoteActionButton(
+                        icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                        label = if (isSoundEnabled) "Audio" else "Silencio",
+                        onClick = onToggleSound
+                    )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Girar Pantalla
-                TvRemoteActionButton(
-                    icon = Icons.Default.ScreenRotation,
-                    label = if (!isCompact) "Girar" else "",
-                    shortcutKey = "MENU",
-                    onClick = onRotateScreen
-                )
-
-                // Sonido ON/OFF
-                TvRemoteActionButton(
-                    icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                    label = if (!isCompact) (if (isSoundEnabled) "Audio" else "Mudo") else "",
-                    shortcutKey = "2",
-                    onClick = onToggleSound
-                )
-
-                // Salir
-                TvRemoteActionButton(
-                    icon = Icons.Default.Close,
-                    label = if (!isCompact) "Salir" else "",
-                    shortcutKey = "ATRÁS",
-                    onClick = onDisconnect
-                )
+                    // Salir
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Salir",
+                        onClick = onDisconnect
+                    )
+                }
             }
         }
     }
@@ -1637,31 +1728,40 @@ private fun TvRemoteControlBar(
 fun TvRemoteActionButton(
     icon: ImageVector,
     label: String,
-    shortcutKey: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isPrimary: Boolean = false
+    shortcutKey: String = "",
+    isPrimary: Boolean = false,
+    contentColor: Color? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = tween(120),
+        label = "btn_scale"
+    )
+
     Surface(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { isFocused = it.isFocused },
+        modifier = modifier
+            .scale(scale)
+            .onFocusChanged { isFocused = it.isFocused },
         shape = RoundedCornerShape(10.dp),
         color = if (isFocused) AzulElectrico else if (isPrimary) Color(0xFF0D253F) else DarkSurfaceVariant,
         border = androidx.compose.foundation.BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) Color.White else if (isPrimary) AzulElectrico else DarkBorder
+            color = if (isFocused) CianTech else if (isPrimary) AzulElectrico else DarkBorder
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (isFocused) Color.White else if (isPrimary) CianTech else TextPrimary,
+                tint = if (isFocused) Color.White else (contentColor ?: if (isPrimary) CianTech else TextPrimary),
                 modifier = Modifier.size(16.dp)
             )
             if (label.isNotBlank()) {
@@ -1670,22 +1770,24 @@ fun TvRemoteActionButton(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (isFocused) Color.Black else TextPrimary
+                    color = if (isFocused) Color.White else (contentColor ?: TextPrimary)
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (isFocused) Color(0x33000000) else DarkSurface
-            ) {
-                Text(
-                    text = shortcutKey,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (isFocused) Color.Black else TextMuted
-                )
+            if (shortcutKey.isNotBlank()) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (isFocused) Color(0x33000000) else DarkSurface
+                ) {
+                    Text(
+                        text = shortcutKey,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (isFocused) Color.White else TextMuted
+                    )
+                }
             }
         }
     }

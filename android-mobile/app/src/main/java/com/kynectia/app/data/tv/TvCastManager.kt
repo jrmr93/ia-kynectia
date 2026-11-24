@@ -3,6 +3,8 @@ package com.kynectia.app.data.tv
 import android.content.Context
 import android.util.Log
 import com.kynectia.app.data.api.ApiClient
+import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.TvLiveWorkoutPayload
 import com.kynectia.app.data.model.TvPairRequest
 import com.kynectia.app.data.model.TvRotateRequest
@@ -20,6 +22,7 @@ object TvCastManager {
     private const val PREFS_NAME = "kynectia_mobile_tv_prefs"
     private const val KEY_PAIRED_SESSION_ID = "paired_tv_session_id"
     private const val KEY_PAIRED_PIN = "paired_tv_pin"
+    private const val KEY_PAIRED_ATHLETE_NAME = "paired_tv_athlete_name"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -34,6 +37,9 @@ object TvCastManager {
 
     private val _pairedPin = MutableStateFlow<String?>(null)
     val pairedPin: StateFlow<String?> = _pairedPin.asStateFlow()
+
+    private val _pairedAthleteName = MutableStateFlow<String?>(null)
+    val pairedAthleteName: StateFlow<String?> = _pairedAthleteName.asStateFlow()
 
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
@@ -52,58 +58,121 @@ object TvCastManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedSessionId = prefs.getString(KEY_PAIRED_SESSION_ID, null)
         val savedPin = prefs.getString(KEY_PAIRED_PIN, null)
+        val savedAthleteName = prefs.getString(KEY_PAIRED_ATHLETE_NAME, null)
 
         if (!savedSessionId.isNullOrBlank()) {
+            // Mantener inmediatamente el estado vinculado guardado
+            _pairedSessionId.value = savedSessionId
+            _pairedPin.value = savedPin
+            _pairedAthleteName.value = savedAthleteName
+            _isTvConnected.value = true
+
             scope.launch {
                 try {
                     val api = ApiClient.getService(context)
                     val response = api.getTvSessionStatus(savedSessionId)
-                    if (response.success && response.data != null && response.data.isPaired) {
-                        _pairedSessionId.value = response.data.sessionId
-                        _pairedPin.value = response.data.pinCode
+                    if (response.success && response.data != null) {
+                        val data = response.data
+                        _pairedSessionId.value = data.sessionId
+                        _pairedPin.value = data.pinCode
+                        _pairedAthleteName.value = data.pairedAthleteName ?: savedAthleteName
                         _isTvConnected.value = true
-                        Log.i(TAG, "Sesión de TV restaurada con éxito: $savedSessionId")
+
+                        // Si por algún motivo el servidor no la tiene marcada como paired, la aseguramos con nuestros datos
+                        if (!data.isPaired) {
+                            val (resolvedName, email, userId) = resolveCurrentUserData(context, savedAthleteName)
+                            val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
+                            api.pairWithTv(
+                                TvPairRequest(
+                                    sessionId = savedSessionId,
+                                    pinCode = savedPin,
+                                    athleteName = resolvedName,
+                                    athleteEmail = email,
+                                    athleteId = userId,
+                                    userRoutines = customRoutines
+                                )
+                            )
+                        }
+                        Log.i(TAG, "Sesión persistente de TV verificada y sincronizada: $savedSessionId")
                     } else {
-                        clearSavedSession(context)
+                        // Reasegurar la vinculación en el backend
+                        val (resolvedName, email, userId) = resolveCurrentUserData(context, savedAthleteName)
+                        val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
+                        api.pairWithTv(
+                            TvPairRequest(
+                                sessionId = savedSessionId,
+                                pinCode = savedPin,
+                                athleteName = resolvedName,
+                                athleteEmail = email,
+                                athleteId = userId,
+                                userRoutines = customRoutines
+                            )
+                        )
                     }
                 } catch (e: Exception) {
-                    if (e is retrofit2.HttpException && e.code() == 404) {
-                        clearSavedSession(context)
-                    } else {
-                        // Conexión temporal offline o reintentando
-                        _pairedSessionId.value = savedSessionId
-                        _pairedPin.value = savedPin
-                        _isTvConnected.value = true
-                    }
+                    // Mantener la sesión activa localmente. NUNCA auto-desvincular salvo acción manual del usuario.
+                    Log.w(TAG, "Sincronizando sesión de TV en segundo plano: ${e.message}")
+                    _pairedSessionId.value = savedSessionId
+                    _pairedPin.value = savedPin
+                    _pairedAthleteName.value = savedAthleteName
+                    _isTvConnected.value = true
                 }
             }
         }
     }
 
-    private fun saveTvSession(context: Context, sessionId: String, pin: String) {
+    private fun saveTvSession(context: Context, sessionId: String, pin: String, athleteName: String? = null) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_PAIRED_SESSION_ID, sessionId)
             .putString(KEY_PAIRED_PIN, pin)
+            .putString(KEY_PAIRED_ATHLETE_NAME, athleteName)
             .apply()
+        _pairedAthleteName.value = athleteName
     }
 
     private fun clearSavedSession(context: Context?) {
         val ctx = context ?: appContext ?: return
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
+        _pairedAthleteName.value = null
+    }
+
+    private fun resolveCurrentUserData(context: Context, fallbackName: String?): Triple<String, String?, Int?> {
+        val sessionManager = SessionManager.getInstance(context.applicationContext)
+        val profile = sessionManager.getUserProfile()
+        val name = if (!profile.fullName.isNullOrBlank()) {
+            profile.fullName!!
+        } else if (!profile.email.isNullOrBlank()) {
+            profile.email.substringBefore("@").replace(".", " ").replaceFirstChar { it.uppercase() }
+        } else if (!fallbackName.isNullOrBlank() && !fallbackName.equals("Atleta Kynectia", ignoreCase = true)) {
+            fallbackName
+        } else {
+            "Usuario Kynectia"
+        }
+        return Triple(name, profile.email, profile.id)
     }
 
     suspend fun pairWithPin(context: Context, pin: String, athleteName: String): Boolean {
         initialize(context)
+        if (_isTvConnected.value && !_pairedSessionId.value.isNullOrBlank()) {
+            _errorMessage.value = "Ya tienes una pantalla TV vinculada. Cierra la sesión en la TV actual para poder vincular otra pantalla."
+            return false
+        }
         _isConnecting.value = true
         _errorMessage.value = null
         try {
+            val (resolvedName, email, userId) = resolveCurrentUserData(context, athleteName)
+            val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
+
             val api = ApiClient.getService(context.applicationContext)
             val response = api.pairWithTv(
                 TvPairRequest(
                     pinCode = pin.trim(),
-                    athleteName = athleteName
+                    athleteName = resolvedName,
+                    athleteEmail = email,
+                    athleteId = userId,
+                    userRoutines = customRoutines
                 )
             )
 
@@ -111,9 +180,10 @@ object TvCastManager {
                 val data = response.data
                 _pairedSessionId.value = data.sessionId
                 _pairedPin.value = data.pinCode
+                _pairedAthleteName.value = data.pairedAthleteName ?: resolvedName
                 _isTvConnected.value = true
                 _isConnecting.value = false
-                saveTvSession(context.applicationContext, data.sessionId, data.pinCode)
+                saveTvSession(context.applicationContext, data.sessionId, data.pinCode, data.pairedAthleteName ?: resolvedName)
                 return true
             } else {
                 _errorMessage.value = response.message ?: "Código PIN no válido o pantalla no encontrada"
@@ -129,6 +199,10 @@ object TvCastManager {
 
     suspend fun pairWithQrPayload(context: Context, payload: String, athleteName: String): Boolean {
         initialize(context)
+        if (_isTvConnected.value && !_pairedSessionId.value.isNullOrBlank()) {
+            _errorMessage.value = "Ya tienes una pantalla TV vinculada. Cierra la sesión en la TV actual para poder vincular otra pantalla."
+            return false
+        }
         _isConnecting.value = true
         _errorMessage.value = null
         try {
@@ -155,12 +229,18 @@ object TvCastManager {
                 extractedPin = payload.trim()
             }
 
+            val (resolvedName, email, userId) = resolveCurrentUserData(context, athleteName)
+            val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
+
             val api = ApiClient.getService(context.applicationContext)
             val response = api.pairWithTv(
                 TvPairRequest(
                     pinCode = extractedPin,
                     sessionId = extractedSessionId,
-                    athleteName = athleteName
+                    athleteName = resolvedName,
+                    athleteEmail = email,
+                    athleteId = userId,
+                    userRoutines = customRoutines
                 )
             )
 
@@ -168,9 +248,10 @@ object TvCastManager {
                 val data = response.data
                 _pairedSessionId.value = data.sessionId
                 _pairedPin.value = data.pinCode
+                _pairedAthleteName.value = data.pairedAthleteName ?: resolvedName
                 _isTvConnected.value = true
                 _isConnecting.value = false
-                saveTvSession(context.applicationContext, data.sessionId, data.pinCode)
+                saveTvSession(context.applicationContext, data.sessionId, data.pinCode, data.pairedAthleteName ?: resolvedName)
                 return true
             } else {
                 _errorMessage.value = response.message ?: "Código QR inválido o expirado"

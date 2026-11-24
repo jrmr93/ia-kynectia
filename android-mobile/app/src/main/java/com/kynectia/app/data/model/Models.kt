@@ -140,7 +140,9 @@ data class TvPairRequest(
     val pinCode: String? = null,
     val sessionId: String? = null,
     val athleteName: String? = null,
-    val athleteEmail: String? = null
+    val athleteEmail: String? = null,
+    val athleteId: Int? = null,
+    val userRoutines: List<WorkoutRoutine>? = null
 )
 
 @Serializable
@@ -148,7 +150,9 @@ data class TvPairResponse(
     val sessionId: String,
     val pinCode: String,
     val isPaired: Boolean,
-    val pairedAthleteName: String? = null
+    val pairedAthleteName: String? = null,
+    val pairedAthleteEmail: String? = null,
+    val userRoutinesCount: Int? = 0
 )
 
 @Serializable

@@ -49,18 +49,24 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(DarkBackground)
                 ) {
-                    val isRotatedSoftware = orientationMode == TvDisplayOrientation.VERTICAL_90 ||
-                            orientationMode == TvDisplayOrientation.VERTICAL_270
-
-                    val contentModifier = if (isRotatedSoftware) {
-                        Modifier
-                            .align(Alignment.Center)
-                            .requiredSize(width = maxHeight, height = maxWidth)
-                            .graphicsLayer {
-                                rotationZ = orientationMode.rotationDegrees
-                            }
-                    } else {
-                        Modifier.fillMaxSize()
+                    val contentModifier = when (orientationMode) {
+                        TvDisplayOrientation.VERTICAL_90, TvDisplayOrientation.VERTICAL_270 -> {
+                            Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(width = maxHeight, height = maxWidth)
+                                .graphicsLayer {
+                                    rotationZ = orientationMode.rotationDegrees
+                                }
+                        }
+                        TvDisplayOrientation.HORIZONTAL_REVERSE -> {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = 180f
+                                }
+                        }
+                        else -> Modifier.fillMaxSize()
                     }
 
                     Box(modifier = contentModifier) {
@@ -78,6 +84,10 @@ class MainActivity : ComponentActivity() {
                                         selectedCategory = state.selectedCategory,
                                         selectedDifficulty = state.selectedDifficulty,
                                         isOffline = state.isOffline,
+                                        isPaired = state.isPaired,
+                                        lastConnectedAccount = state.lastConnectedAccount,
+                                        offlineWarning = state.offlineWarning,
+                                        showSignOutDialog = state.showSignOutDialog,
                                         orientationMode = orientationMode,
                                         isSoundEnabled = isSoundEnabled,
                                         onFilterChange = { cat, diff ->
@@ -87,10 +97,17 @@ class MainActivity : ComponentActivity() {
                                             viewModel.startStandaloneWorkout(routine)
                                         },
                                         onOpenPairing = {
-                                            viewModel.forceNewTvSession()
+                                            viewModel.requestPairingFromCatalog()
+                                        },
+                                        onOpenCompanionStandby = {
+                                            viewModel.openConnectedScreen()
                                         },
                                         onRotateScreen = { viewModel.cycleOrientation(this@MainActivity) },
-                                        onToggleSound = { viewModel.toggleSound() }
+                                        onToggleSound = { viewModel.toggleSound() },
+                                        onDismissOfflineWarning = { viewModel.dismissOfflineWarning() },
+                                        onPromptSignOut = { viewModel.promptSignOutDialog() },
+                                        onConfirmSignOut = { viewModel.signOut() },
+                                        onDismissSignOut = { viewModel.dismissSignOutDialog() }
                                     )
                                 }
                                 is TvUiState.Pairing -> {
@@ -114,7 +131,8 @@ class MainActivity : ComponentActivity() {
                                         isSoundEnabled = isSoundEnabled,
                                         onRotateScreen = { viewModel.cycleOrientation(this@MainActivity) },
                                         onToggleSound = { viewModel.toggleSound() },
-                                        onDisconnect = { viewModel.disconnect() }
+                                        onOpenCatalog = { viewModel.openRoutinesCatalog() },
+                                        onSignOut = { viewModel.signOut() }
                                     )
                                 }
                                 is TvUiState.LiveWorkout -> {
@@ -133,7 +151,7 @@ class MainActivity : ComponentActivity() {
                                         onNextExercise = { viewModel.nextExercise() },
                                         onPrevExercise = { viewModel.previousExercise() },
                                         onDisconnect = {
-                                            if (state.isStandalone) viewModel.exitWorkoutToCatalog() else viewModel.disconnect()
+                                            if (state.isStandalone) viewModel.exitWorkoutToCatalog() else viewModel.exitCompanionWorkoutToCatalog()
                                         },
                                         onLogSet = { viewModel.logStandaloneSet() }
                                     )
@@ -146,11 +164,7 @@ class MainActivity : ComponentActivity() {
                                         orientationMode = orientationMode,
                                         isStandalone = state.isStandalone,
                                         onReturnToPairing = {
-                                            if (state.isStandalone) {
-                                                viewModel.openRoutinesCatalog()
-                                            } else {
-                                                viewModel.disconnect()
-                                            }
+                                            viewModel.openRoutinesCatalog()
                                         }
                                     )
                                 }
@@ -170,123 +184,124 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Captura prioritaria de eventos del control remoto antes de que cualquier vista secundaria los consuma
+     * Gestión del control remoto de Android TV:
+     * La navegación se realiza desplazándose con el D-Pad (arriba, abajo, izquierda, derecha)
+     * y seleccionando con el botón central OK (DPAD_CENTER / ENTER).
+     * El botón ATRÁS permite regresar o cancelar modales.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        android.util.Log.d("KynectiaKey", "dispatchKeyEvent: action=${event.action}, keyCode=${event.keyCode}, state=${viewModel.uiState.value::class.simpleName}")
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        var effectiveEvent = event
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            val remappedCode = when (viewModel.orientationMode.value) {
+                TvDisplayOrientation.HORIZONTAL_REVERSE -> {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> KeyEvent.KEYCODE_DPAD_DOWN
+                        KeyEvent.KEYCODE_DPAD_DOWN -> KeyEvent.KEYCODE_DPAD_UP
+                        KeyEvent.KEYCODE_DPAD_LEFT -> KeyEvent.KEYCODE_DPAD_RIGHT
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> KeyEvent.KEYCODE_DPAD_LEFT
+                        else -> null
+                    }
+                }
+                TvDisplayOrientation.VERTICAL_90 -> {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> KeyEvent.KEYCODE_DPAD_RIGHT
+                        KeyEvent.KEYCODE_DPAD_DOWN -> KeyEvent.KEYCODE_DPAD_LEFT
+                        KeyEvent.KEYCODE_DPAD_LEFT -> KeyEvent.KEYCODE_DPAD_UP
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> KeyEvent.KEYCODE_DPAD_DOWN
+                        else -> null
+                    }
+                }
+                TvDisplayOrientation.VERTICAL_270 -> {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> KeyEvent.KEYCODE_DPAD_LEFT
+                        KeyEvent.KEYCODE_DPAD_DOWN -> KeyEvent.KEYCODE_DPAD_RIGHT
+                        KeyEvent.KEYCODE_DPAD_LEFT -> KeyEvent.KEYCODE_DPAD_DOWN
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> KeyEvent.KEYCODE_DPAD_UP
+                        else -> null
+                    }
+                }
+                else -> null
+            }
+
+            if (remappedCode != null) {
+                effectiveEvent = KeyEvent(
+                    event.downTime,
+                    event.eventTime,
+                    event.action,
+                    remappedCode,
+                    event.repeatCount,
+                    event.metaState,
+                    event.deviceId,
+                    event.scanCode,
+                    event.flags,
+                    event.source
+                )
+            }
+        }
+
+        if (effectiveEvent.action == KeyEvent.ACTION_DOWN) {
             val current = viewModel.uiState.value
 
-            when (event.keyCode) {
-                // Atajos de rotación de pantalla
-                KeyEvent.KEYCODE_MENU,
-                KeyEvent.KEYCODE_PROG_YELLOW,
-                KeyEvent.KEYCODE_BUTTON_Y,
-                KeyEvent.KEYCODE_1 -> {
-                    viewModel.cycleOrientation(this)
-                    return true
-                }
-
-                // Atajos de sonido
-                KeyEvent.KEYCODE_PROG_GREEN,
-                KeyEvent.KEYCODE_VOLUME_MUTE,
-                KeyEvent.KEYCODE_2 -> {
-                    viewModel.toggleSound()
-                    return true
-                }
-
-                // Atajo directo para abrir catálogo de rutinas
-                KeyEvent.KEYCODE_PROG_RED,
-                KeyEvent.KEYCODE_C,
-                KeyEvent.KEYCODE_3 -> {
-                    if (current is TvUiState.Pairing || current is TvUiState.Connected || current is TvUiState.Error) {
-                        viewModel.openRoutinesCatalog()
+            // 1. Manejo del botón ATRÁS en cualquier pantalla
+            if (effectiveEvent.keyCode == KeyEvent.KEYCODE_BACK || effectiveEvent.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (current is TvUiState.RoutinesCatalog) {
+                    if (current.showSignOutDialog) {
+                        viewModel.dismissSignOutDialog()
                         return true
                     }
+                    if (current.offlineWarning != null) {
+                        viewModel.dismissOfflineWarning()
+                        return true
+                    }
+                } else if (current is TvUiState.Connected) {
+                    viewModel.openRoutinesCatalog()
+                    return true
+                } else if (current is TvUiState.LiveWorkout) {
+                    if (current.isStandalone) {
+                        viewModel.exitWorkoutToCatalog()
+                    } else {
+                        viewModel.exitCompanionWorkoutToCatalog()
+                    }
+                    return true
+                } else if (current is TvUiState.Summary) {
+                    viewModel.openRoutinesCatalog()
+                    return true
                 }
             }
 
-            if (current is TvUiState.RoutinesCatalog) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        val routine = current.routines.firstOrNull()
-                        if (routine != null) {
-                            viewModel.startStandaloneWorkout(routine)
-                            return true
-                        }
-                    }
-                }
-            }
-
-            if (current is TvUiState.LiveWorkout) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER,
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        viewModel.handleDpadCenter()
-                        return true
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (viewModel.handleDpadUp()) return true
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (viewModel.handleDpadDown()) return true
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_RIGHT,
-                    KeyEvent.KEYCODE_MEDIA_NEXT,
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
-                    KeyEvent.KEYCODE_PAGE_DOWN -> {
-                        viewModel.handleDpadRight()
-                        return true
-                    }
-
-                    KeyEvent.KEYCODE_DPAD_LEFT,
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                    KeyEvent.KEYCODE_MEDIA_REWIND,
-                    KeyEvent.KEYCODE_PAGE_UP -> {
-                        viewModel.handleDpadLeft()
-                        return true
-                    }
-
-                    KeyEvent.KEYCODE_MEDIA_PLAY,
-                    KeyEvent.KEYCODE_MEDIA_PAUSE,
-                    KeyEvent.KEYCODE_P -> {
+            // 2. Control de medios estándar (Play/Pause desde botones multimedia de mandos de TV)
+            when (effectiveEvent.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (current is TvUiState.LiveWorkout) {
                         viewModel.toggleWorkoutPause()
                         return true
                     }
-
-                    KeyEvent.KEYCODE_BACK,
-                    KeyEvent.KEYCODE_ESCAPE -> {
-                        if (current.isStandalone) {
-                            viewModel.exitWorkoutToCatalog()
-                        } else {
-                            viewModel.disconnect()
-                        }
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (current is TvUiState.LiveWorkout) {
+                        viewModel.nextExercise()
                         return true
                     }
                 }
-            } else if (current is TvUiState.Summary) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_BACK,
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        if (current.isStandalone) {
-                            viewModel.openRoutinesCatalog()
-                        } else {
-                            viewModel.disconnect()
-                        }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (current is TvUiState.LiveWorkout) {
+                        viewModel.previousExercise()
                         return true
                     }
                 }
             }
+
+            // Desestimar aviso modal con OK/ENTER si está visible
+            if (current is TvUiState.RoutinesCatalog && current.offlineWarning != null) {
+                if (effectiveEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || effectiveEvent.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    viewModel.dismissOfflineWarning()
+                    return true
+                }
+            }
         }
-        return super.dispatchKeyEvent(event)
+
+        // Dejar que el sistema de foco de Android TV y Compose maneje el D-Pad (UP, DOWN, LEFT, RIGHT, OK)
+        return super.dispatchKeyEvent(effectiveEvent)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
