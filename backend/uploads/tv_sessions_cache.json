@@ -78,7 +78,7 @@
     "pinCode": "528517",
     "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795554679489_rzlk702\",\"pinCode\":\"528517\"}",
     "createdAt": 1795554679489,
-    "expiresAt": 2110917849423,
+    "expiresAt": 2110917851414,
     "isPaired": true,
     "pairedAthleteName": "Carlos Mendoza",
     "pairedAthleteEmail": "carlos.mendoza@email.com",
@@ -160,10 +160,10 @@
       "isResting": false,
       "restSecondsRemaining": 60,
       "restSecondsTotal": 60,
-      "elapsedWorkoutSeconds": 52,
+      "elapsedWorkoutSeconds": 54,
       "isPaused": false,
       "isFinished": false,
-      "lastUpdated": 1795557849423
+      "lastUpdated": 1795557851414
     },
     "rotateCount": 5
   }
