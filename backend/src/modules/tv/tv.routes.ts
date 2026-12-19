@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { validateRequest } from '../../middleware/validate';
 import { sendSuccess, sendError } from '../../utils/response';
+import { pool } from '../../database/pool';
+import { syncManager } from '../../utils/syncManager';
 
 interface TvWorkoutState {
   routineName: string;
@@ -30,7 +32,7 @@ interface TvWorkoutState {
 
 export interface TvRemoteCommand {
   id: string;
-  command: 'TOGGLE_PAUSE' | 'SKIP_REST' | 'NEXT_EXERCISE' | 'PREV_EXERCISE';
+  command: string;
   timestamp: number;
 }
 
@@ -49,6 +51,7 @@ interface TvSession {
   pendingCommands?: TvRemoteCommand[];
   rotateCount?: number;
   orientation?: string;
+  unpairedByMobile?: boolean;
 }
 
 
@@ -162,6 +165,7 @@ export class TvService {
     if (!session || (!session.isPaired && session.expiresAt < Date.now())) return null;
 
     session.isPaired = true;
+    session.unpairedByMobile = false;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
@@ -207,6 +211,7 @@ export class TvService {
     }
 
     session.isPaired = true;
+    session.unpairedByMobile = false;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
@@ -258,17 +263,35 @@ export class TvService {
   }
 
   static disconnect(sessionId: string): boolean {
-    const session = tvSessions.get(sessionId);
+    let session = tvSessions.get(sessionId);
+    if (!session) {
+      loadSessionsFromDisk();
+      session = tvSessions.get(sessionId);
+    }
     if (session) {
+      session.isPaired = false;
+      session.pairedAthleteName = undefined;
+      session.pairedAthleteEmail = undefined;
+      session.pairedAthleteId = undefined;
+      session.userRoutines = [];
+      session.currentState = undefined;
+      session.pendingCommands = [];
+      session.unpairedByMobile = true;
+
+      // Generar nuevo código PIN y QR para que la TV muestre el código para emparejar nuevamente
       pinIndex.delete(session.pinCode);
-      tvSessions.delete(sessionId);
+      const newPin = Math.floor(100000 + Math.random() * 900000).toString();
+      session.pinCode = newPin;
+      session.qrPayload = `kynectia://tv-pair?sessionId=${session.sessionId}&pin=${newPin}`;
+      session.expiresAt = Date.now() + 2 * 60 * 60 * 1000; // 2 horas de validez para el nuevo PIN
+      pinIndex.set(newPin, session.sessionId);
       saveSessionsToDisk();
       return true;
     }
     return false;
   }
 
-  static pushCommand(sessionId: string, command: 'TOGGLE_PAUSE' | 'SKIP_REST' | 'NEXT_EXERCISE' | 'PREV_EXERCISE'): boolean {
+  static pushCommand(sessionId: string, command: string): boolean {
     const session = tvSessions.get(sessionId);
     if (!session) return false;
 
@@ -285,8 +308,19 @@ export class TvService {
       } else if (command === 'SKIP_REST') {
         session.currentState.isResting = false;
         session.currentState.restSecondsRemaining = 0;
+      } else if (command.startsWith('SET_WEIGHT:')) {
+        const w = parseFloat(command.substring('SET_WEIGHT:'.length));
+        if (!isNaN(w)) {
+          session.currentState.weightKg = w;
+        }
+      } else if (command.startsWith('SET_REPS:')) {
+        const r = parseInt(command.substring('SET_REPS:'.length), 10);
+        if (!isNaN(r)) {
+          session.currentState.reps = r;
+        }
       }
       session.currentState.lastUpdated = Date.now();
+      saveSessionsToDisk();
     }
     return true;
   }
@@ -342,8 +376,20 @@ const pairSchema = z.object({
   message: 'Debes proporcionar pinCode o sessionId para vincular.',
 });
 
-router.post('/pair', validateRequest({ body: pairSchema as any }), (req: Request, res: Response) => {
+router.post('/pair', validateRequest({ body: pairSchema as any }), async (req: Request, res: Response) => {
   const { pinCode, sessionId, athleteName, athleteEmail, athleteId, userRoutines } = req.body;
+
+  if (athleteId) {
+    const { rows: uRows } = await pool.query(
+      'SELECT id, is_active FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      [athleteId]
+    );
+    if (uRows.length > 0 && uRows[0].is_active === false) {
+      sendError(res, 'Tu cuenta de usuario ha sido desactivada por el administrador.', 403);
+      return;
+    }
+  }
+
   let session: TvSession | null = null;
 
   if (pinCode) {
@@ -419,20 +465,38 @@ router.post('/state', validateRequest({ body: updateStateSchema }), (req: Reques
 });
 
 // 4. Obtener estado en tiempo real (consultado periódicamente por la app TV y móvil)
-router.get('/session/:sessionId', (req: Request, res: Response) => {
+router.get('/session/:sessionId', async (req: Request, res: Response) => {
   const session = TvService.getSession(req.params.sessionId as string);
   if (!session) {
     sendError(res, 'Sesión de TV no encontrada o expirada.', 404);
     return;
   }
 
+  let isPairedUserActive = true;
+  if (session.pairedAthleteId) {
+    const { rows: uRows } = await pool.query(
+      'SELECT id, is_active FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      [session.pairedAthleteId]
+    );
+    if (uRows.length === 0 || uRows[0].is_active === false) {
+      isPairedUserActive = false;
+    }
+  }
+
+  const versions = syncManager.getVersions();
+
   sendSuccess(res, {
     sessionId: session.sessionId,
     pinCode: session.pinCode,
+    qrPayload: session.qrPayload,
     isPaired: session.isPaired,
+    unpairedByMobile: session.unpairedByMobile || false,
     pairedAthleteName: session.pairedAthleteName,
     pairedAthleteEmail: session.pairedAthleteEmail,
     pairedAthleteId: session.pairedAthleteId,
+    isPairedUserActive,
+    routinesVersion: versions.routinesVersion,
+    exercisesVersion: versions.exercisesVersion,
     userRoutines: session.userRoutines || [],
     state: session.currentState || null,
     pendingCommands: session.pendingCommands || [],
@@ -444,7 +508,7 @@ router.get('/session/:sessionId', (req: Request, res: Response) => {
 // 5. Enviar comando desde el control remoto de Android TV
 const commandSchema = z.object({
   sessionId: z.string().min(1),
-  command: z.enum(['TOGGLE_PAUSE', 'SKIP_REST', 'NEXT_EXERCISE', 'PREV_EXERCISE']),
+  command: z.string().min(1),
 });
 
 router.post('/command', validateRequest({ body: commandSchema }), (req: Request, res: Response) => {

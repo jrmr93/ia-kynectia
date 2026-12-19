@@ -88,5 +88,7 @@ fun ExerciseVideoPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
+        // Capa transparente superpuesta para permitir que los gestos de Compose (swipe horizontal) fluyan sin bloqueo
+        Box(modifier = Modifier.fillMaxSize())
     }
 }

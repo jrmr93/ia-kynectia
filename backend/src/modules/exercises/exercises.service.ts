@@ -3,6 +3,7 @@ import path from 'path';
 import { pool, withTransaction } from '../../database/pool';
 import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
+import { syncManager } from '../../utils/syncManager';
 
 export interface ExerciseFilterOptions {
   search?: string;
@@ -230,6 +231,7 @@ export class ExercisesService {
         newValues: dto,
       });
 
+      syncManager.bumpExercises();
       return createdExercise;
     });
   }
@@ -324,6 +326,7 @@ export class ExercisesService {
         await deletePhysicalVideoFile(existing.demo_video_url);
       }
 
+      syncManager.bumpExercises();
       return updatedExercise;
     });
   }
@@ -345,6 +348,7 @@ export class ExercisesService {
       newValues: { isActive },
     });
 
+    syncManager.bumpExercises();
     return rows[0];
   }
 
@@ -384,6 +388,7 @@ export class ExercisesService {
       newValues: { deleted_at: new Date() },
     });
 
+    syncManager.bumpExercises();
     return { message: 'Ejercicio eliminado exitosamente y sus recursos físicos liberados.' };
   }
 

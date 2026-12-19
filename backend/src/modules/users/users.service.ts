@@ -1,6 +1,7 @@
 import { pool } from '../../database/pool';
 import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
+import { syncManager } from '../../utils/syncManager';
 
 export interface UserFilterOptions {
   search?: string;
@@ -127,6 +128,7 @@ export class UsersService {
       newValues: createdUser,
     });
 
+    syncManager.bumpUsers();
     return createdUser;
   }
 
@@ -175,6 +177,7 @@ export class UsersService {
       newValues: updatedUser,
     });
 
+    syncManager.bumpUsers();
     return updatedUser;
   }
 
@@ -195,6 +198,7 @@ export class UsersService {
       newValues: { isActive },
     });
 
+    syncManager.bumpUsers();
     return rows[0];
   }
 
@@ -234,6 +238,7 @@ export class UsersService {
       newValues: { deleted_at: new Date(), anonymized: anonymize },
     });
 
+    syncManager.bumpUsers();
     return { message: anonymize ? 'Usuario anonimizado y dado de baja.' : 'Usuario eliminado (soft-delete).' };
   }
 }

@@ -28,6 +28,11 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
 
     init {
         loadRoutines()
+        viewModelScope.launch {
+            repository.cachedWorkoutsFlow.collect {
+                loadRoutines()
+            }
+        }
     }
 
     fun loadRoutines() {

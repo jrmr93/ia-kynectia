@@ -88,12 +88,17 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     val isOfflineMode: StateFlow<Boolean> = TvTrainingRepository.isOffline
 
+    private val _isUserDeactivated = MutableStateFlow(false)
+    val isUserDeactivated: StateFlow<Boolean> = _isUserDeactivated.asStateFlow()
+
     private var currentSessionId: String? = null
     private var pollingJob: Job? = null
     private var localTickerJob: Job? = null
     private var lastFinishedCelebrated: Boolean = false
     private var lastAppliedRotateCount: Int = -1
     private var hasCelebratedConnection: Boolean = false
+    private var lastRoutinesVersion: Long = 0L
+    private var lastExercisesVersion: Long = 0L
 
     // Estado del motor de entrenamiento autónomo en TV
     private var isStandaloneWorkout: Boolean = false
@@ -529,6 +534,61 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         openRoutinesCatalog()
     }
 
+    fun modifyWeight(delta: Double) {
+        val current = if (isStandaloneWorkout) currentWeightKg else {
+            (_uiState.value as? TvUiState.LiveWorkout)?.state?.weightKg ?: currentWeightKg
+        }
+        val newWeight = maxOf(0.0, current + delta)
+        currentWeightKg = Math.round(newWeight * 10.0) / 10.0
+        if (isStandaloneWorkout) {
+            publishStandaloneLiveState()
+        } else {
+            val live = (_uiState.value as? TvUiState.LiveWorkout)
+            if (live != null) {
+                _uiState.value = live.copy(state = live.state.copy(weightKg = currentWeightKg))
+            }
+            sendRemoteCommand("SET_WEIGHT:${currentWeightKg}")
+        }
+    }
+
+    fun modifyReps(delta: Int) {
+        val current = if (isStandaloneWorkout) currentReps else {
+            (_uiState.value as? TvUiState.LiveWorkout)?.state?.reps ?: currentReps
+        }
+        val newReps = maxOf(1, current + delta)
+        currentReps = newReps
+        if (isStandaloneWorkout) {
+            publishStandaloneLiveState()
+        } else {
+            val live = (_uiState.value as? TvUiState.LiveWorkout)
+            if (live != null) {
+                _uiState.value = live.copy(state = live.state.copy(reps = currentReps))
+            }
+            sendRemoteCommand("SET_REPS:${currentReps}")
+        }
+    }
+
+    fun refreshCatalogRoutines() {
+        viewModelScope.launch {
+            try {
+                val current = _uiState.value
+                val cat = (current as? TvUiState.RoutinesCatalog)?.selectedCategory
+                val diff = (current as? TvUiState.RoutinesCatalog)?.selectedDifficulty
+                val fresh = repository.getWorkouts(difficultyLevel = diff, category = cat)
+                repository.getExercises()
+                if (current is TvUiState.RoutinesCatalog) {
+                    val newSelected = fresh.find { it.id == current.selectedRoutine?.id } ?: fresh.firstOrNull()
+                    _uiState.value = current.copy(
+                        routines = fresh,
+                        selectedRoutine = newSelected
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("TvViewModel", "Error al refrescar rutinas en tiempo real: ${e.message}")
+            }
+        }
+    }
+
     /**
      * Restaura la última sesión enlazada de Android TV si existe y no ha sido cerrada manualmente,
      * o genera una nueva sesión de vinculación.
@@ -576,10 +636,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             startLocalTicker()
                             openRoutinesCatalog()
                         } else {
+                            TvSessionStorage.clearSession()
+                            TvOfflineCacheStorage.clearAll()
+                            repository.clearUserCustomRoutines()
                             _uiState.value = TvUiState.Pairing(
                                 sessionId = status.sessionId,
                                 pinCode = status.pinCode,
-                                qrPayload = saved.qrPayload.ifBlank {
+                                qrPayload = status.qrPayload ?: saved.qrPayload.ifBlank {
                                     "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
                                 }
                             )
@@ -681,10 +744,35 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
                         android.util.Log.d("TvViewModel", "Polling tick: isPaired=${status.isPaired}, hasState=${status.state != null}, isStandalone=$isStandaloneWorkout, uiState=${_uiState.value::class.simpleName}")
                         if (status.isPaired) {
+                            _isUserDeactivated.value = !status.isPairedUserActive
                             TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                            val prevCustomCount = repository.cachedWorkouts.value.count { it.is_custom }
+                            val newCustomCount = status.userRoutines?.size ?: 0
+                            val userRoutinesChanged = prevCustomCount != newCustomCount
                             if (!status.userRoutines.isNullOrEmpty()) {
-                                repository.saveUserCustomRoutines(status.userRoutines)
+                                repository.setUserCustomRoutines(status.userRoutines)
+                            } else {
+                                repository.clearUserCustomRoutines()
                             }
+                            if (userRoutinesChanged) {
+                                refreshCatalogRoutines()
+                            }
+                        } else {
+                            _isUserDeactivated.value = false
+                        }
+
+                        if (status.routinesVersion > 0L) {
+                            if (lastRoutinesVersion != 0L && status.routinesVersion > lastRoutinesVersion) {
+                                refreshCatalogRoutines()
+                            }
+                            lastRoutinesVersion = status.routinesVersion
+                        }
+
+                        if (status.exercisesVersion > 0L) {
+                            if (lastExercisesVersion != 0L && status.exercisesVersion > lastExercisesVersion) {
+                                viewModelScope.launch { repository.getExercises() }
+                            }
+                            lastExercisesVersion = status.exercisesVersion
                         }
 
                         if (status.isPaired && status.state != null) {
@@ -732,25 +820,46 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                     openRoutinesCatalog()
                                 } else if (current is TvUiState.LiveWorkout && !current.isStandalone) {
                                     openRoutinesCatalog()
+                                } else if (current is TvUiState.RoutinesCatalog) {
+                                    if (!current.isPaired || current.lastConnectedAccount != athlete) {
+                                        _uiState.value = current.copy(
+                                            isPaired = true,
+                                            lastConnectedAccount = athlete
+                                        )
+                                    }
                                 }
                             }
                         } else if (!status.isPaired) {
                             hasCelebratedConnection = false
-                            if (!TvSessionStorage.isAccountLinked()) {
-                                val current = _uiState.value
-                                if (current !is TvUiState.Pairing && current !is TvUiState.RoutinesCatalog && current !is TvUiState.LiveWorkout) {
-                                    _uiState.value = TvUiState.Pairing(
-                                        sessionId = status.sessionId,
-                                        pinCode = status.pinCode,
-                                        qrPayload = "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
-                                    )
-                                }
+                            // Si la sesión fue desvinculada desde el móvil o la TV tenía cuenta asociada:
+                            val wasLinked = TvSessionStorage.isAccountLinked() || status.unpairedByMobile
+                            if (wasLinked) {
+                                TvSessionStorage.clearSession()
+                                TvOfflineCacheStorage.clearAll()
+                                repository.clearUserCustomRoutines()
+                                isStandaloneWorkout = false
+                                standaloneTickerJob?.cancel()
+                                standaloneRestJob?.cancel()
                             }
+                            val qr = status.qrPayload ?: "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
+                            _uiState.value = TvUiState.Pairing(
+                                sessionId = status.sessionId,
+                                pinCode = status.pinCode,
+                                qrPayload = qr
+                            )
                         }
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     android.util.Log.e("TvViewModel", "Polling exception: ${e.message}", e)
+                    if (e is retrofit2.HttpException && e.code() == 404) {
+                        android.util.Log.i("TvViewModel", "Sesión de TV cerrada (404). Creando nueva sesión para emparejar...")
+                        TvSessionStorage.clearSession()
+                        TvOfflineCacheStorage.clearAll()
+                        repository.clearUserCustomRoutines()
+                        createTvSession()
+                        break
+                    }
                     // No limpiar sesión automáticamente por caídas de red
                 }
                 delay(800)
@@ -879,7 +988,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         TvSessionStorage.clearSession()
-        TvOfflineCacheStorage.clearLastConnectedAccount()
+        TvOfflineCacheStorage.clearAll()
+        repository.clearUserCustomRoutines()
         currentSessionId = null
         pollingJob?.cancel()
         localTickerJob?.cancel()

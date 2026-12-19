@@ -15,19 +15,18 @@ class TvTrainingRepository(private val context: Context) {
     private val _cachedWorkouts: MutableStateFlow<List<WorkoutRoutine>>
     val cachedWorkouts: StateFlow<List<WorkoutRoutine>>
 
-    private val _cachedExercises = MutableStateFlow<List<Exercise>>(TvMockDataProvider.mockExercises)
-    val cachedExercises: StateFlow<List<Exercise>> = _cachedExercises.asStateFlow()
+    private val _cachedExercises: MutableStateFlow<List<Exercise>>
+    val cachedExercises: StateFlow<List<Exercise>>
 
     init {
         TvOfflineCacheStorage.init(context)
-        val persistedRoutines = TvOfflineCacheStorage.getCachedRoutines()
-        val initialList = if (!persistedRoutines.isNullOrEmpty()) {
-            persistedRoutines
-        } else {
-            TvMockDataProvider.mockRoutines
-        }
-        _cachedWorkouts = MutableStateFlow(initialList)
+        val persistedRoutines = TvOfflineCacheStorage.getCachedRoutines() ?: emptyList()
+        _cachedWorkouts = MutableStateFlow(persistedRoutines)
         cachedWorkouts = _cachedWorkouts.asStateFlow()
+
+        val persistedExercises = TvOfflineCacheStorage.getCachedExercises() ?: emptyList()
+        _cachedExercises = MutableStateFlow(persistedExercises)
+        cachedExercises = _cachedExercises.asStateFlow()
     }
 
     companion object {
@@ -42,14 +41,20 @@ class TvTrainingRepository(private val context: Context) {
         }
     }
 
-    fun saveUserCustomRoutines(routines: List<WorkoutRoutine>) {
-        if (routines.isEmpty()) return
-        val current = _cachedWorkouts.value
+    fun setUserCustomRoutines(routines: List<WorkoutRoutine>) {
         val marked = routines.map { it.copy(is_custom = true) }
-        val merged = marked + current.filter { c -> marked.none { m -> m.id == c.id } }
-        _cachedWorkouts.value = merged
-        TvOfflineCacheStorage.saveCachedRoutines(merged)
+        val backendOnly = _cachedWorkouts.value.filter { !it.is_custom }
+        val combined = marked + backendOnly.filter { b -> marked.none { m -> m.id == b.id } }
+        _cachedWorkouts.value = combined
+        TvOfflineCacheStorage.saveCachedRoutines(combined)
         Log.d(TAG, "Sincronizadas ${marked.size} rutinas personalizadas del usuario en TV")
+    }
+
+    fun clearUserCustomRoutines() {
+        val backendOnly = _cachedWorkouts.value.filter { !it.is_custom }
+        _cachedWorkouts.value = backendOnly
+        TvOfflineCacheStorage.saveCachedRoutines(backendOnly)
+        Log.d(TAG, "Limpiadas rutinas personalizadas del usuario anterior en TV")
     }
 
     suspend fun getWorkouts(
@@ -61,7 +66,7 @@ class TvTrainingRepository(private val context: Context) {
             val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
                 api.getWorkouts(search = search, difficultyLevel = difficultyLevel, category = category)
             }
-            if (response?.success == true && !response.data.isNullOrEmpty()) {
+            if (response?.success == true && response.data != null) {
                 val customOnly = _cachedWorkouts.value.filter { it.is_custom }
                 val combined = customOnly + response.data.filter { b -> customOnly.none { c -> c.id == b.id } }
                 _cachedWorkouts.value = combined
@@ -106,6 +111,23 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext list
     }
 
+    suspend fun getExercises(): List<Exercise> = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getExercises()
+            }
+            if (response?.success == true && response.data != null) {
+                _cachedExercises.value = response.data
+                TvOfflineCacheStorage.saveCachedExercises(response.data)
+                _isOffline.value = false
+                return@withContext response.data
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Servidor no alcanzable para getExercises (${e.message})")
+        }
+        return@withContext _cachedExercises.value
+    }
+
     suspend fun getWorkoutDetail(id: Int): WorkoutRoutine? = withContext(Dispatchers.IO) {
         val existing = _cachedWorkouts.value.find { it.id == id }
         if (existing != null && existing.exercises.isNotEmpty()) {
@@ -128,6 +150,6 @@ class TvTrainingRepository(private val context: Context) {
             _isOffline.value = true
         }
 
-        return@withContext existing ?: TvMockDataProvider.mockRoutines.find { it.id == id }
+        return@withContext existing
     }
 }

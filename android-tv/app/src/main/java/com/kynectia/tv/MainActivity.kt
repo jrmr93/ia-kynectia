@@ -31,6 +31,7 @@ import com.kynectia.tv.ui.connected.TvConnectedScreen
 import com.kynectia.tv.ui.pairing.TvPairingScreen
 import com.kynectia.tv.ui.summary.TvSummaryScreen
 import com.kynectia.tv.ui.workout.TvLiveWorkoutScreen
+import com.kynectia.tv.ui.common.TvUserDeactivatedScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsState()
                 val orientationMode by viewModel.orientationMode.collectAsState()
                 val isSoundEnabled by viewModel.isSoundEnabled.collectAsState()
+                val isUserDeactivated by viewModel.isUserDeactivated.collectAsState()
 
                 BoxWithConstraints(
                     modifier = Modifier
@@ -153,7 +155,11 @@ class MainActivity : ComponentActivity() {
                                         onDisconnect = {
                                             if (state.isStandalone) viewModel.exitWorkoutToCatalog() else viewModel.exitCompanionWorkoutToCatalog()
                                         },
-                                        onLogSet = { viewModel.logStandaloneSet() }
+                                        onLogSet = { viewModel.logStandaloneSet() },
+                                        onIncreaseWeight = { viewModel.modifyWeight(2.5) },
+                                        onDecreaseWeight = { viewModel.modifyWeight(-2.5) },
+                                        onIncreaseReps = { viewModel.modifyReps(1) },
+                                        onDecreaseReps = { viewModel.modifyReps(-1) }
                                     )
                                 }
                                 is TvUiState.Summary -> {
@@ -177,6 +183,21 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+
+                    // PANTALLA DE BLOQUEO EN TIEMPO REAL SI EL USUARIO ESTÁ DESACTIVADO
+                    if (isUserDeactivated) {
+                        val athleteName = when (val s = uiState) {
+                            is TvUiState.RoutinesCatalog -> s.lastConnectedAccount ?: "Atleta"
+                            is TvUiState.Connected -> s.athleteName
+                            is TvUiState.LiveWorkout -> s.athleteName
+                            is TvUiState.Summary -> s.athleteName
+                            else -> "Atleta Kynectia"
+                        }
+                        TvUserDeactivatedScreen(
+                            athleteName = athleteName,
+                            onSignOut = { viewModel.signOut() }
+                        )
                     }
                 }
             }

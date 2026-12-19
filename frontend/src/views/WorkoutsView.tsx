@@ -50,7 +50,7 @@ export const WorkoutsView: React.FC = () => {
     difficultyLevel: 'intermediate' as WorkoutRoutine['difficulty_level'],
     category: 'full_body',
     estimatedDurationMinutes: 45,
-    publicationStatus: 'draft' as WorkoutRoutine['publication_status'],
+    publicationStatus: 'published' as WorkoutRoutine['publication_status'],
     exercises: [] as RoutineExercise[],
   });
 
@@ -102,7 +102,7 @@ export const WorkoutsView: React.FC = () => {
       difficultyLevel: 'intermediate',
       category: 'upper_lower',
       estimatedDurationMinutes: 50,
-      publicationStatus: 'draft',
+      publicationStatus: 'published',
       exercises: [],
     });
     setIsFormOpen(true);
@@ -578,8 +578,8 @@ export const WorkoutsView: React.FC = () => {
                 value={formData.publicationStatus}
                 onChange={(e) => setFormData({ ...formData, publicationStatus: e.target.value as any })}
               >
+                <option value="published">Publicado (Universal para todos los usuarios)</option>
                 <option value="draft">Borrador</option>
-                <option value="published">Publicado</option>
                 <option value="archived">Archivado</option>
               </select>
             </div>

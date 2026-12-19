@@ -131,6 +131,15 @@ class WorkoutPlayerViewModel(
                                 }
                                 "NEXT_EXERCISE" -> nextExercise()
                                 "PREV_EXERCISE" -> previousExercise()
+                                else -> {
+                                    if (cmd.command.startsWith("SET_WEIGHT:")) {
+                                        val w = cmd.command.substringAfter("SET_WEIGHT:").toDoubleOrNull()
+                                        if (w != null) updateSetWeight(_uiState.value.selectedSetIndex, w)
+                                    } else if (cmd.command.startsWith("SET_REPS:")) {
+                                        val r = cmd.command.substringAfter("SET_REPS:").toIntOrNull()
+                                        if (r != null) updateSetReps(_uiState.value.selectedSetIndex, r)
+                                    }
+                                }
                             }
                         }
                     } catch (_: Exception) {}

@@ -4,6 +4,9 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +120,38 @@ fun WorkoutPlayerScreen(
         else (currentWeight * (1.0 + currentReps / 30.0)).toInt()
     }
 
+    // Gesto de deslizamiento horizontal para cambiar de ejercicio
+    var totalDragX by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 45.dp.toPx() }
+
+    val swipeModifier = Modifier.draggable(
+        state = rememberDraggableState { delta ->
+            totalDragX += delta
+        },
+        orientation = Orientation.Horizontal,
+        onDragStarted = {
+            totalDragX = 0f
+        },
+        onDragStopped = { velocity ->
+            val isSwipeLeft = totalDragX < -swipeThresholdPx || velocity < -350f
+            val isSwipeRight = totalDragX > swipeThresholdPx || velocity > 350f
+
+            if (isSwipeLeft) {
+                // Deslizar hacia la izquierda (swipe left) -> Siguiente ejercicio
+                if (state.currentExerciseIndex < routine.exercises.size - 1) {
+                    viewModel.jumpToExercise(state.currentExerciseIndex + 1)
+                }
+            } else if (isSwipeRight) {
+                // Deslizar hacia la derecha (swipe right) -> Ejercicio anterior
+                if (state.currentExerciseIndex > 0) {
+                    viewModel.jumpToExercise(state.currentExerciseIndex - 1)
+                }
+            }
+            totalDragX = 0f
+        }
+    )
+
     Scaffold(
         containerColor = DarkBackground,
         bottomBar = {
@@ -143,6 +179,7 @@ fun WorkoutPlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .then(swipeModifier)
         ) {
             Column(
                 modifier = Modifier
@@ -320,6 +357,55 @@ fun WorkoutPlayerScreen(
 
                 // 2. CABECERA DEL EJERCICIO: NOMBRE Y 1RM
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    // Indicador de Ejercicio y sugerencia de deslizamiento horizontal
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "EJERCICIO ${state.currentExerciseIndex + 1} DE ${routine.exercises.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = KynectiaBlueLight,
+                            letterSpacing = 1.sp
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (state.currentExerciseIndex > 0) {
+                                Icon(
+                                    Icons.Default.ChevronLeft,
+                                    contentDescription = "Anterior",
+                                    tint = TextSecondary,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { viewModel.previousExercise() }
+                                )
+                            }
+                            Text(
+                                text = "Desliza para cambiar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                            if (state.currentExerciseIndex < routine.exercises.size - 1) {
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = "Siguiente",
+                                    tint = TextSecondary,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { viewModel.nextExercise() }
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -74,97 +74,118 @@
     "pendingCommands": []
   },
   {
-    "sessionId": "tv_1795554679489_rzlk702",
-    "pinCode": "528517",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795554679489_rzlk702\",\"pinCode\":\"528517\"}",
-    "createdAt": 1795554679489,
-    "expiresAt": 2110917851414,
+    "sessionId": "tv_1795574343579_xzlcf2x",
+    "pinCode": "298087",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795574343579_xzlcf2x\",\"pinCode\":\"298087\"}",
+    "createdAt": 1795574343579,
+    "expiresAt": 1795660743579,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795575518002_bph3su0",
+    "pinCode": "465497",
+    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795575518002_bph3su0&pin=465497",
+    "createdAt": 1795575518002,
+    "expiresAt": 2110935611297,
     "isPaired": true,
+    "unpairedByMobile": false,
     "pairedAthleteName": "Carlos Mendoza",
     "pairedAthleteEmail": "carlos.mendoza@email.com",
     "pairedAthleteId": 1,
+    "userRoutines": [],
+    "pendingCommands": []
+  },
+  {
+    "sessionId": "tv_1795575834627_7vfi7pt",
+    "pinCode": "923349",
+    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795575834627_7vfi7pt&pin=923349",
+    "createdAt": 1795575834628,
+    "expiresAt": 2110936124465,
+    "isPaired": true,
+    "unpairedByMobile": false,
+    "pairedAthleteName": "Carlos Mendoza",
+    "pairedAthleteEmail": "carlos@kynectia.com",
+    "pairedAthleteId": 2,
     "userRoutines": [
       {
-        "id": -200249,
-        "name": "hbj",
-        "description": "jjj",
-        "cover_image_url": "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=800",
-        "goal": "Hipertrofia y Resistencia",
-        "estimated_duration_minutes": 25,
+        "id": 999,
+        "name": "Rutina Personal de Carlos",
         "exercises": [
           {
-            "id": -32158,
-            "recommended_weight_kg": 16,
-            "specific_instructions": "",
-            "exercise_id": 4,
-            "exercise_name": "Press Militar con Mancuernas",
-            "difficulty_level": "intermediate",
-            "exercise_type": "strength",
-            "demo_image_url": "https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=800",
-            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
-          },
-          {
-            "id": -31272,
-            "sequence_order": 2,
-            "recommended_weight_kg": 35,
-            "specific_instructions": "",
-            "exercise_id": 3,
-            "exercise_name": "Dominadas Pronadas",
-            "difficulty_level": "intermediate",
-            "exercise_type": "strength",
-            "demo_image_url": "https://images.unsplash.com/photo-1598971639058-fab3c3109a00?w=800",
-            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
-          },
-          {
-            "id": -30697,
-            "sequence_order": 3,
-            "recommended_weight_kg": 50,
-            "specific_instructions": "",
-            "exercise_id": 2,
-            "exercise_name": "Sentadilla Libre Profunda",
-            "difficulty_level": "advanced",
-            "exercise_type": "strength",
-            "demo_image_url": "https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=800",
-            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
-          },
-          {
-            "id": -30078,
-            "sequence_order": 4,
-            "sets": 4,
+            "id": 101,
+            "rest_seconds": 60,
             "reps": 12,
-            "recommended_weight_kg": 40,
-            "specific_instructions": "",
-            "exercise_id": 1,
-            "exercise_name": "Press de Banca con Barra",
-            "difficulty_level": "intermediate",
-            "exercise_type": "strength",
-            "demo_image_url": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800",
-            "demo_video_url": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4"
+            "recommended_weight_kg": 30,
+            "sets": 4,
+            "exercise_id": 101,
+            "exercise_name": "Press de Banca con Mancuernas"
           }
         ],
-        "is_custom": true
+        "description": "Rutina personalizada creada en m�vil",
+        "difficulty_level": "Intermedio",
+        "estimated_duration_min": 50,
+        "category": "Fuerza"
       }
     ],
-    "pendingCommands": [],
+    "pendingCommands": []
+  },
+  {
+    "sessionId": "tv_1795576216796_w8gdqlf",
+    "pinCode": "586404",
+    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795576216796_w8gdqlf&pin=586404",
+    "createdAt": 1795576216796,
+    "expiresAt": 1795583925797,
+    "isPaired": false,
+    "unpairedByMobile": true,
+    "userRoutines": [],
+    "pendingCommands": []
+  },
+  {
+    "sessionId": "tv_1795576675430_cyyh72w",
+    "pinCode": "842198",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576675430_cyyh72w\",\"pinCode\":\"842198\"}",
+    "createdAt": 1795576675430,
+    "expiresAt": 1795663075430,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795576696848_k02mtm8",
+    "pinCode": "582646",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576696848_k02mtm8\",\"pinCode\":\"582646\"}",
+    "createdAt": 1795576696848,
+    "expiresAt": 1795663096848,
+    "isPaired": false
+  },
+  {
+    "sessionId": "tv_1795576721581_7a7x64s",
+    "pinCode": "876348",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576721581_7a7x64s\",\"pinCode\":\"876348\"}",
+    "createdAt": 1795576721581,
+    "expiresAt": 2110936983209,
+    "isPaired": true,
+    "unpairedByMobile": false,
+    "pairedAthleteName": "Carlos Mendoza",
+    "pairedAthleteEmail": "carlos.mendoza@email.com",
+    "pairedAthleteId": 1,
+    "userRoutines": [],
     "currentState": {
-      "routineName": "hbj",
-      "exerciseName": "Press Militar con Mancuernas",
-      "demoImageUrl": "https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=800",
-      "demoVideoUrl": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4",
+      "routineName": "Entrenamiento Funcional y Core",
+      "exerciseName": "Dominadas Pronas (Pull-ups)",
+      "demoImageUrl": "https://images.unsplash.com/photo-1599058917212-d750089bc07e?w=600",
+      "demoVideoUrl": "",
       "currentExerciseIndex": 0,
-      "totalExercises": 4,
+      "totalExercises": 1,
       "currentSetNumber": 1,
       "totalSets": 3,
-      "reps": 10,
-      "weightKg": 16,
+      "reps": 12,
+      "weightKg": 60,
       "isResting": false,
       "restSecondsRemaining": 60,
       "restSecondsTotal": 60,
-      "elapsedWorkoutSeconds": 54,
+      "elapsedWorkoutSeconds": 73,
       "isPaused": false,
       "isFinished": false,
-      "lastUpdated": 1795557851414
-    },
-    "rotateCount": 5
+      "lastUpdated": 1795576983209
+    }
   }
 ]

@@ -1,6 +1,7 @@
 import { pool, withTransaction } from '../../database/pool';
 import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
+import { syncManager } from '../../utils/syncManager';
 
 export interface WorkoutFilterOptions {
   search?: string;
@@ -151,7 +152,7 @@ export class WorkoutsService {
         dto.difficultyLevel,
         dto.category,
         dto.estimatedDurationMinutes,
-        dto.publicationStatus || 'draft',
+        dto.publicationStatus || 'published',
         dto.isActive !== undefined ? dto.isActive : true,
       ];
 
@@ -190,6 +191,7 @@ export class WorkoutsService {
         newValues: dto,
       });
 
+      syncManager.bumpRoutines();
       return createdRoutine;
     });
   }
@@ -266,6 +268,7 @@ export class WorkoutsService {
         newValues: { ...dto, version: newVersion },
       });
 
+      syncManager.bumpRoutines();
       return updatedRoutine;
     });
   }
@@ -287,6 +290,7 @@ export class WorkoutsService {
       newValues: { publicationStatus: status },
     });
 
+    syncManager.bumpRoutines();
     return rows[0];
   }
 
@@ -305,6 +309,7 @@ export class WorkoutsService {
       newValues: { deleted_at: new Date() },
     });
 
+    syncManager.bumpRoutines();
     return { message: 'Rutina eliminada exitosamente (soft-delete).' };
   }
 }

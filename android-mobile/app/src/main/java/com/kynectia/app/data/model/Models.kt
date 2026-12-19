@@ -207,4 +207,14 @@ data class TvRotateResponse(
     val orientation: String? = null
 )
 
+@Serializable
+data class SyncStatusData(
+    val routinesVersion: Long = 0L,
+    val exercisesVersion: Long = 0L,
+    val usersVersion: Long = 0L,
+    val isUserActive: Boolean = true,
+    val checkedUserId: Int? = null,
+    val serverTime: Long = 0L
+)
+
 

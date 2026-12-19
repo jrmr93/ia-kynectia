@@ -59,5 +59,11 @@ interface KynectiaApiService {
         @Path("sessionId") sessionId: String,
         @Body body: TvRotateRequest = TvRotateRequest()
     ): ApiResponse<TvRotateResponse>
+
+    @GET("sync/status")
+    suspend fun getSyncStatus(
+        @Query("userId") userId: Int? = null,
+        @Query("sessionId") sessionId: String? = null
+    ): ApiResponse<SyncStatusData>
 }
 

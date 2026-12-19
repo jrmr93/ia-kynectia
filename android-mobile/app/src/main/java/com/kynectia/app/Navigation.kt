@@ -20,6 +20,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.kynectia.app.data.model.WorkoutSummaryResult
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.ui.auth.LoginScreen
+import com.kynectia.app.ui.common.MobileUserDeactivatedOverlay
 import com.kynectia.app.ui.common.OfflineModeIndicator
 import com.kynectia.app.ui.main.MainScreen
 import com.kynectia.app.ui.player.WorkoutPlayerScreen
@@ -37,6 +38,7 @@ fun MainNavigation() {
     val backStack = rememberNavBackStack(initialDestination)
 
     val isOffline by TrainingRepository.isOfflineOrFallback.collectAsState()
+    val isUserDeactivated by TrainingRepository.isUserDeactivated.collectAsState()
 
     // Comprobación inicial no bloqueante de conectividad con el servidor backend
     LaunchedEffect(Unit) {
@@ -149,6 +151,19 @@ fun MainNavigation() {
             OfflineModeIndicator(
                 onRetryConnection = {
                     repository.checkServerConnection()
+                }
+            )
+        }
+
+        // Bloqueo en tiempo real si el usuario está desactivado por el administrador
+        if (isUserDeactivated) {
+            MobileUserDeactivatedOverlay(
+                onSignOut = {
+                    sessionManager.clearSession()
+                    while (backStack.isNotEmpty()) {
+                        backStack.removeLastOrNull()
+                    }
+                    backStack.add(Login)
                 }
             )
         }

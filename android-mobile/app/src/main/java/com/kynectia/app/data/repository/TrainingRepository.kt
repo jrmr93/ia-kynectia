@@ -7,10 +7,14 @@ import com.kynectia.app.data.api.MockDataProvider
 import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -23,11 +27,16 @@ class TrainingRepository(private val context: Context) {
     private val cachedWorkouts = MutableStateFlow<List<WorkoutRoutine>>(
         customStorage.getAll() + MockDataProvider.mockRoutines
     )
+    val cachedWorkoutsFlow: StateFlow<List<WorkoutRoutine>> = cachedWorkouts.asStateFlow()
     private val cachedExercises = MutableStateFlow<List<Exercise>>(MockDataProvider.mockExercises)
     private val cachedMuscles = MutableStateFlow<List<MuscleGroup>>(MockDataProvider.mockMuscles)
 
     private val _completedWorkoutsHistory = MutableStateFlow<List<WorkoutSummaryResult>>(emptyList())
     val completedWorkoutsHistory: StateFlow<List<WorkoutSummaryResult>> = _completedWorkoutsHistory.asStateFlow()
+
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var lastRoutinesVersion: Long = 0L
+    private var lastExercisesVersion: Long = 0L
 
     companion object {
         private const val TAG = "TrainingRepository"
@@ -36,6 +45,10 @@ class TrainingRepository(private val context: Context) {
         // Estado reactivo compartido en toda la aplicación para indicar si está en modo offline / fallback
         private val _isOfflineOrFallback = MutableStateFlow<Boolean>(false)
         val isOfflineOrFallback: StateFlow<Boolean> = _isOfflineOrFallback.asStateFlow()
+
+        // Estado reactivo que indica si la cuenta del usuario fue desactivada en tiempo real
+        private val _isUserDeactivated = MutableStateFlow<Boolean>(false)
+        val isUserDeactivated: StateFlow<Boolean> = _isUserDeactivated.asStateFlow()
 
         fun setOfflineMode(offline: Boolean) {
             _isOfflineOrFallback.value = offline
@@ -46,6 +59,40 @@ class TrainingRepository(private val context: Context) {
         // Si el usuario inició sesión offline con token mock, inicializar en modo offline
         if (sessionManager.authToken?.startsWith("mock_") == true) {
             _isOfflineOrFallback.value = true
+        }
+        startRealtimeSyncLoop()
+    }
+
+    private fun startRealtimeSyncLoop() {
+        repositoryScope.launch {
+            while (true) {
+                try {
+                    val user = sessionManager.getUserProfile()
+                    val userId = user?.id
+                    val res = withTimeoutOrNull(3000L) {
+                        api.getSyncStatus(userId = userId)
+                    }
+                    if (res?.success == true && res.data != null) {
+                        val data = res.data
+                        _isUserDeactivated.value = !data.isUserActive
+                        _isOfflineOrFallback.value = false
+
+                        if (data.routinesVersion > 0L) {
+                            if (lastRoutinesVersion != 0L && data.routinesVersion > lastRoutinesVersion) {
+                                syncFromBackend()
+                            }
+                            lastRoutinesVersion = data.routinesVersion
+                        }
+                        if (data.exercisesVersion > 0L) {
+                            if (lastExercisesVersion != 0L && data.exercisesVersion > lastExercisesVersion) {
+                                syncFromBackend()
+                            }
+                            lastExercisesVersion = data.exercisesVersion
+                        }
+                    }
+                } catch (_: Exception) {}
+                delay(2500)
+            }
         }
     }
 

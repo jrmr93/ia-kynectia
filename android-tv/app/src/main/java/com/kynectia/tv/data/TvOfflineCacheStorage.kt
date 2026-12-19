@@ -10,6 +10,7 @@ object TvOfflineCacheStorage {
     private const val TAG = "TvOfflineCacheStorage"
     private const val PREFS_NAME = "kynectia_tv_offline_cache_prefs"
     private const val KEY_CACHED_ROUTINES_JSON = "key_cached_routines_json"
+    private const val KEY_CACHED_EXERCISES_JSON = "key_cached_exercises_json"
     private const val KEY_LAST_CONNECTED_ACCOUNT = "key_last_connected_account"
     private const val KEY_LAST_SYNC_TIMESTAMP = "key_last_sync_timestamp"
 
@@ -33,7 +34,6 @@ object TvOfflineCacheStorage {
     }
 
     fun saveCachedRoutines(routines: List<WorkoutRoutine>) {
-        if (routines.isEmpty()) return
         try {
             val serialized = json.encodeToString(routines)
             prefs?.edit()
@@ -57,10 +57,32 @@ object TvOfflineCacheStorage {
         }
     }
 
+    fun saveCachedExercises(exercises: List<Exercise>) {
+        try {
+            val serialized = json.encodeToString(exercises)
+            prefs?.edit()
+                ?.putString(KEY_CACHED_EXERCISES_JSON, serialized)
+                ?.apply()
+            Log.d(TAG, "Guardados exitosamente ${exercises.size} ejercicios en almacenamiento persistente")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al serializar y guardar ejercicios", e)
+        }
+    }
+
+    fun getCachedExercises(): List<Exercise>? {
+        val raw = prefs?.getString(KEY_CACHED_EXERCISES_JSON, null) ?: return null
+        if (raw.isBlank()) return null
+        return try {
+            json.decodeFromString<List<Exercise>>(raw)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al deserializar ejercicios de almacenamiento persistente", e)
+            null
+        }
+    }
+
     fun saveLastConnectedAccount(accountName: String) {
         val trimmed = accountName.trim()
         if (trimmed.isBlank() || trimmed.equals("Atleta", ignoreCase = true) || trimmed.equals("Atleta TV", ignoreCase = true)) {
-            // No sobreescribir con placeholder genérico si ya hay una cuenta real guardada
             if (getLastConnectedAccount() != null) return
         }
         prefs?.edit()
@@ -76,6 +98,11 @@ object TvOfflineCacheStorage {
 
     fun clearLastConnectedAccount() {
         prefs?.edit()?.remove(KEY_LAST_CONNECTED_ACCOUNT)?.apply()
+    }
+
+    fun clearAll() {
+        prefs?.edit()?.clear()?.apply()
+        Log.d(TAG, "Almacenamiento offline de TV reseteado por completo")
     }
 
     fun getLastSyncTimestamp(): Long {

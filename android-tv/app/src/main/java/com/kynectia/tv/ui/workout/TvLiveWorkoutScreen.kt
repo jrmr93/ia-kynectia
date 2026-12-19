@@ -62,7 +62,11 @@ fun TvLiveWorkoutScreen(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
-    onLogSet: () -> Unit = {}
+    onLogSet: () -> Unit = {},
+    onIncreaseWeight: () -> Unit = {},
+    onDecreaseWeight: () -> Unit = {},
+    onIncreaseReps: () -> Unit = {},
+    onDecreaseReps: () -> Unit = {}
 ) {
     if (orientationMode.isVerticalLayout) {
         TvLiveWorkoutVerticalContent(
@@ -78,7 +82,11 @@ fun TvLiveWorkoutScreen(
             onNextExercise = onNextExercise,
             onPrevExercise = onPrevExercise,
             onDisconnect = onDisconnect,
-            onLogSet = onLogSet
+            onLogSet = onLogSet,
+            onIncreaseWeight = onIncreaseWeight,
+            onDecreaseWeight = onDecreaseWeight,
+            onIncreaseReps = onIncreaseReps,
+            onDecreaseReps = onDecreaseReps
         )
     } else {
         TvLiveWorkoutHorizontalContent(
@@ -94,7 +102,11 @@ fun TvLiveWorkoutScreen(
             onNextExercise = onNextExercise,
             onPrevExercise = onPrevExercise,
             onDisconnect = onDisconnect,
-            onLogSet = onLogSet
+            onLogSet = onLogSet,
+            onIncreaseWeight = onIncreaseWeight,
+            onDecreaseWeight = onDecreaseWeight,
+            onIncreaseReps = onIncreaseReps,
+            onDecreaseReps = onDecreaseReps
         )
     }
 }
@@ -116,7 +128,11 @@ private fun TvLiveWorkoutHorizontalContent(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
-    onLogSet: () -> Unit = {}
+    onLogSet: () -> Unit = {},
+    onIncreaseWeight: () -> Unit = {},
+    onDecreaseWeight: () -> Unit = {},
+    onIncreaseReps: () -> Unit = {},
+    onDecreaseReps: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -452,7 +468,11 @@ private fun TvLiveWorkoutHorizontalContent(
                         totalSets = state.totalSets,
                         reps = state.reps,
                         weightKg = state.weightKg,
-                        oneRm = calculatedOneRm
+                        oneRm = calculatedOneRm,
+                        onIncreaseWeight = onIncreaseWeight,
+                        onDecreaseWeight = onDecreaseWeight,
+                        onIncreaseReps = onIncreaseReps,
+                        onDecreaseReps = onDecreaseReps
                     )
                 }
             }
@@ -496,7 +516,11 @@ private fun TvLiveWorkoutVerticalContent(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
-    onLogSet: () -> Unit = {}
+    onLogSet: () -> Unit = {},
+    onIncreaseWeight: () -> Unit = {},
+    onDecreaseWeight: () -> Unit = {},
+    onIncreaseReps: () -> Unit = {},
+    onDecreaseReps: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse_vertical")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -769,7 +793,11 @@ private fun TvLiveWorkoutVerticalContent(
                     totalSets = state.totalSets,
                     reps = state.reps,
                     weightKg = state.weightKg,
-                    oneRm = calculatedOneRm
+                    oneRm = calculatedOneRm,
+                    onIncreaseWeight = onIncreaseWeight,
+                    onDecreaseWeight = onDecreaseWeight,
+                    onIncreaseReps = onIncreaseReps,
+                    onDecreaseReps = onDecreaseReps
                 )
             }
         }
@@ -825,6 +853,40 @@ fun TvExerciseSegmentsIndicator(
                             else -> Color(0x35FFFFFF)
                         }
                     )
+            )
+        }
+    }
+}
+
+/**
+ * BOTÓN DE AJUSTE PARA CONTROL REMOTO DE TV (PESO Y REPETICIONES)
+ */
+@Composable
+fun TvAdjustButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (isFocused) KynectiaBlueLight else DarkSurface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.5.dp,
+            if (isFocused) Color.White else DarkBorder
+        ),
+        modifier = modifier
+            .size(34.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black,
+                color = if (isFocused) Color.Black else TextPrimary,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -924,7 +986,11 @@ private fun TvActiveSetContent(
     totalSets: Int,
     reps: Int,
     weightKg: Double,
-    oneRm: Int
+    oneRm: Int,
+    onIncreaseWeight: () -> Unit = {},
+    onDecreaseWeight: () -> Unit = {},
+    onIncreaseReps: () -> Unit = {},
+    onDecreaseReps: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -993,7 +1059,7 @@ private fun TvActiveSetContent(
             }
         }
 
-        // CARDS REPS Y CARGA
+        // CARDS REPS Y CARGA (AJUSTABLES CON CONTROL REMOTO)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1006,7 +1072,7 @@ private fun TvActiveSetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -1015,14 +1081,31 @@ private fun TvActiveSetContent(
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TvAdjustButton(
+                            text = "-",
+                            onClick = onDecreaseReps
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "$reps",
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        TvAdjustButton(
+                            text = "+",
+                            onClick = onIncreaseReps
+                        )
+                    }
                     Text(
-                        text = "$reps",
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "reps objetivo",
+                        text = "Ajusta con [ - ] / [ + ]",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                         fontSize = 11.sp
@@ -1038,23 +1121,40 @@ private fun TvActiveSetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "CARGA",
+                        text = "CARGA (PESO)",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TvAdjustButton(
+                            text = "-",
+                            onClick = onDecreaseWeight
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (weightKg > 0) String.format(Locale.US, "%.1f", weightKg) else "0.0",
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Black,
+                            color = KynectiaOrange
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        TvAdjustButton(
+                            text = "+",
+                            onClick = onIncreaseWeight
+                        )
+                    }
                     Text(
-                        text = if (weightKg > 0) String.format(Locale.US, "%.1f", weightKg) else "0.0",
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Black,
-                        color = KynectiaOrange
-                    )
-                    Text(
-                        text = "kilogramos",
+                        text = "kg (Ajuste ±2.5 kg)",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                         fontSize = 11.sp
@@ -1120,7 +1220,11 @@ private fun TvActiveSetVerticalContent(
     totalSets: Int,
     reps: Int,
     weightKg: Double,
-    oneRm: Int
+    oneRm: Int,
+    onIncreaseWeight: () -> Unit = {},
+    onDecreaseWeight: () -> Unit = {},
+    onIncreaseReps: () -> Unit = {},
+    onDecreaseReps: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -1169,7 +1273,7 @@ private fun TvActiveSetVerticalContent(
             // 2. REPS
             Card(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.3f)
                     .fillMaxHeight(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(10.dp)
@@ -1177,7 +1281,7 @@ private fun TvActiveSetVerticalContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1186,21 +1290,30 @@ private fun TvActiveSetVerticalContent(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
-                        fontSize = 10.sp
+                        fontSize = 9.sp
                     )
-                    Text(
-                        text = "$reps",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        TvAdjustButton(text = "-", onClick = onDecreaseReps, modifier = Modifier.size(26.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "$reps",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseReps, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
 
             // 3. CARGA
             Card(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.3f)
                     .fillMaxHeight(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(10.dp)
@@ -1208,7 +1321,7 @@ private fun TvActiveSetVerticalContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1217,14 +1330,23 @@ private fun TvActiveSetVerticalContent(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
-                        fontSize = 10.sp
+                        fontSize = 9.sp
                     )
-                    Text(
-                        text = if (weightKg > 0) "${weightKg.toInt()}k" else "0k",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = KynectiaOrange
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        TvAdjustButton(text = "-", onClick = onDecreaseWeight, modifier = Modifier.size(26.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (weightKg > 0) "${weightKg.toInt()}k" else "0k",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            color = KynectiaOrange
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseWeight, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
         }
