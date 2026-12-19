@@ -9,10 +9,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.kynectia.tv.data.TvWorkoutSummary
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
+import com.kynectia.tv.ui.workout.TvRemoteActionButton
 import java.util.Locale
 
 @Composable
@@ -36,6 +39,12 @@ fun TvSummaryScreen(
     val mins = summary.totalDurationSeconds / 60
     val secs = summary.totalDurationSeconds % 60
     val formattedDuration = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val returnFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        try { returnFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
 
     Box(
         modifier = Modifier
@@ -159,25 +168,16 @@ fun TvSummaryScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            Button(
+            TvRemoteActionButton(
+                icon = Icons.Default.Tv,
+                label = if (isStandalone) "VOLVER AL CATÁLOGO DE RUTINAS" else "FINALIZAR Y PREPARAR NUEVA SESIÓN",
+                isPrimary = true,
                 onClick = onReturnToPairing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AzulElectrico,
-                    contentColor = Blanco
-                ),
-                shape = RoundedCornerShape(26.dp),
                 modifier = Modifier
-                    .fillMaxWidth(if (orientationMode.isVerticalLayout) 1f else 0.6f)
-                    .height(54.dp)
-            ) {
-                Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = if (isStandalone) "Volver al Catálogo de Rutinas" else "Finalizar y Preparar Nueva Sesión",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp
-                )
-            }
+                    .fillMaxWidth(if (orientationMode.isVerticalLayout) 1f else 0.55f)
+                    .height(50.dp)
+                    .focusRequester(returnFocusRequester)
+            )
         }
     }
 }

@@ -2,7 +2,106 @@ import { Request, Response, NextFunction } from 'express';
 import { WorkoutsService } from './workouts.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
+function resolveUserId(req: Request): number {
+  if (req.user?.id) return req.user.id;
+  if (req.body?.userId) return Number(req.body.userId);
+  if (req.query?.userId) return Number(req.query.userId);
+  if (req.admin?.id) return req.admin.id;
+  return 2; // Atleta por defecto
+}
+
 export class WorkoutsController {
+  static async getActiveSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const result = await WorkoutsService.getActiveSession(userId);
+      sendSuccess(res, result, 'Estado de sesión activa obtenido.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async startSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const result = await WorkoutsService.startSession(userId, req.body);
+      sendSuccess(res, result.session, result.message, result.isNew ? 201 : 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async finishSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const session = await WorkoutsService.finishSession(userId, req.body);
+      sendSuccess(res, session, 'Sesión de entrenamiento finalizada y registrada correctamente.', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async cancelSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const sessionId = req.body?.sessionId ? Number(req.body.sessionId) : undefined;
+      const result = await WorkoutsService.cancelSession(userId, sessionId);
+      sendSuccess(res, result, 'Sesión de entrenamiento cancelada/descartada.', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getLastExerciseLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const logs = await WorkoutsService.getLastExerciseLogs(userId);
+      sendSuccess(res, logs, 'Últimos registros de rendimiento por ejercicio obtenidos.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getUserHistory(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+      const result = await WorkoutsService.getUserHistory(userId, page, limit);
+      sendSuccess(res, result.data, 'Historial de entrenamientos obtenido.', 200, result.pagination);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getAllSessionsAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { page, limit, userId, status, search } = req.query;
+      const result = await WorkoutsService.getAllSessionsAdmin({
+        page: page ? parseInt(page as string, 10) : 1,
+        limit: limit ? parseInt(limit as string, 10) : 20,
+        userId: userId ? parseInt(userId as string, 10) : undefined,
+        status: status as string,
+        search: search as string,
+      });
+      sendSuccess(res, result.data, 'Listado administrativo de sesiones de entrenamiento.', 200, result.pagination);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async deleteSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const sessionId = parseIdParam(req.params.id);
+      const userId = resolveUserId(req);
+      const isAdmin = Boolean(req.admin?.id);
+      const result = await WorkoutsService.deleteSession(sessionId, userId, isAdmin);
+      sendSuccess(res, result, 'Sesión de entrenamiento eliminada del historial correctamente.', 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { search, difficultyLevel, category, publicationStatus, goal, isActive, page, limit } = req.query;

@@ -1,5 +1,6 @@
 package com.kynectia.app.ui.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,11 +65,17 @@ fun WorkoutPlayerScreen(
     var showIntervalDialog by remember { mutableStateOf(false) }
     var editingSetIndex by remember { mutableStateOf<Int?>(null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showFinishConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isWorkoutFinished, state.summaryResult) {
         if (state.isWorkoutFinished && state.summaryResult != null) {
             onWorkoutFinished(state.summaryResult!!)
         }
+    }
+
+    // Interceptar botón/gesto Atrás para no dejar timers corriendo ni la TV colgada
+    BackHandler(enabled = !state.isWorkoutFinished) {
+        showExitConfirmDialog = true
     }
 
     val sessionManager = remember { com.kynectia.app.data.api.SessionManager.getInstance(context) }
@@ -243,7 +250,7 @@ fun WorkoutPlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -251,17 +258,60 @@ fun WorkoutPlayerScreen(
                         FloatingTopIconButton(
                             icon = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Volver",
-                            onClick = {
-                                if (state.completedSetsByExercise.isNotEmpty()) {
-                                    showExitConfirmDialog = true
-                                } else {
-                                    onBack()
-                                }
-                            }
+                            onClick = { showExitConfirmDialog = true }
                         )
 
-                        // Grupo de botones a la derecha: Estadísticas, Reemplazar y Más
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Pill de Cronómetro Total + Pausa/TV en Vivo (sincronizado al segundo con TV)
+                        val elapsedMins = state.elapsedWorkoutSeconds / 60
+                        val elapsedSecs = state.elapsedWorkoutSeconds % 60
+                        val formattedElapsed = String.format(Locale.US, "%02d:%02d", elapsedMins, elapsedSecs)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xB3101620))
+                                .border(
+                                    1.dp,
+                                    if (state.isPaused) KynectiaOrange else if (isTvConnected) CianTech.copy(alpha = 0.7f) else Color(0x44FFFFFF),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { viewModel.togglePause() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = if (state.isPaused) "Reanudar" else "Pausar",
+                                tint = if (state.isPaused) KynectiaOrange else CianTech,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = formattedElapsed,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                color = if (state.isPaused) KynectiaOrange else TextPrimary
+                            )
+                            if (isTvConnected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (state.isPaused) KynectiaOrange else CianTech)
+                                )
+                            }
+                        }
+
+                        // Grupo de botones a la derecha: Girar TV (si conectado), Estadísticas, Reemplazar, Terminar y Más
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (isTvConnected) {
+                                FloatingTopIconButton(
+                                    icon = Icons.Default.ScreenRotation,
+                                    contentDescription = "Girar Pantalla TV",
+                                    tint = CianTech,
+                                    onClick = { TvCastManager.rotateTvScreen(context) }
+                                )
+                            }
+
                             // Estadísticas / Gráfica (Bar Chart)
                             FloatingTopIconButton(
                                 icon = Icons.Default.Leaderboard,
@@ -274,6 +324,14 @@ fun WorkoutPlayerScreen(
                                 icon = Icons.Default.Autorenew,
                                 contentDescription = "Sustituir ejercicio",
                                 onClick = { showSwapDialog = true }
+                            )
+
+                            // Terminar entrenamiento directamente
+                            FloatingTopIconButton(
+                                icon = Icons.Default.Flag,
+                                contentDescription = "Terminar Entrenamiento",
+                                tint = KynectiaOrange,
+                                onClick = { showFinishConfirmDialog = true }
                             )
 
                             // Menú más opciones (...)
@@ -615,11 +673,12 @@ fun WorkoutPlayerScreen(
         AlertDialog(
             onDismissRequest = { showExitConfirmDialog = false },
             title = { Text("¿Abandonar entrenamiento?", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = { Text("El progreso no guardado de la sesión se perderá.", color = TextSecondary) },
+            text = { Text("El progreso no guardado de la sesión se descartará.", color = TextSecondary) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showExitConfirmDialog = false
+                        viewModel.cancelWorkout()
                         onBack()
                     }
                 ) {
@@ -629,6 +688,33 @@ fun WorkoutPlayerScreen(
             dismissButton = {
                 TextButton(onClick = { showExitConfirmDialog = false }) {
                     Text("Continuar", color = TextPrimary)
+                }
+            },
+            containerColor = DarkSurface
+        )
+    }
+
+    // Diálogo de confirmación para terminar entrenamiento y guardar historial
+    if (showFinishConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showFinishConfirmDialog = false },
+            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = KynectiaLime) },
+            title = { Text("¿Terminar Entrenamiento?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Se guardarán todas las series completadas, pesos levantados y repeticiones en tu historial para el cálculo de tu progreso.", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFinishConfirmDialog = false
+                        viewModel.finishWorkout()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117))
+                ) {
+                    Text("Guardar y Finalizar", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFinishConfirmDialog = false }) {
+                    Text("Continuar", color = TextSecondary)
                 }
             },
             containerColor = DarkSurface
@@ -644,12 +730,13 @@ fun WorkoutPlayerScreen(
 fun FloatingTopIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
+    tint: Color = TextPrimary,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(Color(0x80252830))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -657,8 +744,8 @@ fun FloatingTopIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = TextPrimary,
-            modifier = Modifier.size(22.dp)
+            tint = tint,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

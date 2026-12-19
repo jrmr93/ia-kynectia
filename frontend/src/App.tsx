@@ -11,6 +11,7 @@ import { MusclesView } from './views/MusclesView';
 import { EquipmentView } from './views/EquipmentView';
 import { ExercisesView } from './views/ExercisesView';
 import { WorkoutsView } from './views/WorkoutsView';
+import { WorkoutSessionsView } from './views/WorkoutSessionsView';
 import { PlansView } from './views/PlansView';
 import { AdsView } from './views/AdsView';
 import { AuditView } from './views/AuditView';
@@ -59,6 +60,8 @@ const AdminLayout: React.FC = () => {
         return { title: 'Catálogo de Ejercicios', subtitle: 'Biblioteca de movimientos con técnica, seguridad y multimedia' };
       case 'workouts':
         return { title: 'Rutinas de Entrenamiento', subtitle: 'Diseño de programas estructurados, secuenciación y versionado' };
+      case 'sessions':
+        return { title: 'Historial de Entrenamientos', subtitle: 'Registro global de sesiones ejecutadas en Móvil y Android TV, control de sobrecarga y rendimiento' };
       case 'plans':
         return { title: 'Planes y Precios', subtitle: 'Estrategia comercial, tarifas y consulta de suscripciones activas' };
       case 'ads':
@@ -83,6 +86,7 @@ const AdminLayout: React.FC = () => {
         {activeTab === 'equipment' && <EquipmentView />}
         {activeTab === 'exercises' && <ExercisesView />}
         {activeTab === 'workouts' && <WorkoutsView />}
+        {activeTab === 'sessions' && <WorkoutSessionsView />}
         {activeTab === 'plans' && <PlansView />}
         {activeTab === 'ads' && <AdsView />}
         {activeTab === 'audit' && <AuditView />}

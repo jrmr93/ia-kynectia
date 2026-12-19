@@ -1,0 +1,780 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { apiRequest } from '../api/client';
+import type { WorkoutSession } from '../types';
+import { useToast } from '../context/ToastContext';
+import { Modal } from '../components/Modal';
+import {
+  History,
+  Search,
+  RefreshCw,
+  Eye,
+  Tv,
+  Smartphone,
+  CheckCircle,
+  Clock,
+  XCircle,
+  Dumbbell,
+  User,
+  ChevronLeft,
+  ChevronRight,
+  TrendingUp,
+  Trash2,
+  AlertTriangle,
+} from 'lucide-react';
+
+export const WorkoutSessionsView: React.FC = () => {
+  const { showToast } = useToast();
+
+  const [sessions, setSessions] = useState<WorkoutSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // Modal de Detalle y Modal de Eliminación
+  const [detailSession, setDetailSession] = useState<WorkoutSession | null>(null);
+  const [sessionToDelete, setSessionToDelete] = useState<WorkoutSession | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchSessions = useCallback(async () => {
+    try {
+      setLoading(true);
+      const params: Record<string, any> = {
+        page,
+        limit: 15,
+      };
+      if (search.trim()) params.search = search.trim();
+      if (statusFilter !== 'all') params.status = statusFilter;
+
+      const response = await apiRequest<{
+        sessions: WorkoutSession[];
+        pagination: { total: number; page: number; limit: number; totalPages: number };
+      }>('/workouts/admin/sessions', { params });
+
+      if (response?.success && response.data) {
+        let items = response.data.sessions || [];
+        if (sourceFilter !== 'all') {
+          items = items.filter((s) => s.source === sourceFilter);
+        }
+        setSessions(items);
+        setTotalPages(response.data.pagination?.totalPages || 1);
+        setTotalCount(response.data.pagination?.total || 0);
+      }
+    } catch (error: any) {
+      showToast('error', error.message || 'Error al cargar historial de entrenamientos');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, statusFilter, sourceFilter, showToast]);
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  const handleDeleteSession = async () => {
+    if (!sessionToDelete) return;
+    try {
+      setDeleting(true);
+      const res = await apiRequest<{ message?: string }>(`/workouts/sessions/${sessionToDelete.id}`, {
+        method: 'DELETE',
+      });
+      if (res?.success) {
+        showToast('success', 'Sesión de entrenamiento eliminada correctamente del historial');
+        if (detailSession?.id === sessionToDelete.id) {
+          setDetailSession(null);
+        }
+        setSessionToDelete(null);
+        fetchSessions();
+      } else {
+        showToast('error', res?.message || 'No se pudo eliminar la sesión');
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al eliminar la sesión');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Formato de duración: mm:ss o hh:mm:ss
+  const formatDuration = (seconds: number) => {
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    if (hrs > 0) {
+      return `${hrs}h ${mins.toString().padStart(2, '0')}m`;
+    }
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')} min`;
+  };
+
+  // Métricas acumuladas calculadas de la página o totales
+  const totalVolumeSum = sessions.reduce((sum, s) => sum + (Number(s.total_volume_kg) || 0), 0);
+  const completedCount = sessions.filter((s) => s.status === 'completed').length;
+  const uniqueAthletes = new Set(sessions.map((s) => s.user_id)).size;
+
+  return (
+    <div className="view-container">
+      {/* KPI Cards Superiores */}
+      <div className="stats-grid" style={{ marginBottom: '24px' }}>
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-title">Sesiones Registradas</span>
+            <div className="stat-icon-wrapper" style={{ background: 'rgba(0, 242, 254, 0.1)', color: 'var(--accent-cyan)' }}>
+              <History size={20} />
+            </div>
+          </div>
+          <div className="stat-value">{totalCount}</div>
+          <span className="stat-desc">Total histórico en plataforma</span>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-title">Sesiones Completadas</span>
+            <div className="stat-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10B981' }}>
+              <CheckCircle size={20} />
+            </div>
+          </div>
+          <div className="stat-value">{completedCount}</div>
+          <span className="stat-desc">En esta vista</span>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-title">Volumen Total Levantado</span>
+            <div className="stat-icon-wrapper" style={{ background: 'rgba(255, 107, 0, 0.1)', color: 'var(--accent-orange)' }}>
+              <Dumbbell size={20} />
+            </div>
+          </div>
+          <div className="stat-value">{totalVolumeSum.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg</div>
+          <span className="stat-desc">Sobrecarga progresiva acumulada</span>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-header">
+            <span className="stat-title">Atletas Únicos</span>
+            <div className="stat-icon-wrapper" style={{ background: 'rgba(159, 232, 0, 0.1)', color: '#9FE800' }}>
+              <User size={20} />
+            </div>
+          </div>
+          <div className="stat-value">{uniqueAthletes}</div>
+          <span className="stat-desc">Con registros de entrenamiento</span>
+        </div>
+      </div>
+
+      {/* Barra de Filtros y Búsqueda */}
+      <div className="card" style={{ marginBottom: '20px', padding: '16px 20px' }}>
+        <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', flex: 1 }}>
+            {/* Input de Búsqueda */}
+            <div style={{ position: 'relative', minWidth: '260px', flex: 1 }}>
+              <Search
+                size={16}
+                style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+              />
+              <input
+                type="text"
+                className="input-field"
+                placeholder="Buscar por atleta o rutina..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ paddingLeft: '38px', height: '40px' }}
+              />
+            </div>
+
+            {/* Filtro de Estado */}
+            <select
+              className="input-field"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              style={{ width: '170px', height: '40px' }}
+            >
+              <option value="all">Todos los Estados</option>
+              <option value="completed">Completados</option>
+              <option value="in_progress">En Progreso</option>
+              <option value="cancelled">Cancelados</option>
+            </select>
+
+            {/* Filtro de Dispositivo / Origen */}
+            <select
+              className="input-field"
+              value={sourceFilter}
+              onChange={(e) => {
+                setSourceFilter(e.target.value);
+                setPage(1);
+              }}
+              style={{ width: '160px', height: '40px' }}
+            >
+              <option value="all">Cualquier Dispositivo</option>
+              <option value="mobile">App Móvil</option>
+              <option value="tv">Android TV</option>
+            </select>
+          </div>
+
+          <button
+            className="btn btn-secondary"
+            onClick={() => fetchSessions()}
+            disabled={loading}
+            style={{ height: '40px', gap: '8px' }}
+          >
+            <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
+            Actualizar
+          </button>
+        </div>
+      </div>
+
+      {/* Tabla de Sesiones */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="table-responsive">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '60px' }}>ID</th>
+                <th>Fecha / Hora</th>
+                <th>Atleta</th>
+                <th>Rutina</th>
+                <th>Duración</th>
+                <th>Volumen Total</th>
+                <th>Series</th>
+                <th>Dispositivo</th>
+                <th>Estado</th>
+                <th style={{ textAlign: 'center', width: '90px' }}>Detalles</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '40px' }}>
+                    <RefreshCw size={24} className="spin-animation" style={{ color: 'var(--accent-cyan)', margin: '0 auto 8px' }} />
+                    <p style={{ color: 'var(--text-muted)' }}>Cargando sesiones de entrenamiento...</p>
+                  </td>
+                </tr>
+              ) : sessions.length === 0 ? (
+                <tr>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                    No se encontraron sesiones registradas con los filtros aplicados.
+                  </td>
+                </tr>
+              ) : (
+                sessions.map((session) => (
+                  <tr key={session.id}>
+                    <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>#{session.id}</td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                          {session.started_at ? new Date(session.started_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
+                        </span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          {session.started_at ? new Date(session.started_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        {session.avatar_url ? (
+                          <img
+                            src={session.avatar_url}
+                            alt=""
+                            style={{ width: '32px', height: '32px', borderRadius: '50%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '50%',
+                              background: 'var(--border-subtle)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--text-secondary)',
+                              fontWeight: 700,
+                              fontSize: '0.8rem',
+                            }}
+                          >
+                            {(session.first_name?.[0] || 'A').toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.88rem' }}>
+                            {session.first_name || session.last_name
+                              ? `${session.first_name || ''} ${session.last_name || ''}`.trim()
+                              : 'Atleta Kynectia'}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{session.email || `Usuario #${session.user_id}`}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        {session.cover_image_url ? (
+                          <img
+                            src={session.cover_image_url}
+                            alt=""
+                            style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '40px',
+                              height: '40px',
+                              borderRadius: '8px',
+                              background: 'rgba(0, 242, 254, 0.08)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--accent-cyan)',
+                            }}
+                          >
+                            <Dumbbell size={18} />
+                          </div>
+                        )}
+                        <div>
+                          <span style={{ fontWeight: 700, color: 'var(--accent-cyan)', display: 'block' }}>{session.routine_name}</span>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {session.total_exercises_completed || session.exercises?.length || 1} ejercicios
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Clock size={14} style={{ color: 'var(--text-muted)' }} />
+                        <span style={{ fontWeight: 600 }}>{formatDuration(session.duration_seconds || 0)}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          background: 'rgba(255, 107, 0, 0.1)',
+                          color: 'var(--accent-orange)',
+                          fontWeight: 700,
+                          fontSize: '0.82rem',
+                        }}
+                      >
+                        {Number(session.total_volume_kg || 0).toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg
+                      </span>
+                    </td>
+                    <td>
+                      <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>{session.total_sets_completed || 0}</span>
+                    </td>
+                    <td>
+                      {session.source === 'tv' ? (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(0, 242, 254, 0.12)',
+                            color: 'var(--accent-cyan)',
+                            fontWeight: 600,
+                            fontSize: '0.75rem',
+                          }}
+                        >
+                          <Tv size={13} />
+                          Android TV
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(159, 232, 0, 0.12)',
+                            color: '#9FE800',
+                            fontWeight: 600,
+                            fontSize: '0.75rem',
+                          }}
+                        >
+                          <Smartphone size={13} />
+                          App Móvil
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {session.status === 'completed' ? (
+                        <span className="badge badge-success" style={{ gap: '4px' }}>
+                          <CheckCircle size={12} />
+                          Completado
+                        </span>
+                      ) : session.status === 'in_progress' ? (
+                        <span className="badge badge-warning" style={{ gap: '4px' }}>
+                          <Clock size={12} />
+                          En Progreso
+                        </span>
+                      ) : (
+                        <span className="badge badge-danger" style={{ gap: '4px' }}>
+                          <XCircle size={12} />
+                          Cancelado
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                        <button
+                          className="btn-icon"
+                          title="Ver detalle de series e imágenes"
+                          onClick={() => setDetailSession(session)}
+                          style={{ color: 'var(--accent-cyan)' }}
+                        >
+                          <Eye size={18} />
+                        </button>
+                        <button
+                          className="btn-icon"
+                          title="Eliminar sesión del historial"
+                          onClick={() => setSessionToDelete(session)}
+                          style={{ color: '#EF4444' }}
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Paginación */}
+        {totalPages > 1 && (
+          <div
+            style={{
+              padding: '16px 20px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Mostrando página {page} de {totalPages} ({totalCount} registros en total)
+            </span>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={page <= 1}
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              >
+                <ChevronLeft size={16} />
+                Anterior
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+              >
+                Siguiente
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Modal de Detalle de Sesión y Desglose de Series */}
+      {detailSession && (
+        <Modal
+          title={`Detalle de Sesión #${detailSession.id}: ${detailSession.routine_name}`}
+          isOpen={true}
+          onClose={() => setDetailSession(null)}
+          size="large"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* Cabecera de la Rutina y Sesión */}
+            <div
+              style={{
+                display: 'flex',
+                gap: '16px',
+                alignItems: 'center',
+                padding: '16px',
+                borderRadius: '10px',
+                background: 'rgba(255, 255, 255, 0.02)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              {detailSession.cover_image_url ? (
+                <img
+                  src={detailSession.cover_image_url}
+                  alt=""
+                  style={{ width: '64px', height: '64px', borderRadius: '10px', objectFit: 'cover' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '10px',
+                    background: 'rgba(0, 242, 254, 0.08)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--accent-cyan)',
+                  }}
+                >
+                  <Dumbbell size={28} />
+                </div>
+              )}
+              <div style={{ flex: 1 }}>
+                <h3 style={{ margin: '0 0 4px', fontSize: '1.2rem', color: 'var(--text-primary)' }}>
+                  {detailSession.routine_name}
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                  {detailSession.total_exercises_completed || detailSession.exercises?.length || 1} ejercicios • {detailSession.total_sets_completed} series completadas • {detailSession.source === 'tv' ? 'Android TV' : 'App Móvil'}
+                </p>
+              </div>
+            </div>
+
+            {/* Cabecera del Atleta y Sesión */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '14px',
+                padding: '16px',
+                borderRadius: '10px',
+                background: 'rgba(255, 255, 255, 0.02)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Atleta
+                </span>
+                <p style={{ fontWeight: 700, margin: '4px 0 0', color: 'var(--text-primary)' }}>
+                  {detailSession.first_name || detailSession.last_name
+                    ? `${detailSession.first_name || ''} ${detailSession.last_name || ''}`.trim()
+                    : 'Atleta Kynectia'}
+                </p>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>{detailSession.email}</p>
+              </div>
+
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Dispositivo / Fuente
+                </span>
+                <p style={{ fontWeight: 700, margin: '4px 0 0', color: 'var(--accent-cyan)' }}>
+                  {detailSession.source === 'tv' ? 'Android TV' : 'App Móvil'}
+                </p>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+                  {detailSession.notes || 'Entrenamiento registrado'}
+                </p>
+              </div>
+
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Duración y Volumen
+                </span>
+                <p style={{ fontWeight: 700, margin: '4px 0 0', color: 'var(--accent-orange)' }}>
+                  {formatDuration(detailSession.duration_seconds || 0)} • {detailSession.total_volume_kg} kg
+                </p>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+                  {detailSession.total_sets_completed} series completadas
+                </p>
+              </div>
+
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Fecha y Hora
+                </span>
+                <p style={{ fontWeight: 700, margin: '4px 0 0', color: 'var(--text-primary)' }}>
+                  {detailSession.started_at ? new Date(detailSession.started_at).toLocaleString('es-ES') : '-'}
+                </p>
+                <span
+                  className={
+                    detailSession.status === 'completed'
+                      ? 'badge badge-success'
+                      : detailSession.status === 'in_progress'
+                      ? 'badge badge-warning'
+                      : 'badge badge-danger'
+                  }
+                  style={{ marginTop: '4px' }}
+                >
+                  {detailSession.status === 'completed'
+                    ? 'Completado'
+                    : detailSession.status === 'in_progress'
+                    ? 'En Progreso'
+                    : 'Cancelado'}
+                </span>
+              </div>
+            </div>
+
+            {/* Desglose de Series y Cargas para Sobrecarga Progresiva */}
+            <div>
+              <h4
+                style={{
+                  margin: '0 0 12px',
+                  fontSize: '0.95rem',
+                  fontWeight: 700,
+                  color: 'var(--accent-cyan)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <TrendingUp size={18} />
+                Desglose de Series y Registro de Rendimiento (Sobrecarga Progresiva)
+              </h4>
+
+              {(!detailSession.sets || detailSession.sets.length === 0) ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
+                  No hay series individuales detalladas para esta sesión.
+                </div>
+              ) : (
+                <div className="table-responsive" style={{ maxHeight: '320px', overflowY: 'auto' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Serie #</th>
+                        <th>Ejercicio</th>
+                        <th>Peso (kg)</th>
+                        <th>Reps</th>
+                        <th>Volumen Serie</th>
+                        <th>Descanso</th>
+                        <th>Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detailSession.sets.map((set, idx) => {
+                        const setVol = (Number(set.weight_kg) || 0) * (Number(set.reps) || 0);
+                        return (
+                          <tr key={set.id || idx}>
+                            <td style={{ fontWeight: 700, color: 'var(--text-muted)' }}>#{set.set_number}</td>
+                            <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                {set.exercise_image_url ? (
+                                  <img
+                                    src={set.exercise_image_url}
+                                    alt=""
+                                    style={{ width: '30px', height: '30px', borderRadius: '6px', objectFit: 'cover' }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '30px',
+                                      height: '30px',
+                                      borderRadius: '6px',
+                                      background: 'rgba(255, 255, 255, 0.05)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: 'var(--text-muted)',
+                                    }}
+                                  >
+                                    <Dumbbell size={14} />
+                                  </div>
+                                )}
+                                <span>{set.exercise_name}</span>
+                              </div>
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 700, color: 'var(--accent-orange)' }}>{set.weight_kg} kg</span>
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 700 }}>{set.reps}</span>
+                            </td>
+                            <td style={{ color: 'var(--text-secondary)' }}>{setVol.toFixed(1)} kg</td>
+                            <td style={{ color: 'var(--text-muted)' }}>{set.rest_seconds}s</td>
+                            <td>
+                              {set.is_completed ? (
+                                <span style={{ color: '#10B981', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', fontWeight: 600 }}>
+                                  <CheckCircle size={14} />
+                                  Completada
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>No completada</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px' }}>
+              <button
+                className="btn btn-danger"
+                onClick={() => setSessionToDelete(detailSession)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  color: '#EF4444',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  padding: '8px 14px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                <Trash2 size={16} />
+                Eliminar Sesión
+              </button>
+              <button className="btn btn-secondary" onClick={() => setDetailSession(null)}>
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal de Confirmación de Eliminación de Sesión */}
+      {sessionToDelete && (
+        <Modal
+          title="Confirmar eliminación de sesión"
+          isOpen={true}
+          onClose={() => setSessionToDelete(null)}
+          size="normal"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'center', padding: '10px 0' }}>
+            <div style={{ color: '#EF4444', display: 'flex', justifyContent: 'center' }}>
+              <AlertTriangle size={48} />
+            </div>
+            <div>
+              <h4 style={{ margin: '0 0 8px', color: 'var(--text-primary)' }}>
+                ¿Eliminar la sesión #{sessionToDelete.id}?
+              </h4>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                Se eliminarán permanentemente todos los datos de series, repeticiones y pesos registrados para la rutina{' '}
+                <strong style={{ color: 'var(--accent-cyan)' }}>{sessionToDelete.routine_name}</strong>. Esta acción no se puede deshacer.
+              </p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setSessionToDelete(null)}
+                disabled={deleting}
+              >
+                Cancelar
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={handleDeleteSession}
+                disabled={deleting}
+                style={{ background: '#EF4444', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {deleting ? 'Eliminando...' : 'Eliminar sesión'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+};

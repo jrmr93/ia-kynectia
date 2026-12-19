@@ -11,12 +11,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,21 +87,24 @@ fun TvPairingScreen(
                     subtitle = "MODO SALA VERTICAL"
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TvRemoteActionButton(
                         icon = Icons.Default.FitnessCenter,
-                        label = "Modo Local",
+                        label = "Local",
                         isPrimary = true,
+                        compact = true,
                         onClick = onOpenCatalog
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
+                        compact = true,
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
-                        icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Silencio",
+                        icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        label = if (isSoundEnabled) "Audio" else "Mute",
+                        compact = true,
                         onClick = onToggleSound
                     )
                 }
@@ -217,183 +220,239 @@ fun TvPairingScreen(
             }
         }
     } else {
-        // DISEÑO HORIZONTAL ESTÁNDAR
-        Row(
+        // DISEÑO HORIZONTAL ESTÁNDAR (Header a todo lo ancho + 2 columnas equilibradas sin desbordamientos)
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(DarkBackground)
-                .padding(40.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Columna Izquierda
-            Column(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween
+            // Barra Superior a todo lo ancho: Logo + Acciones limpias
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 TvBrandLogo(
-                    size = 56.dp,
+                    size = 46.dp,
                     showText = true,
-                    subtitle = "INICIAR SESIÓN CON TU CUENTA • Google TV"
+                    subtitle = "INICIAR SESIÓN • ANDROID TV"
                 )
 
-                Column {
-                    Text(
-                        text = "Inicia Sesión con tu Móvil",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvRemoteActionButton(
+                        icon = Icons.Default.FitnessCenter,
+                        label = "Modo Local",
+                        isPrimary = true,
+                        onClick = onOpenCatalog
                     )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "1. Abre la app Kynectia en tu teléfono móvil.\n" +
-                               "2. Selecciona 'Iniciar Sesión en TV' o 'Vincular TV'.\n" +
-                               "3. Escanea este código QR o introduce el PIN de 6 dígitos.\n" +
-                               "4. Tu cuenta y tus rutinas quedarán sincronizadas en esta TV permanentemente.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary,
-                        lineHeight = 26.sp
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Refresh,
+                        label = "Nuevo PIN",
+                        onClick = onRefreshCode
                     )
-                }
-
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(KynectiaLime.copy(alpha = alphaAnim))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Esperando vinculación desde el móvil...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvRemoteActionButton(
-                            icon = Icons.Default.FitnessCenter,
-                            label = "Modo Local (Sin Cuenta)",
-                            isPrimary = true,
-                            onClick = onOpenCatalog
-                        )
-
-                        TvRemoteActionButton(
-                            icon = Icons.Default.Refresh,
-                            label = "Nuevo Código",
-                            onClick = onRefreshCode
-                        )
-
-                        TvRemoteActionButton(
-                            icon = Icons.Default.ScreenRotation,
-                            label = "Girar Pantalla",
-                            onClick = onRotateScreen
-                        )
-
-                        TvRemoteActionButton(
-                            icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                            label = if (isSoundEnabled) "Audio activado" else "Audio silenciado",
-                            onClick = onToggleSound
-                        )
-                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.ScreenRotation,
+                        label = "Girar",
+                        onClick = onRotateScreen
+                    )
+                    TvRemoteActionButton(
+                        icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        label = if (isSoundEnabled) "Audio" else "Mute",
+                        onClick = onToggleSound
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(36.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Columna Derecha: Tarjeta de PIN y QR
-            Card(
+            // Contenido Principal en 2 Columnas Simétricas
+            Row(
                 modifier = Modifier
-                    .weight(1.0f)
-                    .fillMaxHeight(),
-                colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                shape = RoundedCornerShape(26.dp),
-                border = androidx.compose.foundation.BorderStroke(2.dp, DarkBorder)
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                // Columna Izquierda: Instrucciones claras
+                Card(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .weight(1.05f)
+                        .fillMaxHeight(),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
                 ) {
-                    Text(
-                        text = "CÓDIGO PIN DE VINCULACIÓN",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black,
-                        color = KynectiaLime,
-                        letterSpacing = 2.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(26.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        val digits = if (pinCode.isNotBlank()) pinCode.toCharArray() else "------".toCharArray()
-                        digits.forEach { char ->
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 46.dp, height = 62.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DarkSurfaceVariant)
-                                    .border(2.dp, KynectiaLime, RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
+                        Column {
+                            Text(
+                                text = "Vincula tu cuenta móvil",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            val steps = listOf(
+                                "Abre la app Kynectia en tu teléfono móvil.",
+                                "Pulsa el ícono de TV ('Iniciar Sesión en TV').",
+                                "Escanea el código QR o escribe el PIN de 6 dígitos.",
+                                "Tus rutinas y entrenamientos se sincronizarán al instante."
+                            )
+                            steps.forEachIndexed { idx, stepText ->
+                                Row(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF0E2947))
+                                            .border(1.dp, CianTech.copy(alpha = 0.6f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            color = CianTech,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = stepText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextSecondary,
+                                        lineHeight = 20.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = DarkSurfaceVariant,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(CianTech.copy(alpha = alphaAnim))
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = char.toString(),
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    fontWeight = FontWeight.Black,
+                                    text = "Esperando vinculación desde tu teléfono...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = TextPrimary
                                 )
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Box(
+                // Columna Derecha: Tarjeta de PIN y QR
+                Card(
+                    modifier = Modifier
+                        .weight(1.0f)
+                        .fillMaxHeight(),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, CianTech.copy(alpha = 0.45f))
+                ) {
+                    Column(
                         modifier = Modifier
-                            .size(180.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White)
-                            .padding(10.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        if (qrBitmap != null) {
-                            Image(
-                                bitmap = qrBitmap.asImageBitmap(),
-                                contentDescription = "Código QR de Vinculación",
-                                modifier = Modifier.fillMaxSize(),
-                                filterQuality = FilterQuality.None
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                color = Color(0xFF090D12),
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(36.dp)
-                            )
+                        Text(
+                            text = "CÓDIGO PIN DE VINCULACIÓN",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech,
+                            letterSpacing = 1.8.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val digits = if (pinCode.isNotBlank()) pinCode.toCharArray() else "------".toCharArray()
+                            digits.forEach { char ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 44.dp, height = 56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DarkSurfaceVariant)
+                                        .border(1.5.dp, CianTech, RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = char.toString(),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = TextPrimary
+                                    )
+                                }
+                            }
                         }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(176.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .padding(10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (qrBitmap != null) {
+                                Image(
+                                    bitmap = qrBitmap.asImageBitmap(),
+                                    contentDescription = "Código QR de Vinculación",
+                                    modifier = Modifier.fillMaxSize(),
+                                    filterQuality = FilterQuality.None
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF090D12),
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = "Apunta la cámara de tu móvil para escanear",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                            textAlign = TextAlign.Center
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Apunta la cámara de tu móvil para escanear",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }

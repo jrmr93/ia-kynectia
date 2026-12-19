@@ -68,11 +68,12 @@ object ApiClient {
         val isEmulator = sessionManager.isEmulator
 
         if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
-            if (!isEmulator && (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2"))) {
+            if (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2") || urlOrPath.contains("://192.168.0.24")) {
                 return urlOrPath
-                    .replace("://localhost", "://192.168.0.24")
-                    .replace("://127.0.0.1", "://192.168.0.24")
-                    .replace("://10.0.2.2", "://192.168.0.24")
+                    .replace("://localhost", "://192.168.20.8")
+                    .replace("://127.0.0.1", "://192.168.20.8")
+                    .replace("://10.0.2.2", "://192.168.20.8")
+                    .replace("://192.168.0.24", "://192.168.20.8")
             }
             return urlOrPath
         }
@@ -80,8 +81,8 @@ object ApiClient {
         val baseUrl = sessionManager.baseUrl
         val root = try {
             val uri = java.net.URI(baseUrl)
-            val host = if (!isEmulator && (uri.host == "localhost" || uri.host == "127.0.0.1" || uri.host == "10.0.2.2")) {
-                "192.168.0.24"
+            val host = if (uri.host == "localhost" || uri.host == "127.0.0.1" || uri.host == "10.0.2.2" || uri.host == "192.168.0.24") {
+                "192.168.20.8"
             } else {
                 uri.host
             }

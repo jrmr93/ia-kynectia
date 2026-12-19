@@ -12,10 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,6 +39,8 @@ fun SettingsScreen(
     var isTestingConnection by remember { mutableStateOf(false) }
 
     val userProfile = remember { sessionManager.getUserProfile() }
+    val isTvConnected by TvCastManager.isTvConnected.collectAsState()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -52,6 +56,17 @@ fun SettingsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = TextPrimary)
+                    }
+                },
+                actions = {
+                    if (isTvConnected) {
+                        IconButton(onClick = { TvCastManager.rotateTvScreen(context) }) {
+                            Icon(
+                                Icons.Default.ScreenRotation,
+                                contentDescription = "Girar Pantalla TV",
+                                tint = CianTech
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)

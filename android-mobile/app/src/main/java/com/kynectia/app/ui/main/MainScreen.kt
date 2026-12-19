@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -18,6 +19,7 @@ import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.exercises.ExercisesScreen
 import com.kynectia.app.ui.exercises.ExercisesViewModel
+import com.kynectia.app.ui.history.WorkoutHistoryScreen
 import com.kynectia.app.ui.settings.SettingsScreen
 import com.kynectia.app.ui.workouts.WorkoutsScreen
 import com.kynectia.app.ui.workouts.WorkoutsViewModel
@@ -25,6 +27,7 @@ import com.kynectia.app.ui.workouts.WorkoutsViewModel
 enum class MainTab {
     WORKOUTS,
     EXERCISES,
+    HISTORY,
     SETTINGS
 }
 
@@ -78,6 +81,20 @@ fun MainScreen(
                 )
 
                 NavigationBarItem(
+                    selected = selectedTab == MainTab.HISTORY,
+                    onClick = { selectedTab = MainTab.HISTORY },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Historial") },
+                    label = { Text("Historial") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = DarkBackground,
+                        selectedTextColor = KynectiaLime,
+                        indicatorColor = KynectiaLime,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+                )
+
+                NavigationBarItem(
                     selected = selectedTab == MainTab.SETTINGS,
                     onClick = { selectedTab = MainTab.SETTINGS },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Ajustes") },
@@ -115,6 +132,9 @@ fun MainScreen(
                 }
                 MainTab.EXERCISES -> {
                     ExercisesScreen(viewModel = exercisesViewModel)
+                }
+                MainTab.HISTORY -> {
+                    WorkoutHistoryScreen(repository = repository)
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(

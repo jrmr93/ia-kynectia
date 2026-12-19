@@ -1,13 +1,5 @@
 [
   {
-    "sessionId": "tv_1793076468458_ifjftgh",
-    "pinCode": "155568",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1793076468458_ifjftgh\",\"pinCode\":\"155568\"}",
-    "createdAt": 1793076468458,
-    "expiresAt": 1795668468458,
-    "isPaired": false
-  },
-  {
     "sessionId": "tv_1795548694119_2qqkgw0",
     "pinCode": "992087",
     "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795548694119_2qqkgw0\",\"pinCode\":\"992087\"}",
@@ -47,39 +39,7 @@
     "expiresAt": 1798143351365,
     "isPaired": true,
     "pairedAthleteName": "Atleta Kynectia",
-    "currentState": {
-      "routineName": "hbj",
-      "exerciseName": "Press de Banca con Barra",
-      "demoImageUrl": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800",
-      "demoVideoUrl": "/uploads/videos/exercise-curl-biceps-mancuerna-1792723125436-422268080.mp4",
-      "currentExerciseIndex": 3,
-      "totalExercises": 4,
-      "currentSetNumber": 1,
-      "totalSets": 4,
-      "reps": 12,
-      "weightKg": 40,
-      "isResting": false,
-      "restSecondsRemaining": 60,
-      "restSecondsTotal": 60,
-      "elapsedWorkoutSeconds": 27,
-      "isPaused": true,
-      "isFinished": true,
-      "summary": {
-        "totalDurationSeconds": 27,
-        "totalSetsCompleted": 0,
-        "totalVolumeKg": 0
-      },
-      "lastUpdated": 1795551351365
-    },
     "pendingCommands": []
-  },
-  {
-    "sessionId": "tv_1795574343579_xzlcf2x",
-    "pinCode": "298087",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795574343579_xzlcf2x\",\"pinCode\":\"298087\"}",
-    "createdAt": 1795574343579,
-    "expiresAt": 1795660743579,
-    "isPaired": false
   },
   {
     "sessionId": "tv_1795575518002_bph3su0",
@@ -130,62 +90,41 @@
     "pendingCommands": []
   },
   {
-    "sessionId": "tv_1795576216796_w8gdqlf",
-    "pinCode": "586404",
-    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795576216796_w8gdqlf&pin=586404",
-    "createdAt": 1795576216796,
-    "expiresAt": 1795583925797,
+    "sessionId": "tv_1795576721581_7a7x64s",
+    "pinCode": "742696",
+    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795576721581_7a7x64s&pin=742696",
+    "createdAt": 1795576721581,
+    "expiresAt": 1797715620202,
+    "isPaired": false,
+    "unpairedByMobile": true,
+    "userRoutines": [],
+    "pendingCommands": [],
+    "rotateCount": 2
+  },
+  {
+    "sessionId": "tv_1795585456249_7rbysvv",
+    "pinCode": "296369",
+    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795585456249_7rbysvv&pin=296369",
+    "createdAt": 1795585456249,
+    "expiresAt": 1797715648243,
     "isPaired": false,
     "unpairedByMobile": true,
     "userRoutines": [],
     "pendingCommands": []
   },
   {
-    "sessionId": "tv_1795576675430_cyyh72w",
-    "pinCode": "842198",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576675430_cyyh72w\",\"pinCode\":\"842198\"}",
-    "createdAt": 1795576675430,
-    "expiresAt": 1795663075430,
-    "isPaired": false
-  },
-  {
-    "sessionId": "tv_1795576696848_k02mtm8",
-    "pinCode": "582646",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576696848_k02mtm8\",\"pinCode\":\"582646\"}",
-    "createdAt": 1795576696848,
-    "expiresAt": 1795663096848,
-    "isPaired": false
-  },
-  {
-    "sessionId": "tv_1795576721581_7a7x64s",
-    "pinCode": "876348",
-    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1795576721581_7a7x64s\",\"pinCode\":\"876348\"}",
-    "createdAt": 1795576721581,
-    "expiresAt": 2110936983209,
+    "sessionId": "tv_1797708448329_de599f4",
+    "pinCode": "160276",
+    "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1797708448329_de599f4\",\"pinCode\":\"160276\"}",
+    "createdAt": 1797708448329,
+    "expiresAt": 2113069930464,
     "isPaired": true,
     "unpairedByMobile": false,
-    "pairedAthleteName": "Carlos Mendoza",
-    "pairedAthleteEmail": "carlos.mendoza@email.com",
+    "pairedAthleteName": "Administrador General Kynectia",
+    "pairedAthleteEmail": "admin@kynectia.com",
     "pairedAthleteId": 1,
     "userRoutines": [],
-    "currentState": {
-      "routineName": "Entrenamiento Funcional y Core",
-      "exerciseName": "Dominadas Pronas (Pull-ups)",
-      "demoImageUrl": "https://images.unsplash.com/photo-1599058917212-d750089bc07e?w=600",
-      "demoVideoUrl": "",
-      "currentExerciseIndex": 0,
-      "totalExercises": 1,
-      "currentSetNumber": 1,
-      "totalSets": 3,
-      "reps": 12,
-      "weightKg": 60,
-      "isResting": false,
-      "restSecondsRemaining": 60,
-      "restSecondsTotal": 60,
-      "elapsedWorkoutSeconds": 73,
-      "isPaused": false,
-      "isFinished": false,
-      "lastUpdated": 1795576983209
-    }
+    "rotateCount": 15,
+    "pendingCommands": []
   }
 ]

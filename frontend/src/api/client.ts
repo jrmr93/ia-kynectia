@@ -1,4 +1,4 @@
-const BASE_URL = 'http://localhost:4000/api/v1';
+const BASE_URL = 'http://192.168.20.8:4000/api/v1';
 
 export class ApiError extends Error {
   statusCode: number;
@@ -106,6 +106,6 @@ export const getMediaUrl = (urlOrPath?: string | null): string => {
     return urlOrPath;
   }
   const cleanPath = urlOrPath.startsWith('/') ? urlOrPath : `/${urlOrPath}`;
-  return `http://${window.location.hostname}:4000${cleanPath}`;
+  return `http://192.168.20.8:4000${cleanPath}`;
 };
 

@@ -3,8 +3,11 @@ package com.kynectia.app.ui.workouts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kynectia.app.data.api.MockDataProvider
+import com.kynectia.app.data.local.ActiveSessionInfo
+import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.model.WorkoutRoutine
 import com.kynectia.app.data.repository.TrainingRepository
+import com.kynectia.app.data.tv.TvCastManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +25,8 @@ data class WorkoutsUiState(
 )
 
 class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel() {
+
+    val activeSession: StateFlow<ActiveSessionInfo?> = ActiveSessionManager.activeSession
 
     private val _uiState = MutableStateFlow(WorkoutsUiState())
     val uiState: StateFlow<WorkoutsUiState> = _uiState.asStateFlow()
@@ -100,6 +105,13 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
             )
             repository.saveCustomWorkout(duplicated)
             loadRoutines()
+        }
+    }
+
+    fun cancelActiveSession() {
+        viewModelScope.launch {
+            repository.cancelWorkoutSession()
+            TvCastManager.resetWorkout()
         }
     }
 }

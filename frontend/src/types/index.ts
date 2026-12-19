@@ -172,3 +172,49 @@ export interface DashboardStats {
   };
   recentActivity: AuditLog[];
 }
+
+export interface WorkoutSessionExerciseGroup {
+  exerciseId?: number;
+  exerciseName: string;
+  exerciseImageUrl?: string;
+  setsCount: number;
+  sets: WorkoutSessionSet[];
+}
+
+export interface WorkoutSessionSet {
+  id: number;
+  session_id: number;
+  exercise_id?: number;
+  exercise_name: string;
+  exercise_image_url?: string;
+  set_number: number;
+  reps: number;
+  weight_kg: number;
+  rest_seconds: number;
+  is_completed: boolean;
+  completed_at?: string;
+}
+
+export interface WorkoutSession {
+  id: number;
+  user_id: number;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  avatar_url?: string;
+  routine_id?: number;
+  routine_name: string;
+  cover_image_url?: string;
+  total_exercises_completed?: number;
+  status: 'in_progress' | 'completed' | 'cancelled';
+  started_at: string;
+  ended_at?: string;
+  duration_seconds: number;
+  total_volume_kg: number;
+  total_sets_completed: number;
+  source: 'mobile' | 'tv' | string;
+  notes?: string;
+  created_at: string;
+  exercises?: WorkoutSessionExerciseGroup[];
+  sets?: WorkoutSessionSet[];
+}

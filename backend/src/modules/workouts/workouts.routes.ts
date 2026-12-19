@@ -37,6 +37,17 @@ const statusSchema = z.object({
 });
 
 router.get('/', WorkoutsController.list);
+
+// Rutas de Sesiones de Entrenamiento e Historial (deben ir antes de /:id)
+router.get('/sessions/active', WorkoutsController.getActiveSession);
+router.post('/sessions/start', WorkoutsController.startSession);
+router.post('/sessions/finish', WorkoutsController.finishSession);
+router.post('/sessions/cancel', WorkoutsController.cancelSession);
+router.delete('/sessions/:id', WorkoutsController.deleteSession);
+router.get('/user/last-performance', WorkoutsController.getLastExerciseLogs);
+router.get('/user/history', WorkoutsController.getUserHistory);
+router.get('/admin/sessions', WorkoutsController.getAllSessionsAdmin);
+
 router.get('/:id', WorkoutsController.getById);
 router.post('/', requireAuth, requirePermission('routines:manage'), validateRequest({ body: createWorkoutSchema }), WorkoutsController.create);
 router.put('/:id', requireAuth, requirePermission('routines:manage'), validateRequest({ body: updateWorkoutSchema }), WorkoutsController.update);

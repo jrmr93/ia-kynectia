@@ -39,9 +39,11 @@ fun WorkoutsScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
+    val activeSession by viewModel.activeSession.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
     var showTvCastDialog by remember { mutableStateOf(false) }
     var routineToDelete by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var blockedRoutineAttempt by remember { mutableStateOf<WorkoutRoutine?>(null) }
 
     val sessionManager = remember { com.kynectia.app.data.api.SessionManager.getInstance(context) }
     val userProfile = remember { sessionManager.getUserProfile() }
@@ -97,6 +99,54 @@ fun WorkoutsScreen(
             dismissButton = {
                 TextButton(onClick = { routineToDelete = null }) {
                     Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    // Diálogo de bloqueo cuando se intenta iniciar otra rutina mientras hay una sesión activa
+    if (blockedRoutineAttempt != null) {
+        AlertDialog(
+            onDismissRequest = { blockedRoutineAttempt = null },
+            containerColor = DarkSurface,
+            icon = { Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange) },
+            title = {
+                Text(
+                    text = "Entrenamiento en curso",
+                    fontFamily = Exo2,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Ya tienes una sesión de entrenamiento activa ('${activeSession?.routineName}').\n\nMientras esta sesión esté en curso, no puedes iniciar otra rutina. Debes reanudarla o finalizarla/descartarla para comenzar una nueva.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val activeId = activeSession?.routineId
+                        blockedRoutineAttempt = null
+                        if (activeId != null) onStartWorkout(activeId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117))
+                ) {
+                    Text("Reanudar Sesión", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val nextToStart = blockedRoutineAttempt
+                        viewModel.cancelActiveSession()
+                        blockedRoutineAttempt = null
+                        if (nextToStart != null) onStartWorkout(nextToStart.id)
+                    }
+                ) {
+                    Text("Descartar y Cambiar", color = KynectiaOrange)
                 }
             }
         )
@@ -177,6 +227,57 @@ fun WorkoutsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Banner de Sesión de Entrenamiento Activa
+            if (activeSession != null) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onStartWorkout(activeSession!!.routineId) },
+                        color = Color(0xFF132210),
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, KynectiaLime)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(KynectiaLime)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ENTRENAMIENTO EN CURSO",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp,
+                                    color = KynectiaLime,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = activeSession!!.routineName,
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = Blanco
+                                )
+                            }
+                            Button(
+                                onClick = { onStartWorkout(activeSession!!.routineId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("REANUDAR", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Buscador
             item {
                 OutlinedTextField(
@@ -371,7 +472,13 @@ fun WorkoutsScreen(
                 items(state.routines) { routine ->
                     WorkoutRoutineCard(
                         routine = routine,
-                        onStartClick = { onStartWorkout(routine.id) },
+                        onStartClick = {
+                            if (activeSession != null && activeSession?.routineId != routine.id) {
+                                blockedRoutineAttempt = routine
+                            } else {
+                                onStartWorkout(routine.id)
+                            }
+                        },
                         onEditClick = if (routine.is_custom) { { onEditRoutine(routine.id) } } else null,
                         onDeleteClick = if (routine.is_custom) { { routineToDelete = routine } } else null,
                         onDuplicateClick = { viewModel.duplicateRoutine(routine) }

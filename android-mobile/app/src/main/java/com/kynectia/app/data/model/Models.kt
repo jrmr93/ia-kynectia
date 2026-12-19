@@ -112,7 +112,7 @@ data class UserProfile(
 @Serializable
 data class CompletedSet(
     val setNumber: Int,
-    val targetReps: Int,
+    val targetReps: Int = 10,
     val completedReps: Int,
     val weightKg: Double,
     val isCompleted: Boolean = true
@@ -132,7 +132,8 @@ data class WorkoutSummaryResult(
     val totalDurationSeconds: Int,
     val totalSetsCompleted: Int,
     val totalVolumeKg: Double,
-    val exercisesSummary: List<CompletedExerciseSummary>
+    val exercisesSummary: List<CompletedExerciseSummary>,
+    val coverImageUrl: String? = null
 )
 
 @Serializable
@@ -166,6 +167,7 @@ data class TvLiveWorkoutPayload(
     val totalExercises: Int,
     val currentSetNumber: Int,
     val totalSets: Int,
+    val completedSetsCount: Int = 0,
     val reps: Int,
     val weightKg: Double,
     val isResting: Boolean,
@@ -174,6 +176,7 @@ data class TvLiveWorkoutPayload(
     val elapsedWorkoutSeconds: Int,
     val isPaused: Boolean,
     val isFinished: Boolean,
+    val clientSeq: Long = 0L,
     val summary: TvWorkoutSummaryPayload? = null
 )
 
@@ -216,5 +219,121 @@ data class SyncStatusData(
     val checkedUserId: Int? = null,
     val serverTime: Long = 0L
 )
+
+@Serializable
+data class ActiveWorkoutSessionData(
+    val id: Int,
+    val user_id: Int,
+    val routine_id: Int? = null,
+    val routine_name: String,
+    val status: String,
+    val started_at: String? = null,
+    val duration_seconds: Int = 0,
+    val source: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class ActiveWorkoutSessionResponse(
+    val hasActiveSession: Boolean = false,
+    val session: ActiveWorkoutSessionData? = null
+)
+
+@Serializable
+data class StartWorkoutSessionRequest(
+    val userId: Int? = null,
+    val routineId: Int? = null,
+    val routineName: String,
+    val source: String = "mobile",
+    val notes: String? = null
+)
+
+@Serializable
+data class CompletedSetItemPayload(
+    val exerciseId: Int? = null,
+    val exerciseName: String,
+    val exerciseImageUrl: String? = null,
+    val setNumber: Int,
+    val reps: Int,
+    val weightKg: Double,
+    val restSeconds: Int = 60,
+    val isCompleted: Boolean = true
+)
+
+@Serializable
+data class FinishWorkoutSessionRequest(
+    val userId: Int? = null,
+    val sessionId: Int? = null,
+    val routineId: Int? = null,
+    val routineName: String,
+    val coverImageUrl: String? = null,
+    val durationSeconds: Int,
+    val totalSetsCompleted: Int,
+    val totalVolumeKg: Double,
+    val source: String = "mobile",
+    val notes: String? = null,
+    val sets: List<CompletedSetItemPayload> = emptyList()
+)
+
+@Serializable
+data class CancelWorkoutSessionRequest(
+    val userId: Int? = null,
+    val sessionId: Int? = null
+)
+
+@Serializable
+data class LastExercisePerformance(
+    val exercise_id: Int? = null,
+    val exercise_name: String,
+    val last_weight_kg: Double = 0.0,
+    val last_reps: Int = 10,
+    val last_rest_seconds: Int = 60,
+    val completed_at: String? = null
+)
+
+@Serializable
+data class WorkoutSessionSetDetail(
+    val id: Int = 0,
+    val session_id: Int = 0,
+    val exercise_id: Int? = null,
+    val exercise_name: String = "",
+    val exercise_image_url: String? = null,
+    val set_number: Int = 1,
+    val reps: Int = 10,
+    val weight_kg: Double = 0.0,
+    val rest_seconds: Int = 60,
+    val is_completed: Boolean = true
+)
+
+@Serializable
+data class WorkoutHistoryExerciseGroup(
+    val exerciseId: Int? = null,
+    val exerciseName: String = "",
+    val exerciseImageUrl: String? = null,
+    val setsCount: Int = 0,
+    val sets: List<WorkoutSessionSetDetail> = emptyList()
+)
+
+@Serializable
+data class WorkoutHistoryItem(
+    val id: Int,
+    val user_id: Int,
+    val routine_id: Int? = null,
+    val routine_name: String,
+    val cover_image_url: String? = null,
+    val status: String,
+    val started_at: String? = null,
+    val ended_at: String? = null,
+    val duration_seconds: Int = 0,
+    val total_volume_kg: Double = 0.0,
+    val total_sets_completed: Int = 0,
+    val total_exercises_completed: Int = 0,
+    val source: String? = null,
+    val notes: String? = null,
+    val created_at: String? = null,
+    val exercises: List<WorkoutHistoryExerciseGroup> = emptyList(),
+    val sets: List<WorkoutSessionSetDetail> = emptyList()
+)
+
 
 

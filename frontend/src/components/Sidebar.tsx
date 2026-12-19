@@ -6,6 +6,7 @@ import {
   Layers,
   Activity,
   CalendarCheck2,
+  History,
   CreditCard,
   Megaphone,
   ShieldAlert,
@@ -19,6 +20,7 @@ export type NavigationTab =
   | 'equipment'
   | 'exercises'
   | 'workouts'
+  | 'sessions'
   | 'plans'
   | 'ads'
   | 'audit';
@@ -36,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
     { id: 'equipment' as NavigationTab, label: 'Implementos', icon: Dumbbell },
     { id: 'exercises' as NavigationTab, label: 'Catálogo Ejercicios', icon: Activity },
     { id: 'workouts' as NavigationTab, label: 'Rutinas', icon: CalendarCheck2 },
+    { id: 'sessions' as NavigationTab, label: 'Historial Entrenamientos', icon: History },
     { id: 'plans' as NavigationTab, label: 'Planes y Precios', icon: CreditCard },
     { id: 'ads' as NavigationTab, label: 'Publicidad', icon: Megaphone },
     { id: 'audit' as NavigationTab, label: 'Auditoría', icon: ShieldAlert },

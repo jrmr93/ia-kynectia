@@ -3,6 +3,7 @@ package com.kynectia.tv.ui
 import android.app.Activity
 import android.app.Application
 import android.content.pm.ActivityInfo
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kynectia.tv.data.*
@@ -14,9 +15,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 enum class TvDisplayOrientation(val label: String, val rotationDegrees: Float, val isVerticalLayout: Boolean) {
     HORIZONTAL("Horizontal (16:9)", 0f, false),
@@ -39,7 +48,11 @@ sealed interface TvUiState {
         val selectedRoutine: WorkoutRoutine? = null,
         val lastConnectedAccount: String? = null,
         val offlineWarning: String? = null,
-        val showSignOutDialog: Boolean = false
+        val showSignOutDialog: Boolean = false,
+        val activeSessionRoutine: WorkoutRoutine? = null,
+        val blockedRoutineAttempt: WorkoutRoutine? = null,
+        val showHistory: Boolean = false,
+        val historyItems: List<TvWorkoutHistoryItem> = emptyList()
     ) : TvUiState
 
     data class Pairing(
@@ -91,9 +104,31 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private val _isUserDeactivated = MutableStateFlow(false)
     val isUserDeactivated: StateFlow<Boolean> = _isUserDeactivated.asStateFlow()
 
+    private val sseJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private val sseOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     private var currentSessionId: String? = null
+    private var sseJob: Job? = null
     private var pollingJob: Job? = null
     private var localTickerJob: Job? = null
+
+    @Volatile
+    private var isSseConnected: Boolean = false
+    private var lastAppliedClientSeq: Long = 0L
+    private var lastAppliedRoutineName: String = ""
+    private var lastCompanionUpdateElapsedMs: Long = 0L
     private var lastFinishedCelebrated: Boolean = false
     private var lastAppliedRotateCount: Int = -1
     private var hasCelebratedConnection: Boolean = false
@@ -103,6 +138,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     // Estado del motor de entrenamiento autónomo en TV
     private var isStandaloneWorkout: Boolean = false
     private var activeRoutine: WorkoutRoutine? = null
+    private var lastExerciseLogs: Map<String, TvLastExercisePerformance> = emptyMap()
     private var currentExerciseIndex: Int = 0
     private var currentSetNumber: Int = 1
     private var currentWeightKg: Double = 50.0
@@ -113,8 +149,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private var elapsedWorkoutSeconds: Int = 0
     private var isPaused: Boolean = false
     private val completedSetsHistory = mutableListOf<CompletedSet>()
+    private val exerciseAddedSets = mutableMapOf<Int, Int>()
     private var standaloneTickerJob: Job? = null
     private var standaloneRestJob: Job? = null
+    private var standaloneAccumulatedMs: Long = 0L
+    private var standaloneLastTickRealtimeMs: Long = 0L
+    private var standaloneRestRemainingMs: Long = 0L
+    private var standaloneRestLastTickRealtimeMs: Long = 0L
 
     init {
         TvSessionStorage.init(application.applicationContext)
@@ -146,9 +187,22 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         return newState
     }
 
+    private fun ensureSessionSyncActive(sessionId: String) {
+        currentSessionId = sessionId
+        if (sseJob == null || sseJob?.isActive != true) {
+            startSseStream(sessionId)
+        }
+        if (pollingJob == null || pollingJob?.isActive != true) {
+            startPolling(sessionId)
+        }
+        if (localTickerJob == null || localTickerJob?.isActive != true) {
+            startLocalTicker()
+        }
+    }
+
     /**
      * Abre el catálogo de rutinas para entrenamiento directo y autónomo en la TV.
-     * Si la cuenta está vinculada, mantiene activo el sondeo en segundo plano para sincronizar con el móvil.
+     * Si la cuenta está vinculada, mantiene activo el stream SSE + sondeo en segundo plano.
      */
     fun openRoutinesCatalog(
         category: String? = null,
@@ -157,9 +211,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val saved = TvSessionStorage.getSession()
         val isPaired = saved?.isPaired == true || TvSessionStorage.isAccountLinked()
-        if (isPaired && saved != null && (pollingJob == null || pollingJob?.isActive != true)) {
-            startPolling(saved.sessionId)
-            startLocalTicker()
+        if (isPaired && saved != null && !saved.sessionId.isBlank()) {
+            ensureSessionSyncActive(saved.sessionId)
         }
 
         viewModelScope.launch {
@@ -167,7 +220,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 difficultyLevel = difficulty,
                 category = category
             )
-            val lastAccount = saved?.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: if (isPaired) "Atleta Kynectia" else null
+            val lastAccount = saved?.athleteName
+                ?: TvOfflineCacheStorage.getLastConnectedAccount()
+                ?: if (isPaired) "Atleta Kynectia" else null
             _uiState.value = TvUiState.RoutinesCatalog(
                 routines = routines,
                 selectedCategory = category,
@@ -178,7 +233,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 selectedRoutine = routines.firstOrNull(),
                 lastConnectedAccount = lastAccount,
                 offlineWarning = offlineWarning,
-                showSignOutDialog = false
+                showSignOutDialog = false,
+                activeSessionRoutine = if (isStandaloneWorkout) activeRoutine else null
             )
         }
     }
@@ -186,6 +242,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun openConnectedScreen() {
         val saved = TvSessionStorage.getSession()
         if (saved != null && saved.isPaired) {
+            ensureSessionSyncActive(saved.sessionId)
             val athlete = saved.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta"
             _uiState.value = TvUiState.Connected(
                 sessionId = saved.sessionId,
@@ -218,9 +275,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Intenta abrir vinculación móvil desde el catálogo; si la cuenta ya está vinculada, abre la pantalla conectada.
-     */
     fun requestPairingFromCatalog() {
         if (TvSessionStorage.isAccountLinked()) {
             openConnectedScreen()
@@ -234,7 +288,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val service = TvApiClient.getService()
-                val response = withTimeoutOrNull(2000L) {
+                val response = withTimeoutOrNull(2500L) {
                     service.createSession()
                 }
                 if (response?.success == true && response.data != null) {
@@ -252,6 +306,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             pinCode = session.pinCode,
                             qrPayload = session.qrPayload
                         )
+                        startSseStream(session.sessionId)
                         startPolling(session.sessionId)
                         startLocalTicker()
                     }
@@ -291,8 +346,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
      * Inicia una rutina de forma autónoma en la TV (sin requerir móvil conectado).
      */
     fun startStandaloneWorkout(routine: WorkoutRoutine) {
-        pollingJob?.cancel()
-        localTickerJob?.cancel()
+        if (isStandaloneWorkout && activeRoutine != null && activeRoutine?.id != routine.id) {
+            val current = _uiState.value
+            if (current is TvUiState.RoutinesCatalog) {
+                _uiState.value = current.copy(blockedRoutineAttempt = routine)
+            }
+            return
+        }
+
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
 
@@ -300,25 +361,109 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         activeRoutine = routine
         currentExerciseIndex = 0
         currentSetNumber = 1
-        val firstEx = routine.exercises.firstOrNull()
-        currentWeightKg = firstEx?.recommended_weight_kg ?: 50.0
-        currentReps = if ((firstEx?.reps ?: 0) > 0) firstEx!!.reps else 10
-        restSecondsTotal = if ((firstEx?.rest_seconds ?: 0) > 0) firstEx!!.rest_seconds else 60
-        restSecondsRemaining = restSecondsTotal
+        elapsedWorkoutSeconds = 0
+        standaloneAccumulatedMs = 0L
+        standaloneLastTickRealtimeMs = SystemClock.elapsedRealtime()
         isResting = false
         isPaused = false
-        elapsedWorkoutSeconds = 0
         completedSetsHistory.clear()
+        exerciseAddedSets.clear()
 
-        TvSoundManager.playConnectedSound()
-        publishStandaloneLiveState()
-        startStandaloneTimer()
+        viewModelScope.launch {
+            // Si la rutina del listado venía sin ejercicios, consultar el detalle completo
+            val fullRoutine = if (routine.exercises.isEmpty()) {
+                repository.getWorkoutDetail(routine.id) ?: routine
+            } else {
+                routine
+            }
+            activeRoutine = fullRoutine
+
+            try {
+                lastExerciseLogs = repository.getLastExerciseLogs()
+            } catch (_: Exception) {
+                lastExerciseLogs = emptyMap()
+            }
+
+            val firstEx = fullRoutine.exercises.firstOrNull()
+            val pastLog = firstEx?.exercise_name?.let { lastExerciseLogs[it] }
+            currentWeightKg = pastLog?.last_weight_kg?.takeIf { it > 0.0 } ?: (firstEx?.recommended_weight_kg ?: 50.0)
+            currentReps = pastLog?.last_reps?.takeIf { it > 0 } ?: (if ((firstEx?.reps ?: 0) > 0) firstEx!!.reps else 10)
+            restSecondsTotal = pastLog?.last_rest_seconds?.takeIf { it > 0 } ?: (if ((firstEx?.rest_seconds ?: 0) > 0) firstEx!!.rest_seconds else 60)
+            restSecondsRemaining = restSecondsTotal
+
+            TvSoundManager.playConnectedSound()
+            publishStandaloneLiveState()
+            startStandaloneTimer()
+        }
+    }
+
+    fun resumeActiveWorkout() {
+        if (isStandaloneWorkout && activeRoutine != null) {
+            publishStandaloneLiveState()
+        }
+    }
+
+    fun dismissBlockedRoutineDialog() {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(blockedRoutineAttempt = null)
+        }
+    }
+
+    fun cancelActiveWorkoutAndStart(newRoutine: WorkoutRoutine) {
+        standaloneTickerJob?.cancel()
+        standaloneRestJob?.cancel()
+        isStandaloneWorkout = false
+        activeRoutine = null
+        completedSetsHistory.clear()
+        exerciseAddedSets.clear()
+        dismissBlockedRoutineDialog()
+        startStandaloneWorkout(newRoutine)
+    }
+
+    fun openWorkoutHistory() {
+        viewModelScope.launch {
+            val history = repository.getUserWorkoutHistory()
+            val current = _uiState.value
+            if (current is TvUiState.RoutinesCatalog) {
+                _uiState.value = current.copy(showHistory = true, historyItems = history)
+            }
+        }
+    }
+
+    fun closeWorkoutHistory() {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog) {
+            _uiState.value = current.copy(showHistory = false)
+        }
+    }
+
+    fun getTotalSetsForExercise(index: Int): Int {
+        val routine = activeRoutine
+        val base = routine?.exercises?.getOrNull(index)?.sets ?: 3
+        val added = exerciseAddedSets[index] ?: 0
+        return maxOf(1, base + added)
+    }
+
+    private fun countCompletedSetsForCurrentExercise(): Int {
+        val currentEx = activeRoutine?.exercises?.getOrNull(currentExerciseIndex) ?: return 0
+        return completedSetsHistory.count {
+            (it.exerciseId != null && it.exerciseId == currentEx.exercise_id) ||
+                (it.exerciseName != null && it.exerciseName == currentEx.exercise_name)
+        }
     }
 
     private fun buildStandaloneState(): TvLiveWorkoutState {
         val routine = activeRoutine
         val exercises = routine?.exercises ?: emptyList()
         val currentEx = exercises.getOrNull(currentExerciseIndex)
+        val totalSets = getTotalSetsForExercise(currentExerciseIndex)
+        val completedForEx = countCompletedSetsForCurrentExercise()
+        val displayNextSet = if (isResting) {
+            minOf(currentSetNumber + 1, totalSets)
+        } else {
+            currentSetNumber
+        }
 
         return TvLiveWorkoutState(
             routineName = routine?.name ?: "RUTINA EN TV",
@@ -327,8 +472,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             demoVideoUrl = currentEx?.demo_video_url,
             currentExerciseIndex = currentExerciseIndex,
             totalExercises = exercises.size.coerceAtLeast(1),
-            currentSetNumber = currentSetNumber,
-            totalSets = currentEx?.sets ?: 3,
+            currentSetNumber = displayNextSet,
+            totalSets = totalSets,
+            completedSetsCount = completedForEx,
             reps = currentReps,
             weightKg = currentWeightKg,
             isResting = isResting,
@@ -354,65 +500,83 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startStandaloneTimer() {
         standaloneTickerJob?.cancel()
+        standaloneLastTickRealtimeMs = SystemClock.elapsedRealtime()
         standaloneTickerJob = viewModelScope.launch {
             while (isStandaloneWorkout) {
-                delay(1000)
+                delay(200)
+                val now = SystemClock.elapsedRealtime()
                 if (!isPaused) {
-                    elapsedWorkoutSeconds++
-                    publishStandaloneLiveState()
+                    val delta = (now - standaloneLastTickRealtimeMs).coerceAtLeast(0L)
+                    standaloneAccumulatedMs += delta
+                    val newSec = (standaloneAccumulatedMs / 1000L).toInt()
+                    if (newSec != elapsedWorkoutSeconds) {
+                        elapsedWorkoutSeconds = newSec
+                        publishStandaloneLiveState()
+                    }
                 }
+                standaloneLastTickRealtimeMs = now
             }
         }
     }
 
     /**
-     * Registra la serie actual en modo autónomo y activa la cuenta regresiva de descanso.
+     * Registra la serie actual en modo autónomo y activa la cuenta regresiva exacta de descanso.
      */
     fun logStandaloneSet() {
         if (!isStandaloneWorkout || isResting) return
+
+        val routine = activeRoutine
+        val currentEx = routine?.exercises?.getOrNull(currentExerciseIndex)
 
         completedSetsHistory.add(
             CompletedSet(
                 setNumber = currentSetNumber,
                 targetReps = currentReps,
                 completedReps = currentReps,
-                weightKg = currentWeightKg
+                weightKg = currentWeightKg,
+                exerciseId = currentEx?.exercise_id,
+                exerciseName = currentEx?.exercise_name ?: "Ejercicio",
+                restSeconds = restSecondsTotal
             )
         )
 
         TvSoundManager.playCountdownBeep()
 
-        val routine = activeRoutine
-        val currentEx = routine?.exercises?.getOrNull(currentExerciseIndex)
         val restDuration = if ((currentEx?.rest_seconds ?: 0) > 0) currentEx!!.rest_seconds else 60
-
         isResting = true
         restSecondsTotal = restDuration
         restSecondsRemaining = restDuration
+        standaloneRestRemainingMs = restDuration * 1000L
+        standaloneRestLastTickRealtimeMs = SystemClock.elapsedRealtime()
         publishStandaloneLiveState()
 
         standaloneRestJob?.cancel()
         standaloneRestJob = viewModelScope.launch {
-            while (isResting && restSecondsRemaining > 0) {
-                delay(1000)
+            while (isResting && standaloneRestRemainingMs > 0L) {
+                delay(150)
+                val now = SystemClock.elapsedRealtime()
                 if (!isPaused) {
-                    restSecondsRemaining--
-                    TvSoundManager.checkRestTimerSound(restSecondsRemaining, true)
-                    publishStandaloneLiveState()
+                    val delta = (now - standaloneRestLastTickRealtimeMs).coerceAtLeast(0L)
+                    standaloneRestRemainingMs = (standaloneRestRemainingMs - delta).coerceAtLeast(0L)
+                    val newSec = ((standaloneRestRemainingMs + 999L) / 1000L).toInt()
+                    if (newSec != restSecondsRemaining) {
+                        restSecondsRemaining = newSec
+                        TvSoundManager.checkRestTimerSound(restSecondsRemaining, true)
+                        publishStandaloneLiveState()
+                    }
                 }
+                standaloneRestLastTickRealtimeMs = now
             }
-            if (isResting && restSecondsRemaining <= 0) {
+            if (isResting && standaloneRestRemainingMs <= 0L) {
                 advanceToNextSetOrExercise()
             }
         }
     }
 
-    /**
-     * Salta el tiempo de descanso restante y pasa a la siguiente serie o ejercicio.
-     */
     fun skipStandaloneRest() {
         if (!isStandaloneWorkout || !isResting) return
         standaloneRestJob?.cancel()
+        standaloneRestRemainingMs = 0L
         TvSoundManager.playCountdownBeep()
         advanceToNextSetOrExercise()
     }
@@ -420,22 +584,20 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private fun advanceToNextSetOrExercise() {
         isResting = false
         val routine = activeRoutine ?: return
-        val currentEx = routine.exercises.getOrNull(currentExerciseIndex) ?: return
-        val maxSets = if (currentEx.sets > 0) currentEx.sets else 3
+        val maxSets = getTotalSetsForExercise(currentExerciseIndex)
 
         if (currentSetNumber < maxSets) {
             currentSetNumber++
         } else {
-            // Siguiente ejercicio
             if (currentExerciseIndex < routine.exercises.size - 1) {
                 currentExerciseIndex++
                 currentSetNumber = 1
                 val nextEx = routine.exercises[currentExerciseIndex]
-                currentWeightKg = nextEx.recommended_weight_kg ?: currentWeightKg
-                currentReps = if (nextEx.reps > 0) nextEx.reps else 10
-                restSecondsTotal = if (nextEx.rest_seconds > 0) nextEx.rest_seconds else 60
+                val pastLog = lastExerciseLogs[nextEx.exercise_name]
+                currentWeightKg = pastLog?.last_weight_kg?.takeIf { it > 0.0 } ?: (nextEx.recommended_weight_kg ?: currentWeightKg)
+                currentReps = pastLog?.last_reps?.takeIf { it > 0 } ?: (if (nextEx.reps > 0) nextEx.reps else 10)
+                restSecondsTotal = pastLog?.last_rest_seconds?.takeIf { it > 0 } ?: (if (nextEx.rest_seconds > 0) nextEx.rest_seconds else 60)
             } else {
-                // Rutina completada con éxito
                 finishStandaloneWorkout()
                 return
             }
@@ -457,6 +619,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleWorkoutPause() {
         if (isStandaloneWorkout) {
+            val now = SystemClock.elapsedRealtime()
+            standaloneLastTickRealtimeMs = now
+            standaloneRestLastTickRealtimeMs = now
             isPaused = !isPaused
             publishStandaloneLiveState()
         } else {
@@ -473,9 +638,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 currentExerciseIndex++
                 currentSetNumber = 1
                 val nextEx = routine.exercises[currentExerciseIndex]
-                currentWeightKg = nextEx.recommended_weight_kg ?: currentWeightKg
-                currentReps = if (nextEx.reps > 0) nextEx.reps else 10
-                restSecondsTotal = if (nextEx.rest_seconds > 0) nextEx.rest_seconds else 60
+                val pastLog = lastExerciseLogs[nextEx.exercise_name]
+                currentWeightKg = pastLog?.last_weight_kg?.takeIf { it > 0.0 } ?: (nextEx.recommended_weight_kg ?: currentWeightKg)
+                currentReps = pastLog?.last_reps?.takeIf { it > 0 } ?: (if (nextEx.reps > 0) nextEx.reps else 10)
+                restSecondsTotal = pastLog?.last_rest_seconds?.takeIf { it > 0 } ?: (if (nextEx.rest_seconds > 0) nextEx.rest_seconds else 60)
                 publishStandaloneLiveState()
             }
         } else {
@@ -492,9 +658,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 currentExerciseIndex--
                 currentSetNumber = 1
                 val prevEx = routine.exercises[currentExerciseIndex]
-                currentWeightKg = prevEx.recommended_weight_kg ?: currentWeightKg
-                currentReps = if (prevEx.reps > 0) prevEx.reps else 10
-                restSecondsTotal = if (prevEx.rest_seconds > 0) prevEx.rest_seconds else 60
+                val pastLog = lastExerciseLogs[prevEx.exercise_name]
+                currentWeightKg = pastLog?.last_weight_kg?.takeIf { it > 0.0 } ?: (prevEx.recommended_weight_kg ?: currentWeightKg)
+                currentReps = pastLog?.last_reps?.takeIf { it > 0 } ?: (if (prevEx.reps > 0) prevEx.reps else 10)
+                restSecondsTotal = pastLog?.last_rest_seconds?.takeIf { it > 0 } ?: (if (prevEx.rest_seconds > 0) prevEx.rest_seconds else 60)
                 publishStandaloneLiveState()
             }
         } else {
@@ -502,20 +669,92 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addSetToCurrentExercise() {
+        if (isStandaloneWorkout) {
+            val currentAdded = exerciseAddedSets[currentExerciseIndex] ?: 0
+            exerciseAddedSets[currentExerciseIndex] = currentAdded + 1
+            publishStandaloneLiveState()
+        } else {
+            val live = _uiState.value as? TvUiState.LiveWorkout
+            if (live != null) {
+                _uiState.value = live.copy(
+                    state = live.state.copy(totalSets = live.state.totalSets + 1)
+                )
+            }
+            sendRemoteCommand("ADD_SET")
+        }
+    }
+
     fun finishStandaloneWorkout() {
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
-        isStandaloneWorkout = false
-
         val routine = activeRoutine
-        val totalVolume = completedSetsHistory.sumOf { it.completedReps * it.weightKg }
+        val currentEx = routine?.exercises?.getOrNull(currentExerciseIndex)
+
+        val allSets = completedSetsHistory.toMutableList()
+        if (!isResting && currentWeightKg > 0 && currentReps > 0) {
+            val alreadySaved = allSets.any {
+                it.exerciseId == currentEx?.exercise_id && it.setNumber == currentSetNumber
+            }
+            if (!alreadySaved) {
+                allSets.add(
+                    CompletedSet(
+                        setNumber = currentSetNumber,
+                        targetReps = currentReps,
+                        completedReps = currentReps,
+                        weightKg = currentWeightKg,
+                        exerciseId = currentEx?.exercise_id,
+                        exerciseName = currentEx?.exercise_name ?: "Ejercicio",
+                        restSeconds = restSecondsTotal
+                    )
+                )
+            }
+        }
+
+        val totalVolume = allSets.sumOf { it.completedReps * it.weightKg }
         val summary = TvWorkoutSummary(
             totalDurationSeconds = elapsedWorkoutSeconds,
-            totalSetsCompleted = completedSetsHistory.size,
+            totalSetsCompleted = allSets.size,
             totalVolumeKg = totalVolume
         )
 
         TvSoundManager.playWorkoutFinished()
+
+        viewModelScope.launch {
+            try {
+                val setsPayload = allSets.map { s ->
+                    val matchingEx = routine?.exercises?.find { it.exercise_id == s.exerciseId || it.exercise_name == s.exerciseName }
+                    TvCompletedSetPayload(
+                        exerciseId = s.exerciseId,
+                        exerciseName = s.exerciseName ?: "Ejercicio",
+                        exerciseImageUrl = matchingEx?.demo_image_url,
+                        setNumber = s.setNumber,
+                        reps = s.completedReps,
+                        weightKg = s.weightKg,
+                        restSeconds = s.restSeconds,
+                        isCompleted = true
+                    )
+                }
+                val req = TvFinishWorkoutSessionRequest(
+                    routineId = routine?.id ?: 0,
+                    routineName = routine?.name ?: "Rutina TV",
+                    coverImageUrl = routine?.cover_image_url,
+                    durationSeconds = elapsedWorkoutSeconds,
+                    totalVolumeKg = totalVolume,
+                    totalSetsCompleted = allSets.size,
+                    source = "tv",
+                    notes = "Entrenamiento completado en Android TV",
+                    sets = setsPayload
+                )
+                repository.finishWorkoutSession(req)
+            } catch (e: Exception) {
+                android.util.Log.e("TvViewModel", "Error al guardar sesión de TV en backend: ${e.message}")
+            }
+        }
+
+        isStandaloneWorkout = false
+        activeRoutine = null
+        exerciseAddedSets.clear()
 
         val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Justo Maldonado"
         _uiState.value = TvUiState.Summary(
@@ -527,10 +766,24 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun deleteWorkoutSession(sessionId: Int) {
+        viewModelScope.launch {
+            try {
+                val ok = repository.deleteWorkoutSession(sessionId)
+                if (ok) {
+                    val freshHistory = repository.getUserWorkoutHistory()
+                    val current = _uiState.value
+                    if (current is TvUiState.RoutinesCatalog) {
+                        _uiState.value = current.copy(historyItems = freshHistory)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("TvViewModel", "Error al borrar sesión de TV: ${e.message}")
+            }
+        }
+    }
+
     fun exitWorkoutToCatalog() {
-        standaloneTickerJob?.cancel()
-        standaloneRestJob?.cancel()
-        isStandaloneWorkout = false
         openRoutinesCatalog()
     }
 
@@ -590,15 +843,245 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Restaura la última sesión enlazada de Android TV si existe y no ha sido cerrada manualmente,
-     * o genera una nueva sesión de vinculación.
+     * Aplica un estado recibido en tiempo real del móvil (vía SSE instantáneo o polling de respaldo)
+     * rechazando paquetes viejos fuera de orden para que los tiempos jamás salten hacia atrás.
      */
+    private fun applyCompanionLiveState(sessionId: String, athlete: String, liveState: TvLiveWorkoutState) {
+        if (isStandaloneWorkout) return
+
+        // Si cambió de rutina o comenzó una nueva sesión, reiniciar contador de secuencia
+        if (liveState.routineName != lastAppliedRoutineName || (liveState.clientSeq > 0 && liveState.clientSeq < lastAppliedClientSeq && liveState.elapsedWorkoutSeconds <= 2)) {
+            lastAppliedClientSeq = 0L
+            lastFinishedCelebrated = false
+            lastAppliedRoutineName = liveState.routineName
+        }
+
+        // Descartar paquetes retrasados de polling HTTP si SSE ya aplicó una secuencia posterior
+        if (liveState.clientSeq > 0L && lastAppliedClientSeq > 0L && liveState.clientSeq < lastAppliedClientSeq && !liveState.isFinished) {
+            return
+        }
+        if (liveState.clientSeq > 0L) {
+            lastAppliedClientSeq = liveState.clientSeq
+        }
+
+        lastCompanionUpdateElapsedMs = SystemClock.elapsedRealtime()
+        hasCelebratedConnection = true
+
+        // Si el entrenamiento fue cancelado/terminado sin resumen, regresar limpiamente al catálogo
+        if (liveState.isFinished && liveState.summary == null) {
+            lastAppliedClientSeq = 0L
+            lastFinishedCelebrated = false
+            openRoutinesCatalog()
+            return
+        }
+
+        if (liveState.isFinished && liveState.summary != null) {
+            if (!lastFinishedCelebrated) {
+                lastFinishedCelebrated = true
+                TvSoundManager.playWorkoutFinished()
+            }
+            _uiState.value = TvUiState.Summary(
+                sessionId = sessionId,
+                athleteName = athlete,
+                routineName = liveState.routineName,
+                summary = liveState.summary,
+                isStandalone = false
+            )
+            return
+        }
+
+        lastFinishedCelebrated = false
+        TvSoundManager.checkRestTimerSound(liveState.restSecondsRemaining, liveState.isResting)
+        _uiState.value = TvUiState.LiveWorkout(
+            sessionId = sessionId,
+            athleteName = athlete,
+            state = liveState,
+            isStandalone = false
+        )
+    }
+
+    /**
+     * Canal principal Server-Sent Events (SSE) hacia el backend para recibir cambios del móvil
+     * en <20ms de forma verdaderamente instantánea.
+     */
+    private fun startSseStream(sessionId: String) {
+        sseJob?.cancel()
+        sseJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val base = TvApiClient.baseUrl.trimEnd('/')
+                val url = "$base/tv/stream/$sessionId"
+                var call: okhttp3.Call? = null
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("Accept", "text/event-stream")
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    call = sseOkHttpClient.newCall(request)
+                    call.execute().use { response ->
+                        if (!response.isSuccessful || response.body == null) {
+                            isSseConnected = false
+                            delay(1500)
+                            return@use
+                        }
+                        isSseConnected = true
+                        val reader = BufferedReader(InputStreamReader(response.body!!.byteStream()))
+                        var eventName = ""
+                        val dataBuilder = StringBuilder()
+
+                        while (isActive) {
+                            val line = reader.readLine() ?: break
+                            when {
+                                line.startsWith("event:") -> {
+                                    eventName = line.removePrefix("event:").trim()
+                                }
+                                line.startsWith("data:") -> {
+                                    if (dataBuilder.isNotEmpty()) dataBuilder.append('\n')
+                                    dataBuilder.append(line.removePrefix("data:").trim())
+                                }
+                                line.isBlank() -> {
+                                    if (eventName.isNotEmpty() && dataBuilder.isNotEmpty()) {
+                                        val ev = eventName
+                                        val raw = dataBuilder.toString()
+                                        withContext(Dispatchers.Main) {
+                                            handleSseEvent(sessionId, ev, raw)
+                                        }
+                                    }
+                                    eventName = ""
+                                    dataBuilder.setLength(0)
+                                }
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    isSseConnected = false
+                    call?.cancel()
+                    throw e
+                } catch (e: Exception) {
+                    isSseConnected = false
+                    android.util.Log.d("TvViewModel", "SSE TV reconectando: ${e.message}")
+                }
+                delay(1500)
+            }
+        }
+    }
+
+    private fun sanitizeOrientationName(raw: String?): String? {
+        val cleaned = raw?.trim()
+        return if (cleaned.isNullOrBlank() || cleaned.equals("null", ignoreCase = true)) null else cleaned
+    }
+
+    private fun applyRemoteRotation(rotateCount: Int, rawOrientation: String?, isInitialSnapshot: Boolean = false) {
+        if (rotateCount < 0) return
+        if (lastAppliedRotateCount == -1) {
+            lastAppliedRotateCount = rotateCount
+            return
+        }
+        if (rotateCount <= lastAppliedRotateCount) return
+
+        val steps = (rotateCount - lastAppliedRotateCount).coerceAtMost(TvDisplayOrientation.entries.size)
+        lastAppliedRotateCount = rotateCount
+
+        val targetName = sanitizeOrientationName(rawOrientation)
+        val target = targetName?.let { name -> TvDisplayOrientation.entries.find { it.name == name } }
+        if (target != null) {
+            setOrientation(target)
+        } else if (!isInitialSnapshot || steps > 0) {
+            repeat(steps) {
+                cycleOrientation()
+            }
+        }
+    }
+
+    private fun handleSseEvent(sessionId: String, eventName: String, dataJson: String) {
+        try {
+            val obj = JSONObject(dataJson)
+            when (eventName) {
+                "init", "state" -> {
+                    val athlete = obj.optString("athleteName", "")
+                        .ifBlank { obj.optString("pairedAthleteName", "") }
+                        .ifBlank { TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia" }
+
+                    if (eventName == "init") {
+                        val rot = obj.optInt("rotateCount", -1)
+                        val initOrient = if (!obj.isNull("orientation")) obj.optString("orientation", "") else null
+                        applyRemoteRotation(rot, initOrient, isInitialSnapshot = true)
+                    }
+
+                    val stateObj = obj.optJSONObject("state")
+                    if (stateObj != null) {
+                        val liveState = sseJson.decodeFromString<TvLiveWorkoutState>(stateObj.toString())
+                        applyCompanionLiveState(sessionId, athlete, liveState)
+                    }
+                }
+                "reset" -> {
+                    lastAppliedClientSeq = 0L
+                    lastFinishedCelebrated = false
+                    val current = _uiState.value
+                    if ((current is TvUiState.LiveWorkout && !current.isStandalone) ||
+                        (current is TvUiState.Summary && !current.isStandalone)
+                    ) {
+                        openRoutinesCatalog()
+                    }
+                }
+                "rotate" -> {
+                    val rot = obj.optInt("rotateCount", -1)
+                    val orient = if (!obj.isNull("orientation")) obj.optString("orientation", "") else null
+                    applyRemoteRotation(rot, orient, isInitialSnapshot = false)
+                }
+                "paired" -> {
+                    val athlete = obj.optString("pairedAthleteName", "").ifBlank { "Atleta Kynectia" }
+                    TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                    if (!hasCelebratedConnection) {
+                        hasCelebratedConnection = true
+                        TvSoundManager.playConnectedSound()
+                    }
+                    if (_uiState.value is TvUiState.Pairing) {
+                        openRoutinesCatalog()
+                    }
+                }
+                "unpaired" -> {
+                    hasCelebratedConnection = false
+                    lastAppliedClientSeq = 0L
+                    TvSessionStorage.clearSession()
+                    TvOfflineCacheStorage.clearAll()
+                    repository.clearUserCustomRoutines()
+                    isStandaloneWorkout = false
+                    standaloneTickerJob?.cancel()
+                    standaloneRestJob?.cancel()
+                    val newPin = obj.optString("pinCode", "")
+                    val newQr = obj.optString("qrPayload", "")
+                    if (newPin.isNotBlank()) {
+                        _uiState.value = TvUiState.Pairing(
+                            sessionId = sessionId,
+                            pinCode = newPin,
+                            qrPayload = newQr.ifBlank { "kynectia://tv-pair?sessionId=$sessionId&pin=$newPin" }
+                        )
+                    } else {
+                        createTvSession()
+                    }
+                }
+                "not_found" -> {
+                    TvSessionStorage.clearSession()
+                    TvOfflineCacheStorage.clearAll()
+                    repository.clearUserCustomRoutines()
+                    createTvSession()
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TvViewModel", "Error procesando evento SSE ($eventName): ${e.message}")
+        }
+    }
+
     fun restoreOrInitSession() {
+        sseJob?.cancel()
         pollingJob?.cancel()
         localTickerJob?.cancel()
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
         isStandaloneWorkout = false
+        isSseConnected = false
+        lastAppliedClientSeq = 0L
         lastFinishedCelebrated = false
         lastAppliedRotateCount = -1
         hasCelebratedConnection = false
@@ -607,17 +1090,16 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val saved = TvSessionStorage.getSession()
         val lastAccount = TvOfflineCacheStorage.getLastConnectedAccount()
 
-        // 1. Si la TV ya estaba vinculada a una cuenta móvil, restaurarla inmediatamente:
         if (saved != null && saved.isPaired && !saved.sessionId.isBlank()) {
             currentSessionId = saved.sessionId
             hasCelebratedConnection = true
+            startSseStream(saved.sessionId)
             startPolling(saved.sessionId)
             startLocalTicker()
             openRoutinesCatalog()
             return
         }
 
-        // 2. Si hay sesión previa pero estaba pendiente de vincular (esperando QR):
         if (saved != null && !saved.sessionId.isBlank()) {
             viewModelScope.launch {
                 try {
@@ -628,10 +1110,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         currentSessionId = status.sessionId
                         val athlete = status.pairedAthleteName ?: saved.athleteName ?: "Atleta"
 
-                        android.util.Log.d("TvViewModel", "Polling tick: isPaired=${status.isPaired}, hasState=${status.state != null}, isStandalone=$isStandaloneWorkout, uiState=${_uiState.value::class.simpleName}")
                         if (status.isPaired) {
                             TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
                             hasCelebratedConnection = true
+                            startSseStream(status.sessionId)
                             startPolling(status.sessionId)
                             startLocalTicker()
                             openRoutinesCatalog()
@@ -646,6 +1128,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                     "kynectia://tv-pair?sessionId=${status.sessionId}&pin=${status.pinCode}"
                                 }
                             )
+                            startSseStream(status.sessionId)
                             startPolling(status.sessionId)
                             startLocalTicker()
                         }
@@ -664,7 +1147,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 3. Si no hay sesión vinculada, mostrar directamente la pantalla de inicio de sesión por QR
         createTvSession()
     }
 
@@ -678,8 +1160,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createTvSession() {
+        sseJob?.cancel()
         pollingJob?.cancel()
         localTickerJob?.cancel()
+        isSseConnected = false
+        lastAppliedClientSeq = 0L
         lastFinishedCelebrated = false
         lastAppliedRotateCount = -1
         hasCelebratedConnection = false
@@ -703,6 +1188,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         pinCode = session.pinCode,
                         qrPayload = session.qrPayload
                     )
+                    startSseStream(session.sessionId)
                     startPolling(session.sessionId)
                     startLocalTicker()
                 } else {
@@ -715,6 +1201,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Sondeo de respaldo y salud de cuenta (usuario desactivado, versiones de rutinas/ejercicios,
+     * rutinas personalizadas del móvil y fallback si el SSE se interrumpe temporalmente).
+     */
     private fun startPolling(sessionId: String) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
@@ -730,19 +1220,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia"
                         }
 
-                        if (lastAppliedRotateCount == -1) {
-                            lastAppliedRotateCount = status.rotateCount
-                        } else if (status.rotateCount > lastAppliedRotateCount) {
-                            lastAppliedRotateCount = status.rotateCount
-                            if (status.orientation != null) {
-                                val target = TvDisplayOrientation.entries.find { it.name == status.orientation }
-                                if (target != null) _orientationMode.value = target
-                            } else {
-                                cycleOrientation()
-                            }
-                        }
+                        applyRemoteRotation(status.rotateCount, status.orientation)
 
-                        android.util.Log.d("TvViewModel", "Polling tick: isPaired=${status.isPaired}, hasState=${status.state != null}, isStandalone=$isStandaloneWorkout, uiState=${_uiState.value::class.simpleName}")
                         if (status.isPaired) {
                             _isUserDeactivated.value = !status.isPairedUserActive
                             TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
@@ -776,40 +1255,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         if (status.isPaired && status.state != null) {
-                            hasCelebratedConnection = true
-                            val liveState = status.state
-
-                            if (liveState.isFinished) {
-                                if (!lastFinishedCelebrated) {
-                                    lastFinishedCelebrated = true
-                                    TvSoundManager.playWorkoutFinished()
-                                }
-                            } else {
-                                TvSoundManager.checkRestTimerSound(
-                                    liveState.restSecondsRemaining,
-                                    liveState.isResting
-                                )
-                            }
-
-                            if (liveState.isFinished && liveState.summary != null) {
-                                _uiState.value = TvUiState.Summary(
-                                    sessionId = sessionId,
-                                    athleteName = athlete,
-                                    routineName = liveState.routineName,
-                                    summary = liveState.summary,
-                                    isStandalone = false
-                                )
-                            } else {
-                                if (!isStandaloneWorkout) {
-                                    _uiState.value = TvUiState.LiveWorkout(
-                                        sessionId = sessionId,
-                                        athleteName = athlete,
-                                        state = liveState,
-                                        isStandalone = false
-                                    )
-                                }
-                            }
+                            applyCompanionLiveState(sessionId, athlete, status.state)
                         } else if (status.isPaired && status.state == null) {
+                            lastAppliedClientSeq = 0L
+                            lastFinishedCelebrated = false
                             if (!hasCelebratedConnection) {
                                 hasCelebratedConnection = true
                                 TvSoundManager.playConnectedSound()
@@ -819,6 +1268,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                 if (current is TvUiState.Pairing) {
                                     openRoutinesCatalog()
                                 } else if (current is TvUiState.LiveWorkout && !current.isStandalone) {
+                                    openRoutinesCatalog()
+                                } else if (current is TvUiState.Summary && !current.isStandalone) {
                                     openRoutinesCatalog()
                                 } else if (current is TvUiState.RoutinesCatalog) {
                                     if (!current.isPaired || current.lastConnectedAccount != athlete) {
@@ -831,7 +1282,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         } else if (!status.isPaired) {
                             hasCelebratedConnection = false
-                            // Si la sesión fue desvinculada desde el móvil o la TV tenía cuenta asociada:
+                            lastAppliedClientSeq = 0L
                             val wasLinked = TvSessionStorage.isAccountLinked() || status.unpairedByMobile
                             if (wasLinked) {
                                 TvSessionStorage.clearSession()
@@ -851,35 +1302,50 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    android.util.Log.e("TvViewModel", "Polling exception: ${e.message}", e)
+                    android.util.Log.e("TvViewModel", "Polling exception: ${e.message}")
                     if (e is retrofit2.HttpException && e.code() == 404) {
-                        android.util.Log.i("TvViewModel", "Sesión de TV cerrada (404). Creando nueva sesión para emparejar...")
                         TvSessionStorage.clearSession()
                         TvOfflineCacheStorage.clearAll()
                         repository.clearUserCustomRoutines()
                         createTvSession()
                         break
                     }
-                    // No limpiar sesión automáticamente por caídas de red
                 }
-                delay(800)
+                // Si el SSE está activo, el polling solo necesita correr suavemente como respaldo
+                delay(if (isSseConnected) 2000L else 600L)
             }
         }
     }
 
+    /**
+     * Interpolador de respaldo ante micro-cortes Wi-Fi en Modo Monitor:
+     * NO compite nunca con los ticks instantáneos del SSE; solo avanza si pasaron >1350ms
+     * sin paquete nuevo (y menos de 15s para no inventar tiempo si el móvil cerró la app).
+     */
     private fun startLocalTicker() {
         localTickerJob?.cancel()
         localTickerJob = viewModelScope.launch {
             while (true) {
-                delay(1000)
+                delay(500)
                 val current = _uiState.value
                 if (current is TvUiState.LiveWorkout && !current.isStandalone) {
                     val state = current.state
-                    if (state.isResting && !state.isPaused && state.restSecondsRemaining > 0) {
-                        val newRemaining = state.restSecondsRemaining - 1
-                        TvSoundManager.checkRestTimerSound(newRemaining, true)
+                    val sinceLastServer = SystemClock.elapsedRealtime() - lastCompanionUpdateElapsedMs
+                    if (!state.isPaused && sinceLastServer in 1350L..15000L) {
+                        lastCompanionUpdateElapsedMs += 1000L
+                        val nextElapsed = state.elapsedWorkoutSeconds + 1
+                        val nextRest = if (state.isResting && state.restSecondsRemaining > 0) {
+                            val r = state.restSecondsRemaining - 1
+                            TvSoundManager.checkRestTimerSound(r, true)
+                            r
+                        } else {
+                            state.restSecondsRemaining
+                        }
                         _uiState.value = current.copy(
-                            state = state.copy(restSecondsRemaining = newRemaining)
+                            state = state.copy(
+                                elapsedWorkoutSeconds = nextElapsed,
+                                restSecondsRemaining = nextRest
+                            )
                         )
                     }
                 }
@@ -892,7 +1358,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val current = _uiState.value
-                if (current is TvUiState.LiveWorkout) {
+                if (current is TvUiState.LiveWorkout && !current.isStandalone) {
                     when (command) {
                         "TOGGLE_PAUSE" -> {
                             _uiState.value = current.copy(
@@ -918,17 +1384,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val current = _uiState.value
         if (current is TvUiState.LiveWorkout) {
             if (current.isStandalone) {
-                if (current.state.isResting) {
-                    skipStandaloneRest()
-                } else {
-                    logStandaloneSet()
-                }
+                if (current.state.isResting) skipStandaloneRest() else logStandaloneSet()
             } else {
-                if (current.state.isResting) {
-                    sendRemoteCommand("SKIP_REST")
-                } else {
-                    sendRemoteCommand("TOGGLE_PAUSE")
-                }
+                if (current.state.isResting) sendRemoteCommand("SKIP_REST") else sendRemoteCommand("LOG_SET")
             }
         }
     }
@@ -937,17 +1395,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val current = _uiState.value
         if (current is TvUiState.LiveWorkout) {
             if (current.isStandalone) {
-                if (current.state.isResting) {
-                    skipStandaloneRest()
-                } else {
-                    nextExercise()
-                }
+                if (current.state.isResting) skipStandaloneRest() else nextExercise()
             } else {
-                if (current.state.isResting) {
-                    sendRemoteCommand("SKIP_REST")
-                } else {
-                    sendRemoteCommand("NEXT_EXERCISE")
-                }
+                if (current.state.isResting) sendRemoteCommand("SKIP_REST") else sendRemoteCommand("NEXT_EXERCISE")
             }
         }
     }
@@ -955,11 +1405,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun handleDpadLeft() {
         val current = _uiState.value
         if (current is TvUiState.LiveWorkout) {
-            if (current.isStandalone) {
-                previousExercise()
-            } else {
-                sendRemoteCommand("PREV_EXERCISE")
-            }
+            if (current.isStandalone) previousExercise() else sendRemoteCommand("PREV_EXERCISE")
         }
     }
 
@@ -983,7 +1429,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Cierra definitivamente la sesión de la cuenta en la pantalla TV (Sign Out manual).
-     * Solo debe ejecutarse cuando el usuario lo confirma explícitamente.
      */
     fun signOut() {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
@@ -991,10 +1436,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         TvOfflineCacheStorage.clearAll()
         repository.clearUserCustomRoutines()
         currentSessionId = null
+        sseJob?.cancel()
         pollingJob?.cancel()
         localTickerJob?.cancel()
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
+        isSseConnected = false
+        lastAppliedClientSeq = 0L
         isStandaloneWorkout = false
         hasCelebratedConnection = false
         _uiState.value = TvUiState.Loading
@@ -1011,10 +1459,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Sale del entrenamiento en vivo vinculado con el móvil y regresa al catálogo de rutinas,
-     * conservando la vinculación con la cuenta.
+     * limpiando el estado en el servidor pero conservando la vinculación de la cuenta.
      */
     fun exitCompanionWorkoutToCatalog() {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
+        lastAppliedClientSeq = 0L
+        lastFinishedCelebrated = false
         if (sessionId != null) {
             viewModelScope.launch {
                 try {
@@ -1026,12 +1476,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
-        // Por compatibilidad de llamadas anteriores, salir al catálogo conservando la vinculación
         exitCompanionWorkoutToCatalog()
     }
 
     override fun onCleared() {
         super.onCleared()
+        sseJob?.cancel()
         pollingJob?.cancel()
         localTickerJob?.cancel()
         standaloneTickerJob?.cancel()

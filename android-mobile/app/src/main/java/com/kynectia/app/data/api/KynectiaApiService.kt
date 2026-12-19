@@ -51,6 +51,9 @@ interface KynectiaApiService {
     @POST("tv/disconnect/{sessionId}")
     suspend fun disconnectTv(@Path("sessionId") sessionId: String): ApiResponse<Map<String, Boolean>>
 
+    @POST("tv/reset-workout/{sessionId}")
+    suspend fun resetTvWorkout(@Path("sessionId") sessionId: String): ApiResponse<Map<String, Boolean>>
+
     @POST("tv/commands/consume/{sessionId}")
     suspend fun consumeTvCommands(@Path("sessionId") sessionId: String): ApiResponse<TvConsumeCommandsResponse>
 
@@ -65,5 +68,33 @@ interface KynectiaApiService {
         @Query("userId") userId: Int? = null,
         @Query("sessionId") sessionId: String? = null
     ): ApiResponse<SyncStatusData>
+
+    @GET("workouts/sessions/active")
+    suspend fun getActiveWorkoutSession(@Query("userId") userId: Int? = null): ApiResponse<ActiveWorkoutSessionResponse>
+
+    @POST("workouts/sessions/start")
+    suspend fun startWorkoutSession(@Body body: StartWorkoutSessionRequest): ApiResponse<ActiveWorkoutSessionData>
+
+    @POST("workouts/sessions/finish")
+    suspend fun finishWorkoutSession(@Body body: FinishWorkoutSessionRequest): ApiResponse<ActiveWorkoutSessionData>
+
+    @POST("workouts/sessions/cancel")
+    suspend fun cancelWorkoutSession(@Body body: CancelWorkoutSessionRequest = CancelWorkoutSessionRequest()): ApiResponse<Map<String, Boolean>>
+
+    @DELETE("workouts/sessions/{id}")
+    suspend fun deleteWorkoutSession(
+        @Path("id") sessionId: Int,
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<Map<String, Any>>
+
+    @GET("workouts/user/last-performance")
+    suspend fun getLastExerciseLogs(@Query("userId") userId: Int? = null): ApiResponse<List<LastExercisePerformance>>
+
+    @GET("workouts/user/history")
+    suspend fun getWorkoutHistory(
+        @Query("userId") userId: Int? = null,
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 30
+    ): ApiResponse<List<WorkoutHistoryItem>>
 }
 

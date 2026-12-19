@@ -17,9 +17,9 @@ class SessionManager(context: Context) {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_PROFILE = "user_profile"
 
-        const val HOST_LAN_URL = "http://192.168.0.24:4000/api/v1/"
+        const val HOST_LAN_URL = "http://192.168.20.8:4000/api/v1/"
         const val ADB_REVERSE_URL = "http://localhost:4000/api/v1/"
-        const val EMULATOR_URL = "http://10.0.2.2:4000/api/v1/"
+        const val EMULATOR_URL = "http://192.168.20.8:4000/api/v1/"
 
         @Volatile
         private var instance: SessionManager? = null
@@ -42,14 +42,14 @@ class SessionManager(context: Context) {
         get() {
             val saved = prefs.getString(KEY_BASE_URL, null)
             return if (!saved.isNullOrBlank()) {
-                // Si está en un dispositivo físico y la URL guardada era 10.0.2.2 o localhost, auto-migrar a la IP LAN
-                if (!isEmulator && (saved.contains("10.0.2.2") || saved.contains("localhost") || saved.contains("127.0.0.1"))) {
+                // Auto-migrar URLs antiguas (local/emulador/PC anterior) al servidor Proxmox 192.168.20.8
+                if (saved.contains("10.0.2.2") || saved.contains("localhost") || saved.contains("127.0.0.1") || saved.contains("192.168.0.24")) {
                     HOST_LAN_URL
                 } else {
                     saved
                 }
             } else {
-                if (isEmulator) EMULATOR_URL else HOST_LAN_URL
+                HOST_LAN_URL
             }
         }
         set(value) {

@@ -26,16 +26,32 @@ import syncRoutes from './modules/sync/sync.routes';
 export const createApp = (): Application => {
   const app = express();
 
-  // 1. Seguridad HTTP y CORS
+  // 1. Seguridad HTTP y CORS (sin HSTS para servidores HTTP en red local LAN)
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      hsts: false,
+      contentSecurityPolicy: false,
     })
   );
 
   app.use(
     cors({
-      origin: [env.CLIENT_URL, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'],
+      origin: (origin, callback) => {
+        const allowed = [
+          env.CLIENT_URL,
+          'http://localhost:5173',
+          'http://127.0.0.1:5173',
+          'http://localhost:3000',
+          'http://192.168.20.8',
+          'http://192.168.20.8:5173',
+        ];
+        if (!origin || allowed.includes(origin) || /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost|127\.0\.0\.1)/.test(origin)) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],

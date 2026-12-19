@@ -89,6 +89,12 @@ fun MainNavigation() {
                         }
                     }
 
+                    DisposableEffect(playerViewModel) {
+                        onDispose {
+                            playerViewModel.cancelTimers()
+                        }
+                    }
+
                     WorkoutPlayerScreen(
                         viewModel = playerViewModel,
                         onWorkoutFinished = { result ->
@@ -118,6 +124,7 @@ fun MainNavigation() {
                             exercisesSummary = emptyList()
                         ),
                         onFinish = {
+                            com.kynectia.app.data.tv.TvCastManager.resetWorkout(context)
                             while (backStack.size > 1) {
                                 backStack.removeLastOrNull()
                             }

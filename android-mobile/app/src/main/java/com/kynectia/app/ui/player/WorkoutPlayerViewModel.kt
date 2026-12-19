@@ -2,6 +2,7 @@ package com.kynectia.app.ui.player
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -10,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.kynectia.app.data.model.*
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
+import java.util.Collections
 
 data class ExerciseSetState(
     val setNumber: Int,
@@ -57,18 +60,34 @@ class WorkoutPlayerViewModel(
 
     private var workoutTimerJob: Job? = null
     private var restTimerJob: Job? = null
-    private var tvRemoteCommandsJob: Job? = null
+    private var tvRemoteCommandsSseJob: Job? = null
+    private var tvRemoteCommandsFallbackJob: Job? = null
+
+    // Reloj monotónico exacto para eliminar deriva de corrutinas
+    private var accumulatedWorkoutMs: Long = 0L
+    private var lastWorkoutTickRealtimeMs: Long = 0L
+
+    // Descanso monotónico exacto
+    private var restRemainingMs: Long = 0L
+    private var lastRestTickRealtimeMs: Long = 0L
+
+    // Deduplicación de comandos SSE + fallback polling
+    private val processedCommandIds: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
 
     fun loadRoutine(routineId: Int) {
         viewModelScope.launch {
             val routine = repository.getWorkoutDetail(routineId)
             val catalog = repository.getExercises()
             if (routine != null && routine.exercises.isNotEmpty()) {
+                repository.startWorkoutSession(routine.id, routine.name)
+                val lastPerfMap = repository.getLastExerciseLogs()
+
                 val initialSetsMap = mutableMapOf<Int, List<ExerciseSetState>>()
                 routine.exercises.forEach { ex ->
                     val setsCount = if (ex.sets > 0) ex.sets else 5
-                    val defaultWeight = ex.recommended_weight_kg ?: 60.0
-                    val defaultReps = if (ex.reps > 0) ex.reps else 8
+                    val lastPerf = lastPerfMap[ex.exercise_name]
+                    val defaultWeight = lastPerf?.last_weight_kg?.takeIf { it > 0.0 } ?: (ex.recommended_weight_kg ?: 60.0)
+                    val defaultReps = lastPerf?.last_reps?.takeIf { it > 0 } ?: (if (ex.reps > 0) ex.reps else 8)
                     val sets = (1..setsCount).map { s ->
                         ExerciseSetState(
                             setNumber = s,
@@ -83,6 +102,15 @@ class WorkoutPlayerViewModel(
                 val firstExercise = routine.exercises.first()
                 val firstExerciseSets = initialSetsMap[firstExercise.exercise_id] ?: emptyList()
                 val initialSet = firstExerciseSets.firstOrNull()
+                val firstLastPerf = lastPerfMap[firstExercise.exercise_name]
+                val firstRest = firstLastPerf?.last_rest_seconds?.takeIf { it > 0 }
+                    ?: (if (firstExercise.rest_seconds > 0) firstExercise.rest_seconds else 60)
+
+                accumulatedWorkoutMs = 0L
+                lastWorkoutTickRealtimeMs = SystemClock.elapsedRealtime()
+                restRemainingMs = firstRest * 1000L
+                lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
+                processedCommandIds.clear()
 
                 _uiState.update {
                     it.copy(
@@ -93,8 +121,9 @@ class WorkoutPlayerViewModel(
                         targetReps = initialSet?.reps ?: firstExercise.reps,
                         completedRepsInput = initialSet?.reps ?: firstExercise.reps,
                         weightKgInput = initialSet?.weightKg ?: (firstExercise.recommended_weight_kg ?: 60.0),
-                        restSecondsTotal = if (firstExercise.rest_seconds > 0) firstExercise.rest_seconds else 60,
-                        restSecondsRemaining = if (firstExercise.rest_seconds > 0) firstExercise.rest_seconds else 60,
+                        isResting = false,
+                        restSecondsTotal = firstRest,
+                        restSecondsRemaining = firstRest,
                         elapsedWorkoutSeconds = 0,
                         isPaused = false,
                         completedSetsByExercise = emptyMap(),
@@ -111,36 +140,74 @@ class WorkoutPlayerViewModel(
         }
     }
 
+    private fun handleRemoteCommand(cmd: TvRemoteCommandItem) {
+        if (_uiState.value.isWorkoutFinished) return
+        if (cmd.id.isNotBlank()) {
+            if (!processedCommandIds.add(cmd.id)) return
+            if (processedCommandIds.size > 150) {
+                val iter = processedCommandIds.iterator()
+                repeat(50) {
+                    if (iter.hasNext()) {
+                        iter.next()
+                        iter.remove()
+                    }
+                }
+            }
+        }
+
+        when (cmd.command) {
+            "TOGGLE_PAUSE" -> togglePause()
+            "LOG_SET" -> {
+                if (_uiState.value.isResting) {
+                    skipRest()
+                } else {
+                    logActiveSet()
+                }
+            }
+            "SKIP_REST" -> {
+                if (_uiState.value.isResting) {
+                    skipRest()
+                } else {
+                    logActiveSet()
+                }
+            }
+            "NEXT_EXERCISE" -> nextExercise()
+            "PREV_EXERCISE" -> previousExercise()
+            "ADD_SET" -> addSet()
+            "FINISH_WORKOUT" -> finishWorkout()
+            else -> {
+                if (cmd.command.startsWith("SET_WEIGHT:")) {
+                    val w = cmd.command.substringAfter("SET_WEIGHT:").toDoubleOrNull()
+                    if (w != null) updateSetWeight(_uiState.value.selectedSetIndex, w)
+                } else if (cmd.command.startsWith("SET_REPS:")) {
+                    val r = cmd.command.substringAfter("SET_REPS:").toIntOrNull()
+                    if (r != null) updateSetReps(_uiState.value.selectedSetIndex, r)
+                }
+            }
+        }
+    }
+
     private fun startTvRemoteCommandsListener() {
-        tvRemoteCommandsJob?.cancel()
-        tvRemoteCommandsJob = viewModelScope.launch {
+        // 1. Canal principal SSE instantáneo (<20ms)
+        tvRemoteCommandsSseJob?.cancel()
+        tvRemoteCommandsSseJob = viewModelScope.launch {
+            TvCastManager.streamCommands(appContext) { cmd ->
+                withContext(Dispatchers.Main) {
+                    handleRemoteCommand(cmd)
+                }
+            }
+        }
+
+        // 2. Respaldo de polling por si la red Wi-Fi cierra temporalmente el SSE
+        tvRemoteCommandsFallbackJob?.cancel()
+        tvRemoteCommandsFallbackJob = viewModelScope.launch {
             while (true) {
-                delay(700)
+                delay(1500)
                 if (TvCastManager.isTvConnected.value && !_uiState.value.isWorkoutFinished) {
                     try {
                         val commands = TvCastManager.consumePendingCommands(appContext)
                         for (cmd in commands) {
-                            when (cmd.command) {
-                                "TOGGLE_PAUSE" -> togglePause()
-                                "SKIP_REST" -> {
-                                    if (_uiState.value.isResting) {
-                                        skipRest()
-                                    } else {
-                                        logActiveSet()
-                                    }
-                                }
-                                "NEXT_EXERCISE" -> nextExercise()
-                                "PREV_EXERCISE" -> previousExercise()
-                                else -> {
-                                    if (cmd.command.startsWith("SET_WEIGHT:")) {
-                                        val w = cmd.command.substringAfter("SET_WEIGHT:").toDoubleOrNull()
-                                        if (w != null) updateSetWeight(_uiState.value.selectedSetIndex, w)
-                                    } else if (cmd.command.startsWith("SET_REPS:")) {
-                                        val r = cmd.command.substringAfter("SET_REPS:").toIntOrNull()
-                                        if (r != null) updateSetReps(_uiState.value.selectedSetIndex, r)
-                                    }
-                                }
-                            }
+                            handleRemoteCommand(cmd)
                         }
                     } catch (_: Exception) {}
                 }
@@ -150,18 +217,31 @@ class WorkoutPlayerViewModel(
 
     private fun startWorkoutTimer() {
         workoutTimerJob?.cancel()
+        lastWorkoutTickRealtimeMs = SystemClock.elapsedRealtime()
         workoutTimerJob = viewModelScope.launch {
             while (true) {
-                delay(1000)
-                if (!_uiState.value.isPaused && !_uiState.value.isWorkoutFinished) {
-                    _uiState.update { it.copy(elapsedWorkoutSeconds = it.elapsedWorkoutSeconds + 1) }
-                    syncStateToTv()
+                delay(200)
+                val now = SystemClock.elapsedRealtime()
+                val state = _uiState.value
+                if (state.isWorkoutFinished) break
+                if (!state.isPaused) {
+                    val delta = (now - lastWorkoutTickRealtimeMs).coerceAtLeast(0L)
+                    accumulatedWorkoutMs += delta
+                    val newElapsedSeconds = (accumulatedWorkoutMs / 1000L).toInt()
+                    if (newElapsedSeconds != state.elapsedWorkoutSeconds) {
+                        _uiState.update { it.copy(elapsedWorkoutSeconds = newElapsedSeconds) }
+                        syncStateToTv()
+                    }
                 }
+                lastWorkoutTickRealtimeMs = now
             }
         }
     }
 
     fun togglePause() {
+        val now = SystemClock.elapsedRealtime()
+        lastWorkoutTickRealtimeMs = now
+        lastRestTickRealtimeMs = now
         _uiState.update { it.copy(isPaused = !it.isPaused) }
         syncStateToTv()
     }
@@ -367,7 +447,6 @@ class WorkoutPlayerViewModel(
             val updatedSetsMap = state.exerciseSetsMap.toMutableMap()
             updatedSetsMap[currentEx.exercise_id] = sets
 
-            // Registrar en completedSetsByExercise
             val newCompletedSet = CompletedSet(
                 setNumber = completed.setNumber,
                 targetReps = completed.reps,
@@ -379,12 +458,15 @@ class WorkoutPlayerViewModel(
             val existingCompleted = updatedCompletedMap[currentEx.exercise_id]?.filter { it.setNumber != completed.setNumber } ?: emptyList()
             updatedCompletedMap[currentEx.exercise_id] = (existingCompleted + newCompletedSet).sortedBy { it.setNumber }
 
-            // Buscar la siguiente serie no completada
             val nextUncompletedIndex = sets.indexOfFirst { !it.isCompleted }
             val nextIndex = if (nextUncompletedIndex != -1) nextUncompletedIndex else minOf(activeIndex + 1, sets.size - 1)
             val nextSet = sets[nextIndex]
 
             triggerVibration()
+
+            val restDurationSec = state.restSecondsTotal.coerceAtLeast(5)
+            restRemainingMs = restDurationSec * 1000L
+            lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
 
             _uiState.update {
                 it.copy(
@@ -395,15 +477,18 @@ class WorkoutPlayerViewModel(
                     weightKgInput = nextSet.weightKg,
                     completedRepsInput = nextSet.reps,
                     isResting = true,
-                    restSecondsRemaining = it.restSecondsTotal
+                    restSecondsRemaining = restDurationSec
                 )
             }
             syncStateToTv()
 
+            val exIdAtLog = currentEx.exercise_id
             startRestTimer(onTimerFinished = {
-                // Si todas las series de este ejercicio ya están hechas y hay más ejercicios
-                val allCompleted = sets.all { it.isCompleted }
-                if (allCompleted && state.currentExerciseIndex < routine.exercises.size - 1) {
+                val latestState = _uiState.value
+                val latestRoutine = latestState.routine ?: return@startRestTimer
+                val latestSets = latestState.exerciseSetsMap[exIdAtLog] ?: return@startRestTimer
+                val allCompleted = latestSets.isNotEmpty() && latestSets.all { it.isCompleted }
+                if (allCompleted && latestState.currentExerciseIndex < latestRoutine.exercises.size - 1) {
                     nextExercise()
                 }
             })
@@ -444,57 +529,101 @@ class WorkoutPlayerViewModel(
                 updatedCompletedMap[currentEx.exercise_id] = existing
             }
 
-            _uiState.update {
-                it.copy(
-                    exerciseSetsMap = updatedSetsMap,
-                    completedSetsByExercise = updatedCompletedMap
-                )
-            }
-            syncStateToTv()
+            val nextUncompletedIndex = sets.indexOfFirst { !it.isCompleted }
+            val nextIdx = if (nextUncompletedIndex != -1) nextUncompletedIndex else minOf(setIndex, sets.size - 1)
+            val nextSet = sets[nextIdx]
 
             if (newCompleted) {
-                _uiState.update { it.copy(isResting = true, restSecondsRemaining = it.restSecondsTotal) }
+                val restDurationSec = state.restSecondsTotal.coerceAtLeast(5)
+                restRemainingMs = restDurationSec * 1000L
+                lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
+                _uiState.update {
+                    it.copy(
+                        exerciseSetsMap = updatedSetsMap,
+                        completedSetsByExercise = updatedCompletedMap,
+                        selectedSetIndex = nextIdx,
+                        currentSetNumber = nextSet.setNumber,
+                        weightKgInput = nextSet.weightKg,
+                        completedRepsInput = nextSet.reps,
+                        isResting = true,
+                        restSecondsRemaining = restDurationSec
+                    )
+                }
+                syncStateToTv()
                 startRestTimer(onTimerFinished = {})
+            } else {
+                _uiState.update {
+                    it.copy(
+                        exerciseSetsMap = updatedSetsMap,
+                        completedSetsByExercise = updatedCompletedMap,
+                        selectedSetIndex = setIndex,
+                        currentSetNumber = item.setNumber,
+                        weightKgInput = item.weightKg,
+                        completedRepsInput = item.reps
+                    )
+                }
+                syncStateToTv()
             }
         }
     }
 
-    // Compatibilidad para llamadas existentes
     fun completeSet() {
         logActiveSet()
     }
 
     private fun startRestTimer(onTimerFinished: () -> Unit) {
         restTimerJob?.cancel()
+        lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
         restTimerJob = viewModelScope.launch {
-            while (_uiState.value.restSecondsRemaining > 0) {
-                delay(1000)
-                if (!_uiState.value.isPaused) {
-                    _uiState.update { it.copy(restSecondsRemaining = it.restSecondsRemaining - 1) }
-                    syncStateToTv()
+            while (restRemainingMs > 0L && _uiState.value.isResting && !_uiState.value.isWorkoutFinished) {
+                delay(150)
+                val now = SystemClock.elapsedRealtime()
+                val state = _uiState.value
+                if (!state.isPaused) {
+                    val delta = (now - lastRestTickRealtimeMs).coerceAtLeast(0L)
+                    restRemainingMs = (restRemainingMs - delta).coerceAtLeast(0L)
+                    val newSec = ((restRemainingMs + 999L) / 1000L).toInt()
+                    if (newSec != state.restSecondsRemaining) {
+                        _uiState.update { it.copy(restSecondsRemaining = newSec) }
+                        syncStateToTv()
+                    }
                 }
+                lastRestTickRealtimeMs = now
             }
-            triggerVibration()
-            _uiState.update { it.copy(isResting = false) }
-            syncStateToTv()
-            onTimerFinished()
+            if (_uiState.value.isResting && restRemainingMs <= 0L && !_uiState.value.isWorkoutFinished) {
+                triggerVibration()
+                _uiState.update { it.copy(isResting = false, restSecondsRemaining = 0) }
+                syncStateToTv()
+                onTimerFinished()
+            }
         }
     }
 
     fun addRestTime(seconds: Int) {
+        val currentTotal = maxOf(5, _uiState.value.restSecondsTotal + seconds)
+        val newRemainingMs = (restRemainingMs + seconds * 1000L).coerceAtLeast(5000L)
+        restRemainingMs = newRemainingMs
+        lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
+        val newRemainingSec = ((newRemainingMs + 999L) / 1000L).toInt()
         _uiState.update {
-            val newTotal = maxOf(5, it.restSecondsTotal + seconds)
-            val newRemaining = maxOf(5, it.restSecondsRemaining + seconds)
-            it.copy(restSecondsTotal = newTotal, restSecondsRemaining = newRemaining)
+            it.copy(
+                restSecondsTotal = maxOf(currentTotal, newRemainingSec),
+                restSecondsRemaining = newRemainingSec
+            )
         }
         syncStateToTv()
     }
 
     fun setRestSecondsTotal(seconds: Int) {
+        val clamped = maxOf(5, seconds)
+        if (_uiState.value.isResting) {
+            restRemainingMs = clamped * 1000L
+            lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
+        }
         _uiState.update {
             it.copy(
-                restSecondsTotal = maxOf(5, seconds),
-                restSecondsRemaining = if (it.isResting) maxOf(5, seconds) else it.restSecondsRemaining
+                restSecondsTotal = clamped,
+                restSecondsRemaining = if (it.isResting) clamped else clamped
             )
         }
         syncStateToTv()
@@ -502,6 +631,7 @@ class WorkoutPlayerViewModel(
 
     fun skipRest() {
         restTimerJob?.cancel()
+        restRemainingMs = 0L
         _uiState.update { it.copy(isResting = false, restSecondsRemaining = 0) }
         syncStateToTv()
     }
@@ -511,10 +641,12 @@ class WorkoutPlayerViewModel(
         val routine = state.routine ?: return
         if (index in routine.exercises.indices) {
             restTimerJob?.cancel()
+            restRemainingMs = 0L
             val nextExercise = routine.exercises[index]
             val sets = state.exerciseSetsMap[nextExercise.exercise_id] ?: emptyList()
             val firstUncompleted = sets.indexOfFirst { !it.isCompleted }.takeIf { it != -1 } ?: 0
             val activeSet = sets.getOrNull(firstUncompleted)
+            val nextRest = if (nextExercise.rest_seconds > 0) nextExercise.rest_seconds else state.restSecondsTotal
 
             _uiState.update {
                 it.copy(
@@ -525,8 +657,8 @@ class WorkoutPlayerViewModel(
                     completedRepsInput = activeSet?.reps ?: nextExercise.reps,
                     weightKgInput = activeSet?.weightKg ?: (nextExercise.recommended_weight_kg ?: it.weightKgInput),
                     isResting = false,
-                    restSecondsTotal = if (nextExercise.rest_seconds > 0) nextExercise.rest_seconds else it.restSecondsTotal,
-                    restSecondsRemaining = if (nextExercise.rest_seconds > 0) nextExercise.rest_seconds else it.restSecondsTotal
+                    restSecondsTotal = nextRest,
+                    restSecondsRemaining = nextRest
                 )
             }
             syncStateToTv()
@@ -581,7 +713,6 @@ class WorkoutPlayerViewModel(
         updatedExercises[state.currentExerciseIndex] = replacedDetail
         val updatedRoutine = routine.copy(exercises = updatedExercises)
 
-        // Inicializar series para el nuevo ejercicio
         val defaultSetsCount = currentEx.sets.takeIf { it > 0 } ?: 5
         val defaultWeight = currentEx.recommended_weight_kg ?: 60.0
         val defaultReps = currentEx.reps.takeIf { it > 0 } ?: 8
@@ -610,29 +741,70 @@ class WorkoutPlayerViewModel(
     }
 
     fun finishWorkout() {
-        workoutTimerJob?.cancel()
-        restTimerJob?.cancel()
+        if (_uiState.value.isWorkoutFinished) return
+        cancelTimers()
 
         val state = _uiState.value
         val routine = state.routine ?: return
 
+        // Guardar la sesión hasta donde esté recorrida
+        val currentEx = routine.exercises.getOrNull(state.currentExerciseIndex)
+        val workingSetsMap = state.exerciseSetsMap.mapValues { it.value.toMutableList() }.toMutableMap()
+        if (currentEx != null && state.weightKgInput > 0 && state.completedRepsInput > 0) {
+            val exSets = workingSetsMap[currentEx.exercise_id]
+            if (exSets != null && state.selectedSetIndex in exSets.indices) {
+                val currentSet = exSets[state.selectedSetIndex]
+                if (!currentSet.isCompleted) {
+                    exSets[state.selectedSetIndex] = currentSet.copy(
+                        weightKg = state.weightKgInput,
+                        reps = state.completedRepsInput,
+                        isCompleted = true
+                    )
+                }
+            }
+        }
+
+        val payloadSets = mutableListOf<CompletedSetItemPayload>()
+        val exerciseSummaries = mutableListOf<CompletedExerciseSummary>()
         var totalSets = 0
         var totalVolume = 0.0
-        val exerciseSummaries = mutableListOf<CompletedExerciseSummary>()
 
         routine.exercises.forEach { ex ->
-            val sets = state.completedSetsByExercise[ex.exercise_id] ?: emptyList()
-            totalSets += sets.size
-            sets.forEach { s ->
-                totalVolume += (s.completedReps * s.weightKg)
-            }
-            exerciseSummaries.add(
-                CompletedExerciseSummary(
-                    exerciseId = ex.exercise_id,
-                    exerciseName = ex.exercise_name ?: "Ejercicio #${ex.sequence_order}",
-                    sets = sets
+            val sets = workingSetsMap[ex.exercise_id] ?: emptyList()
+            val completedSets = sets.filter { it.isCompleted }
+            if (completedSets.isNotEmpty()) {
+                totalSets += completedSets.size
+                val completedList = mutableListOf<CompletedSet>()
+                completedSets.forEach { s ->
+                    totalVolume += (s.reps * s.weightKg)
+                    completedList.add(
+                        CompletedSet(
+                            setNumber = s.setNumber,
+                            completedReps = s.reps,
+                            weightKg = s.weightKg
+                        )
+                    )
+                    payloadSets.add(
+                        CompletedSetItemPayload(
+                            exerciseId = ex.exercise_id,
+                            exerciseName = ex.exercise_name ?: "Ejercicio",
+                            exerciseImageUrl = ex.demo_image_url,
+                            setNumber = s.setNumber,
+                            reps = s.reps,
+                            weightKg = s.weightKg,
+                            restSeconds = ex.rest_seconds,
+                            isCompleted = true
+                        )
+                    )
+                }
+                exerciseSummaries.add(
+                    CompletedExerciseSummary(
+                        exerciseId = ex.exercise_id,
+                        exerciseName = ex.exercise_name ?: "Ejercicio #${ex.sequence_order}",
+                        sets = completedList
+                    )
                 )
-            )
+            }
         }
 
         val summary = WorkoutSummaryResult(
@@ -641,10 +813,13 @@ class WorkoutPlayerViewModel(
             totalDurationSeconds = state.elapsedWorkoutSeconds,
             totalSetsCompleted = totalSets,
             totalVolumeKg = totalVolume,
-            exercisesSummary = exerciseSummaries
+            exercisesSummary = exerciseSummaries,
+            coverImageUrl = routine.cover_image_url
         )
 
-        repository.saveWorkoutResult(summary)
+        viewModelScope.launch {
+            repository.finishWorkoutSession(summary, payloadSets)
+        }
 
         _uiState.update {
             it.copy(
@@ -657,6 +832,16 @@ class WorkoutPlayerViewModel(
         syncStateToTv(isFinished = true, summary = summary)
     }
 
+    fun cancelWorkout() {
+        cancelTimers()
+        viewModelScope.launch {
+            repository.cancelWorkoutSession()
+        }
+        _uiState.update { it.copy(isWorkoutFinished = true, isResting = false) }
+        // Limpiar el estado de la TV instantáneamente para que regrese al catálogo / modo monitor
+        TvCastManager.resetWorkout(appContext)
+    }
+
     fun syncStateToTv(isFinished: Boolean = false, summary: WorkoutSummaryResult? = null) {
         if (!TvCastManager.isTvConnected.value) return
         val state = _uiState.value
@@ -664,6 +849,7 @@ class WorkoutPlayerViewModel(
         val currentExercise = routine.exercises.getOrNull(state.currentExerciseIndex)
         val currentSets = state.exerciseSetsMap[currentExercise?.exercise_id] ?: emptyList()
         val totalSets = if (currentSets.isNotEmpty()) currentSets.size else (currentExercise?.sets ?: 5)
+        val completedCount = currentSets.count { it.isCompleted }
 
         val payload = TvLiveWorkoutPayload(
             sessionId = "",
@@ -675,6 +861,7 @@ class WorkoutPlayerViewModel(
             totalExercises = routine.exercises.size,
             currentSetNumber = state.currentSetNumber,
             totalSets = totalSets,
+            completedSetsCount = completedCount,
             reps = state.completedRepsInput,
             weightKg = state.weightKgInput,
             isResting = state.isResting,
@@ -712,10 +899,15 @@ class WorkoutPlayerViewModel(
         } catch (_: Exception) {}
     }
 
-    override fun onCleared() {
-        super.onCleared()
+    fun cancelTimers() {
         workoutTimerJob?.cancel()
         restTimerJob?.cancel()
-        tvRemoteCommandsJob?.cancel()
+        tvRemoteCommandsSseJob?.cancel()
+        tvRemoteCommandsFallbackJob?.cancel()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cancelTimers()
     }
 }

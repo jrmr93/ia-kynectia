@@ -90,6 +90,10 @@ class MainActivity : ComponentActivity() {
                                         lastConnectedAccount = state.lastConnectedAccount,
                                         offlineWarning = state.offlineWarning,
                                         showSignOutDialog = state.showSignOutDialog,
+                                        activeSessionRoutine = state.activeSessionRoutine,
+                                        blockedRoutineAttempt = state.blockedRoutineAttempt,
+                                        showHistory = state.showHistory,
+                                        historyItems = state.historyItems,
                                         orientationMode = orientationMode,
                                         isSoundEnabled = isSoundEnabled,
                                         onFilterChange = { cat, diff ->
@@ -97,6 +101,24 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onStartRoutine = { routine ->
                                             viewModel.startStandaloneWorkout(routine)
+                                        },
+                                        onResumeActiveSession = {
+                                            viewModel.resumeActiveWorkout()
+                                        },
+                                        onDismissBlockedDialog = {
+                                            viewModel.dismissBlockedRoutineDialog()
+                                        },
+                                        onCancelAndStartNew = { routine ->
+                                            viewModel.cancelActiveWorkoutAndStart(routine)
+                                        },
+                                        onOpenHistory = {
+                                            viewModel.openWorkoutHistory()
+                                        },
+                                        onCloseHistory = {
+                                            viewModel.closeWorkoutHistory()
+                                        },
+                                        onDeleteSession = { sessionId ->
+                                            viewModel.deleteWorkoutSession(sessionId)
                                         },
                                         onOpenPairing = {
                                             viewModel.requestPairingFromCatalog()
@@ -155,7 +177,13 @@ class MainActivity : ComponentActivity() {
                                         onDisconnect = {
                                             if (state.isStandalone) viewModel.exitWorkoutToCatalog() else viewModel.exitCompanionWorkoutToCatalog()
                                         },
-                                        onLogSet = { viewModel.logStandaloneSet() },
+                                        onFinishWorkout = {
+                                            if (state.isStandalone) viewModel.finishStandaloneWorkout() else viewModel.sendRemoteCommand("FINISH_WORKOUT")
+                                        },
+                                        onLogSet = {
+                                            if (state.isStandalone) viewModel.logStandaloneSet() else viewModel.sendRemoteCommand("LOG_SET")
+                                        },
+                                        onAddSet = { viewModel.addSetToCurrentExercise() },
                                         onIncreaseWeight = { viewModel.modifyWeight(2.5) },
                                         onDecreaseWeight = { viewModel.modifyWeight(-2.5) },
                                         onIncreaseReps = { viewModel.modifyReps(1) },
@@ -170,7 +198,11 @@ class MainActivity : ComponentActivity() {
                                         orientationMode = orientationMode,
                                         isStandalone = state.isStandalone,
                                         onReturnToPairing = {
-                                            viewModel.openRoutinesCatalog()
+                                            if (state.isStandalone) {
+                                                viewModel.openRoutinesCatalog()
+                                            } else {
+                                                viewModel.exitCompanionWorkoutToCatalog()
+                                            }
                                         }
                                     )
                                 }
@@ -266,6 +298,14 @@ class MainActivity : ComponentActivity() {
             // 1. Manejo del botón ATRÁS en cualquier pantalla
             if (effectiveEvent.keyCode == KeyEvent.KEYCODE_BACK || effectiveEvent.keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (current is TvUiState.RoutinesCatalog) {
+                    if (current.showHistory) {
+                        viewModel.closeWorkoutHistory()
+                        return true
+                    }
+                    if (current.blockedRoutineAttempt != null) {
+                        viewModel.dismissBlockedRoutineDialog()
+                        return true
+                    }
                     if (current.showSignOutDialog) {
                         viewModel.dismissSignOutDialog()
                         return true

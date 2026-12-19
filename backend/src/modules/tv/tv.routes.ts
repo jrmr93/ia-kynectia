@@ -4,16 +4,19 @@ import { validateRequest } from '../../middleware/validate';
 import { sendSuccess, sendError } from '../../utils/response';
 import { pool } from '../../database/pool';
 import { syncManager } from '../../utils/syncManager';
+import fs from 'fs';
+import path from 'path';
 
 interface TvWorkoutState {
   routineName: string;
   exerciseName: string;
-  demoImageUrl?: string;
-  demoVideoUrl?: string;
+  demoImageUrl?: string | null;
+  demoVideoUrl?: string | null;
   currentExerciseIndex: number;
   totalExercises: number;
   currentSetNumber: number;
   totalSets: number;
+  completedSetsCount?: number;
   reps: number;
   weightKg: number;
   isResting: boolean;
@@ -26,7 +29,9 @@ interface TvWorkoutState {
     totalDurationSeconds: number;
     totalSetsCompleted: number;
     totalVolumeKg: number;
-  };
+  } | null;
+  clientSeq?: number;
+  serverTimestamp: number;
   lastUpdated: number;
 }
 
@@ -54,17 +59,54 @@ interface TvSession {
   unpairedByMobile?: boolean;
 }
 
-
-import fs from 'fs';
-import path from 'path';
-
 // Almacén de sesiones de TV activas
 const tvSessions = new Map<string, TvSession>();
 const pinIndex = new Map<string, string>(); // pinCode -> sessionId
 const CACHE_FILE = path.join(process.cwd(), 'uploads', 'tv_sessions_cache.json');
 
-function saveSessionsToDisk() {
+// Clientes SSE conectados en tiempo real (latencia < 15ms)
+const tvStreamClients = new Map<string, Set<Response>>();
+const mobileCommandClients = new Map<string, Set<Response>>();
+
+let lastDiskSaveMs = 0;
+let pendingSaveTimer: NodeJS.Timeout | null = null;
+
+function broadcastSse(clientMap: Map<string, Set<Response>>, sessionId: string, eventName: string, payload: any) {
+  const clients = clientMap.get(sessionId);
+  if (!clients || clients.size === 0) return;
+  const serialized = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of Array.from(clients)) {
+    try {
+      res.write(serialized);
+      // Si existe flush (compresión), forzar envío inmediato
+      if (typeof (res as any).flush === 'function') {
+        (res as any).flush();
+      }
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+function saveSessionsToDisk(immediate = true) {
+  const now = Date.now();
+  if (!immediate && now - lastDiskSaveMs < 8000) {
+    if (!pendingSaveTimer) {
+      pendingSaveTimer = setTimeout(() => {
+        pendingSaveTimer = null;
+        saveSessionsToDisk(true);
+      }, 8000);
+      if (pendingSaveTimer.unref) pendingSaveTimer.unref();
+    }
+    return;
+  }
+
+  lastDiskSaveMs = now;
   try {
+    const dir = path.dirname(CACHE_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     const list = Array.from(tvSessions.values());
     fs.writeFileSync(CACHE_FILE, JSON.stringify(list, null, 2), 'utf-8');
   } catch (err) {
@@ -81,6 +123,10 @@ function loadSessionsFromDisk() {
       for (const s of list) {
         // Las sesiones vinculadas a una cuenta permanecen indefinidamente hasta cierre manual de sesión
         if (s && s.sessionId && (s.isPaired || s.expiresAt > now)) {
+          // Limpiar entrenamientos en vivo huérfanos de más de 15 minutos sin actualización tras reinicios
+          if (s.currentState && s.currentState.lastUpdated && now - s.currentState.lastUpdated > 15 * 60 * 1000) {
+            s.currentState = undefined;
+          }
           tvSessions.set(s.sessionId, s);
           if (s.pinCode) {
             pinIndex.set(s.pinCode, s.sessionId);
@@ -96,7 +142,7 @@ function loadSessionsFromDisk() {
 // Cargar sesiones persistentes al iniciar el servidor
 loadSessionsFromDisk();
 
-// Limpieza periódica de sesiones no vinculadas expiradas (las vinculadas son permanentes hasta sign out)
+// Limpieza periódica de sesiones no vinculadas expiradas
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
   let changed = false;
@@ -108,7 +154,7 @@ const cleanupTimer = setInterval(() => {
     }
   }
   if (changed) {
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
   }
 }, 30 * 60 * 1000);
 if (cleanupTimer.unref) {
@@ -117,7 +163,6 @@ if (cleanupTimer.unref) {
 
 export class TvService {
   static createSession(): TvSession {
-    // Generar PIN aleatorio de 6 dígitos no repetido
     let pinCode: string;
     do {
       pinCode = Math.floor(100000 + Math.random() * 900000).toString();
@@ -125,7 +170,6 @@ export class TvService {
 
     const sessionId = `tv_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const now = Date.now();
-    // 24 horas de vigencia para el PIN/QR pendiente de vinculación
     const expiresAt = now + 24 * 60 * 60 * 1000;
 
     const qrPayload = JSON.stringify({
@@ -146,7 +190,7 @@ export class TvService {
 
     tvSessions.set(sessionId, session);
     pinIndex.set(pinCode, sessionId);
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
 
     return session;
   }
@@ -172,9 +216,17 @@ export class TvService {
     if (userRoutines && Array.isArray(userRoutines)) {
       session.userRoutines = userRoutines;
     }
-    // Sesión vinculada permanente (10 años) hasta sign out manual
     session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
+
+    broadcastSse(tvStreamClients, session.sessionId, 'paired', {
+      sessionId: session.sessionId,
+      isPaired: true,
+      pairedAthleteName: session.pairedAthleteName,
+      pairedAthleteEmail: session.pairedAthleteEmail,
+      pairedAthleteId: session.pairedAthleteId,
+      serverNow: Date.now(),
+    });
 
     return session;
   }
@@ -206,7 +258,15 @@ export class TvService {
       };
       tvSessions.set(sessionId, session);
       if (session.pinCode) pinIndex.set(session.pinCode, sessionId);
-      saveSessionsToDisk();
+      saveSessionsToDisk(true);
+      broadcastSse(tvStreamClients, session.sessionId, 'paired', {
+        sessionId: session.sessionId,
+        isPaired: true,
+        pairedAthleteName: session.pairedAthleteName,
+        pairedAthleteEmail: session.pairedAthleteEmail,
+        pairedAthleteId: session.pairedAthleteId,
+        serverNow: Date.now(),
+      });
       return session;
     }
 
@@ -218,14 +278,25 @@ export class TvService {
     if (userRoutines && Array.isArray(userRoutines)) {
       session.userRoutines = userRoutines;
     }
-    // Sesión vinculada permanente (10 años) hasta sign out manual
     session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
+
+    broadcastSse(tvStreamClients, session.sessionId, 'paired', {
+      sessionId: session.sessionId,
+      isPaired: true,
+      pairedAthleteName: session.pairedAthleteName,
+      pairedAthleteEmail: session.pairedAthleteEmail,
+      pairedAthleteId: session.pairedAthleteId,
+      serverNow: Date.now(),
+    });
 
     return session;
   }
 
-  static updateState(sessionId: string, state: Omit<TvWorkoutState, 'lastUpdated'>): boolean {
+  static updateState(
+    sessionId: string,
+    state: Omit<TvWorkoutState, 'lastUpdated' | 'serverTimestamp'>
+  ): { updated: boolean; ignoredStale?: boolean } {
     let session = tvSessions.get(sessionId);
     if (!session) {
       loadSessionsFromDisk();
@@ -243,13 +314,51 @@ export class TvService {
       tvSessions.set(sessionId, session);
     }
 
+    // Protección contra paquetes HTTP fuera de orden de la misma rutina
+    const prev = session.currentState;
+    if (
+      prev &&
+      typeof state.clientSeq === 'number' &&
+      state.clientSeq > 0 &&
+      typeof prev.clientSeq === 'number' &&
+      prev.clientSeq > 0 &&
+      state.routineName === prev.routineName &&
+      !state.isFinished &&
+      state.clientSeq < prev.clientSeq
+    ) {
+      return { updated: false, ignoredStale: true };
+    }
+
+    const now = Date.now();
+    const isStructuralChange =
+      !prev ||
+      prev.routineName !== state.routineName ||
+      prev.exerciseName !== state.exerciseName ||
+      prev.currentExerciseIndex !== state.currentExerciseIndex ||
+      prev.currentSetNumber !== state.currentSetNumber ||
+      prev.totalSets !== state.totalSets ||
+      prev.isResting !== state.isResting ||
+      prev.isPaused !== state.isPaused ||
+      prev.isFinished !== state.isFinished;
+
     session.currentState = {
       ...state,
-      lastUpdated: Date.now(),
+      serverTimestamp: now,
+      lastUpdated: now,
     };
-    session.expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
-    saveSessionsToDisk();
-    return true;
+    session.expiresAt = now + 10 * 365 * 24 * 60 * 60 * 1000;
+
+    // Empujar INMEDIATAMENTE a la TV conectada por SSE (<15ms)
+    broadcastSse(tvStreamClients, sessionId, 'state', {
+      sessionId,
+      athleteName: session.pairedAthleteName || 'Atleta Kynectia',
+      state: session.currentState,
+      serverNow: now,
+    });
+
+    // Guardar en disco inmediatamente solo en cambios estructurales; en ticks de 1s hacerlo throttled
+    saveSessionsToDisk(isStructuralChange);
+    return { updated: true };
   }
 
   static getSession(sessionId: string): TvSession | null {
@@ -278,55 +387,91 @@ export class TvService {
       session.pendingCommands = [];
       session.unpairedByMobile = true;
 
-      // Generar nuevo código PIN y QR para que la TV muestre el código para emparejar nuevamente
       pinIndex.delete(session.pinCode);
       const newPin = Math.floor(100000 + Math.random() * 900000).toString();
       session.pinCode = newPin;
       session.qrPayload = `kynectia://tv-pair?sessionId=${session.sessionId}&pin=${newPin}`;
-      session.expiresAt = Date.now() + 2 * 60 * 60 * 1000; // 2 horas de validez para el nuevo PIN
+      session.expiresAt = Date.now() + 2 * 60 * 60 * 1000;
       pinIndex.set(newPin, session.sessionId);
-      saveSessionsToDisk();
+      saveSessionsToDisk(true);
+
+      broadcastSse(tvStreamClients, sessionId, 'unpaired', {
+        sessionId: session.sessionId,
+        pinCode: session.pinCode,
+        qrPayload: session.qrPayload,
+        unpairedByMobile: true,
+        serverNow: Date.now(),
+      });
       return true;
     }
     return false;
   }
 
+  static resetWorkout(sessionId: string): boolean {
+    const session = this.getSession(sessionId);
+    if (!session) return false;
+    session.currentState = undefined;
+    session.pendingCommands = [];
+    saveSessionsToDisk(true);
+
+    broadcastSse(tvStreamClients, sessionId, 'reset', {
+      sessionId,
+      reset: true,
+      serverNow: Date.now(),
+    });
+    return true;
+  }
+
   static pushCommand(sessionId: string, command: string): boolean {
-    const session = tvSessions.get(sessionId);
+    const session = this.getSession(sessionId);
     if (!session) return false;
 
-    if (!session.pendingCommands) session.pendingCommands = [];
-    session.pendingCommands.push({
-      id: `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    const now = Date.now();
+    const cmdObj: TvRemoteCommand = {
+      id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
       command,
-      timestamp: Date.now()
-    });
+      timestamp: now,
+    };
 
+    if (!session.pendingCommands) session.pendingCommands = [];
+    session.pendingCommands.push(cmdObj);
+    // Limitar cola de comandos pendientes a 30 máximo por higiene
+    if (session.pendingCommands.length > 30) {
+      session.pendingCommands = session.pendingCommands.slice(-30);
+    }
+
+    // Actualización optimista inmediata del estado en memoria
     if (session.currentState) {
       if (command === 'TOGGLE_PAUSE') {
         session.currentState.isPaused = !session.currentState.isPaused;
       } else if (command === 'SKIP_REST') {
         session.currentState.isResting = false;
         session.currentState.restSecondsRemaining = 0;
+      } else if (command === 'ADD_SET') {
+        session.currentState.totalSets = (session.currentState.totalSets || 1) + 1;
       } else if (command.startsWith('SET_WEIGHT:')) {
         const w = parseFloat(command.substring('SET_WEIGHT:'.length));
         if (!isNaN(w)) {
-          session.currentState.weightKg = w;
+          session.currentState.weightKg = Math.max(0, w);
         }
       } else if (command.startsWith('SET_REPS:')) {
         const r = parseInt(command.substring('SET_REPS:'.length), 10);
         if (!isNaN(r)) {
-          session.currentState.reps = r;
+          session.currentState.reps = Math.max(1, r);
         }
       }
-      session.currentState.lastUpdated = Date.now();
-      saveSessionsToDisk();
+      session.currentState.serverTimestamp = now;
+      session.currentState.lastUpdated = now;
     }
+
+    // Empujar comando INSTANTÁNEAMENTE al móvil por SSE (<15ms)
+    broadcastSse(mobileCommandClients, sessionId, 'command', cmdObj);
+
     return true;
   }
 
   static popPendingCommands(sessionId: string): TvRemoteCommand[] {
-    const session = tvSessions.get(sessionId);
+    const session = this.getSession(sessionId);
     if (!session || !session.pendingCommands) return [];
     const commands = [...session.pendingCommands];
     session.pendingCommands = [];
@@ -334,14 +479,23 @@ export class TvService {
   }
 
   static rotateScreen(sessionId: string, orientation?: string): { rotateCount: number; orientation?: string } | null {
-    const session = tvSessions.get(sessionId);
+    const session = this.getSession(sessionId);
     if (!session || session.expiresAt < Date.now()) return null;
 
     session.rotateCount = (session.rotateCount || 0) + 1;
-    if (orientation) {
-      session.orientation = orientation;
+    if (typeof orientation === 'string' && orientation.trim() !== '' && orientation.trim().toLowerCase() !== 'null') {
+      session.orientation = orientation.trim();
+    } else {
+      session.orientation = undefined;
     }
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
+
+    broadcastSse(tvStreamClients, sessionId, 'rotate', {
+      rotateCount: session.rotateCount,
+      orientation: session.orientation ?? null,
+      serverNow: Date.now(),
+    });
+
     return {
       rotateCount: session.rotateCount,
       orientation: session.orientation,
@@ -349,9 +503,108 @@ export class TvService {
   }
 }
 
-
 // Router
 const router = Router();
+
+// 0A. Stream SSE en tiempo real para Android TV (recibe estado, rotación, reset y emparejamiento al instante)
+router.get('/stream/:sessionId', (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId as string;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let set = tvStreamClients.get(sessionId);
+  if (!set) {
+    set = new Set();
+    tvStreamClients.set(sessionId, set);
+  }
+  set.add(res);
+
+  // Enviar snapshot inicial inmediatamente al conectar
+  const session = TvService.getSession(sessionId);
+  const now = Date.now();
+  if (session) {
+    const initPayload = {
+      sessionId: session.sessionId,
+      isPaired: session.isPaired,
+      pairedAthleteName: session.pairedAthleteName || null,
+      state: session.currentState || null,
+      rotateCount: session.rotateCount || 0,
+      orientation: session.orientation || null,
+      serverNow: now,
+    };
+    res.write(`event: init\ndata: ${JSON.stringify(initPayload)}\n\n`);
+  } else {
+    res.write(`event: not_found\ndata: ${JSON.stringify({ sessionId, serverNow: now })}\n\n`);
+  }
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: ping ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 15000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    const currentSet = tvStreamClients.get(sessionId);
+    if (currentSet) {
+      currentSet.delete(res);
+      if (currentSet.size === 0) {
+        tvStreamClients.delete(sessionId);
+      }
+    }
+  });
+});
+
+// 0B. Stream SSE en tiempo real para Móvil (recibe comandos del mando de TV al instante)
+router.get('/commands/stream/:sessionId', (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId as string;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let set = mobileCommandClients.get(sessionId);
+  if (!set) {
+    set = new Set();
+    mobileCommandClients.set(sessionId, set);
+  }
+  set.add(res);
+
+  res.write(`event: ready\ndata: ${JSON.stringify({ sessionId, serverNow: Date.now() })}\n\n`);
+
+  // Entregar inmediatamente cualquier comando que estuviera en cola
+  const pending = TvService.popPendingCommands(sessionId);
+  for (const cmd of pending) {
+    res.write(`event: command\ndata: ${JSON.stringify(cmd)}\n\n`);
+  }
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: ping ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 15000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    const currentSet = mobileCommandClients.get(sessionId);
+    if (currentSet) {
+      currentSet.delete(res);
+      if (currentSet.size === 0) {
+        mobileCommandClients.delete(sessionId);
+      }
+    }
+  });
+});
 
 // 1. Iniciar sesión de TV (Genera PIN y QR para mostrar en pantalla grande)
 router.post('/session', (_req: Request, res: Response) => {
@@ -423,7 +676,7 @@ router.post('/sync-routines/:sessionId', (req: Request, res: Response) => {
   const { userRoutines } = req.body;
   if (Array.isArray(userRoutines)) {
     session.userRoutines = userRoutines;
-    saveSessionsToDisk();
+    saveSessionsToDisk(true);
   }
   sendSuccess(res, { count: session.userRoutines?.length || 0 }, 'Rutinas sincronizadas con la pantalla TV.');
 });
@@ -439,6 +692,7 @@ const updateStateSchema = z.object({
   totalExercises: z.number().int(),
   currentSetNumber: z.number().int(),
   totalSets: z.number().int(),
+  completedSetsCount: z.number().int().optional(),
   reps: z.number().int(),
   weightKg: z.number(),
   isResting: z.boolean(),
@@ -447,6 +701,7 @@ const updateStateSchema = z.object({
   elapsedWorkoutSeconds: z.number().int(),
   isPaused: z.boolean(),
   isFinished: z.boolean(),
+  clientSeq: z.number().int().optional(),
   summary: z.object({
     totalDurationSeconds: z.number().int(),
     totalSetsCompleted: z.number().int(),
@@ -456,15 +711,18 @@ const updateStateSchema = z.object({
 
 router.post('/state', validateRequest({ body: updateStateSchema }), (req: Request, res: Response) => {
   const { sessionId, ...state } = req.body;
-  const ok = TvService.updateState(sessionId, state);
-  if (!ok) {
+  const result = TvService.updateState(sessionId, state);
+  if (!result.updated && !result.ignoredStale) {
     sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
     return;
   }
-  sendSuccess(res, { updated: true }, 'Estado de entrenamiento actualizado en TV.');
+
+  // Nota: NO duplicar guardado en BD aquí porque la app móvil ya persiste la sesión completa
+  // con todas sus series, pesos, repeticiones e imágenes mediante POST /api/v1/workouts/sessions/finish.
+  sendSuccess(res, { updated: result.updated, ignoredStale: !!result.ignoredStale }, 'Estado de entrenamiento actualizado en TV.');
 });
 
-// 4. Obtener estado en tiempo real (consultado periódicamente por la app TV y móvil)
+// 4. Obtener estado en tiempo real (fallback de respaldo y verificación de estado de usuario/catálogo)
 router.get('/session/:sessionId', async (req: Request, res: Response) => {
   const session = TvService.getSession(req.params.sessionId as string);
   if (!session) {
@@ -502,6 +760,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     pendingCommands: session.pendingCommands || [],
     rotateCount: session.rotateCount || 0,
     orientation: session.orientation || null,
+    serverNow: Date.now(),
   }, 'Estado actual de la sesión de TV obtenido.');
 });
 
@@ -521,7 +780,7 @@ router.post('/command', validateRequest({ body: commandSchema }), (req: Request,
   sendSuccess(res, { command, success: true }, 'Comando del control remoto procesado.');
 });
 
-// 6. Consumir comandos pendientes desde el móvil
+// 6. Consumir comandos pendientes desde el móvil (fallback al SSE)
 router.post('/commands/consume/:sessionId', (req: Request, res: Response) => {
   const commands = TvService.popPendingCommands(req.params.sessionId as string);
   sendSuccess(res, { commands }, 'Comandos consumidos.');
@@ -547,15 +806,12 @@ router.post('/disconnect/:sessionId', (req: Request, res: Response) => {
 
 // 9. Limpiar entrenamiento activo sin desvincular la cuenta
 router.post('/reset-workout/:sessionId', (req: Request, res: Response) => {
-  const session = TvService.getSession(req.params.sessionId as string);
-  if (!session) {
+  const ok = TvService.resetWorkout(req.params.sessionId as string);
+  if (!ok) {
     sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
     return;
   }
-  session.currentState = undefined;
-  saveSessionsToDisk();
   sendSuccess(res, { reset: true }, 'Estado de entrenamiento finalizado.');
 });
 
 export default router;
-

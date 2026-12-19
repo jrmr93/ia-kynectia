@@ -85,16 +85,19 @@ fun TvConnectedScreen(
                         icon = Icons.Default.FitnessCenter,
                         label = "Catálogo",
                         isPrimary = true,
+                        compact = true,
                         onClick = onOpenCatalog
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
+                        compact = true,
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Silencio",
+                        label = if (isSoundEnabled) "Audio" else "Mute",
+                        compact = true,
                         onClick = onToggleSound
                     )
                 }
@@ -118,8 +121,8 @@ fun TvConnectedScreen(
                     // Badge Conectado en Vivo
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF162B02),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, KynectiaLime.copy(alpha = badgeAlpha))
+                        color = Color(0x1F00E5A3),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SuccessGreen.copy(alpha = badgeAlpha))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -129,14 +132,14 @@ fun TvConnectedScreen(
                                 modifier = Modifier
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(KynectiaLime.copy(alpha = badgeAlpha))
+                                    .background(SuccessGreen.copy(alpha = badgeAlpha))
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "VINCULADO Y SINCRONIZADO",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Black,
-                                color = KynectiaLime,
+                                color = SuccessGreen,
                                 letterSpacing = 1.sp
                             )
                         }
@@ -148,17 +151,17 @@ fun TvConnectedScreen(
                     Box(
                         modifier = Modifier
                             .scale(pulseScale)
-                            .size(120.dp)
+                            .size(112.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1E3A03))
-                            .border(2.5.dp, KynectiaLime, CircleShape),
+                            .background(Color(0xFF0A2438))
+                            .border(2.5.dp, CianTech, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = KynectiaLime,
-                            modifier = Modifier.size(64.dp)
+                            tint = SuccessGreen,
+                            modifier = Modifier.size(60.dp)
                         )
                     }
 
@@ -264,7 +267,7 @@ fun TvConnectedScreen(
                     modifier = Modifier.weight(1f)
                 )
                 TvRemoteActionButton(
-                    icon = Icons.Default.ExitToApp,
+                    icon = Icons.AutoMirrored.Filled.ExitToApp,
                     label = "Cerrar Sesión",
                     contentColor = KynectiaOrange,
                     onClick = onSignOut
@@ -272,74 +275,48 @@ fun TvConnectedScreen(
             }
         }
     } else {
-        // DISEÑO EN MODO HORIZONTAL (16:9 Estándar TV)
+        // DISEÑO EN MODO HORIZONTAL (16:9 Estándar TV sin desbordamientos)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(DarkBackground)
-                .padding(horizontal = 48.dp, vertical = 24.dp),
+                .padding(horizontal = 28.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Header
+            // Header equilibrado
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvBrandLogo(
-                    size = 52.dp,
+                    size = 44.dp,
                     showText = true,
-                    subtitle = "MODO SALA Y GIMNASIO • Google TV"
+                    subtitle = "MODO MONITOR • EN ESPERA"
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Badge Conectado
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF162B02),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, KynectiaLime.copy(alpha = badgeAlpha))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(KynectiaLime.copy(alpha = badgeAlpha))
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "CONECTADO EN VIVO",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Black,
-                                color = KynectiaLime
-                            )
-                        }
-                    }
-
                     TvRemoteActionButton(
                         icon = Icons.Default.FitnessCenter,
-                        label = "Entrenar en TV",
+                        label = "Catálogo TV",
                         isPrimary = true,
                         onClick = onOpenCatalog
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
-                        label = "Girar Pantalla",
+                        label = "Girar",
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        label = if (isSoundEnabled) "Audio" else "Silencio",
+                        label = if (isSoundEnabled) "Audio" else "Mute",
                         onClick = onToggleSound
                     )
                     TvRemoteActionButton(
-                        icon = Icons.Default.ExitToApp,
+                        icon = Icons.AutoMirrored.Filled.ExitToApp,
                         label = "Cerrar Sesión",
                         contentColor = KynectiaOrange,
                         onClick = onSignOut
@@ -352,66 +329,96 @@ fun TvConnectedScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(vertical = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(36.dp),
+                    .padding(vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Columna Izquierda: Icono y Estado Gigante
+                // Columna Izquierda: Icono y Estado
                 Card(
                     modifier = Modifier
-                        .weight(1.1f)
+                        .weight(1.05f)
                         .fillMaxHeight(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, KynectiaLime.copy(alpha = 0.35f))
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, CianTech.copy(alpha = 0.4f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(32.dp),
+                            .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0x1F00E5A3),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SuccessGreen.copy(alpha = badgeAlpha))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(SuccessGreen.copy(alpha = badgeAlpha))
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "CONECTADO EN VIVO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = SuccessGreen,
+                                    letterSpacing = 1.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
                         Box(
                             modifier = Modifier
                                 .scale(pulseScale)
-                                .size(130.dp)
+                                .size(112.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF1E3A03))
-                                .border(3.dp, KynectiaLime, CircleShape),
+                                .background(Color(0xFF0A2438))
+                                .border(2.5.dp, CianTech, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = KynectiaLime,
-                                modifier = Modifier.size(72.dp)
+                                tint = SuccessGreen,
+                                modifier = Modifier.size(60.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
 
                         Text(
                             text = "¡PANTALLA VINCULADA!",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Black,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "Atleta conectado: $athleteName",
+                            text = "Atleta: $athleteName",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = KynectiaLime
+                            color = CianTech,
+                            textAlign = TextAlign.Center
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "PIN de sesión activa: $pinCode",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "PIN de sesión: $pinCode",
+                            style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                     }
@@ -526,19 +533,19 @@ fun TvConnectedScreen(
                 }
             }
 
-            // Footer con atajos de orientación
+            // Footer limpio sin atajos ocultos
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Orientación actual: ${orientationMode.label}  •  Presiona [MENU] para girar a vertical/horizontal",
+                    text = "Orientación: ${orientationMode.label}  •  Usa el D-Pad y OK del control remoto para navegar",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
                 )
                 Text(
-                    text = "Kynectia TV Live Engine v2.0",
+                    text = "Kynectia TV Live Engine",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )

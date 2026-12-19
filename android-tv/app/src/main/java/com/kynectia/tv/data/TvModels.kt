@@ -34,7 +34,8 @@ data class TvSessionStatus(
     val userRoutines: List<WorkoutRoutine>? = null,
     val state: TvLiveWorkoutState? = null,
     val rotateCount: Int = 0,
-    val orientation: String? = null
+    val orientation: String? = null,
+    val serverNow: Long = 0L
 )
 
 @Serializable
@@ -47,6 +48,7 @@ data class TvLiveWorkoutState(
     val totalExercises: Int = 1,
     val currentSetNumber: Int = 1,
     val totalSets: Int = 3,
+    val completedSetsCount: Int = 0,
     val reps: Int = 10,
     val weightKg: Double = 0.0,
     val isResting: Boolean = false,
@@ -55,6 +57,8 @@ data class TvLiveWorkoutState(
     val elapsedWorkoutSeconds: Int = 0,
     val isPaused: Boolean = false,
     val isFinished: Boolean = false,
+    val clientSeq: Long = 0L,
+    val serverTimestamp: Long = 0L,
     val summary: TvWorkoutSummary? = null,
     val lastUpdated: Long = 0L
 )
@@ -150,7 +154,10 @@ data class CompletedSet(
     val targetReps: Int,
     val completedReps: Int,
     val weightKg: Double,
-    val isCompleted: Boolean = true
+    val isCompleted: Boolean = true,
+    val exerciseId: Int? = null,
+    val exerciseName: String? = null,
+    val restSeconds: Int = 60
 )
 
 @Serializable
@@ -170,3 +177,84 @@ data class ExerciseSummaryItem(
     val setsCompleted: Int,
     val topWeightKg: Double
 )
+
+@Serializable
+data class TvCompletedSetPayload(
+    val exerciseId: Int? = null,
+    val exerciseName: String,
+    val exerciseImageUrl: String? = null,
+    val setNumber: Int,
+    val reps: Int,
+    val weightKg: Double,
+    val restSeconds: Int = 60,
+    val isCompleted: Boolean = true
+)
+
+@Serializable
+data class TvFinishWorkoutSessionRequest(
+    val userId: Int? = null,
+    val routineId: Int? = null,
+    val routineName: String,
+    val coverImageUrl: String? = null,
+    val durationSeconds: Int,
+    val totalSetsCompleted: Int,
+    val totalVolumeKg: Double,
+    val source: String = "tv_standalone",
+    val notes: String? = null,
+    val sets: List<TvCompletedSetPayload> = emptyList()
+)
+
+@Serializable
+data class TvLastExercisePerformance(
+    val exercise_id: Int? = null,
+    val exercise_name: String,
+    val last_weight_kg: Double = 0.0,
+    val last_reps: Int = 10,
+    val last_rest_seconds: Int = 60,
+    val completed_at: String? = null
+)
+
+@Serializable
+data class TvWorkoutSessionSetDetail(
+    val id: Int = 0,
+    val session_id: Int = 0,
+    val exercise_id: Int? = null,
+    val exercise_name: String = "",
+    val exercise_image_url: String? = null,
+    val set_number: Int = 1,
+    val reps: Int = 10,
+    val weight_kg: Double = 0.0,
+    val rest_seconds: Int = 60,
+    val is_completed: Boolean = true
+)
+
+@Serializable
+data class TvWorkoutHistoryExerciseGroup(
+    val exerciseId: Int? = null,
+    val exerciseName: String,
+    val exerciseImageUrl: String? = null,
+    val setsCount: Int = 0,
+    val sets: List<TvWorkoutSessionSetDetail> = emptyList()
+)
+
+@Serializable
+data class TvWorkoutHistoryItem(
+    val id: Int,
+    val user_id: Int,
+    val routine_id: Int? = null,
+    val routine_name: String,
+    val cover_image_url: String? = null,
+    val total_exercises_completed: Int = 0,
+    val status: String,
+    val started_at: String? = null,
+    val ended_at: String? = null,
+    val duration_seconds: Int = 0,
+    val total_volume_kg: Double = 0.0,
+    val total_sets_completed: Int = 0,
+    val source: String? = null,
+    val notes: String? = null,
+    val created_at: String? = null,
+    val exercises: List<TvWorkoutHistoryExerciseGroup> = emptyList(),
+    val sets: List<TvWorkoutSessionSetDetail> = emptyList()
+)
+

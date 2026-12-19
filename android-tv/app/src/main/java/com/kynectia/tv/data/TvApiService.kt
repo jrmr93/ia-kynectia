@@ -40,6 +40,25 @@ interface TvApiService {
 
     @GET("exercises")
     suspend fun getExercises(): ApiResponse<List<Exercise>>
+
+    @POST("workouts/sessions/finish")
+    suspend fun finishWorkoutSession(@Body body: TvFinishWorkoutSessionRequest): ApiResponse<Unit>
+
+    @GET("workouts/user/last-performance")
+    suspend fun getLastExerciseLogs(@Query("userId") userId: Int? = null): ApiResponse<List<TvLastExercisePerformance>>
+
+    @GET("workouts/user/history")
+    suspend fun getWorkoutHistory(
+        @Query("userId") userId: Int? = null,
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 30
+    ): ApiResponse<List<TvWorkoutHistoryItem>>
+
+    @DELETE("workouts/sessions/{id}")
+    suspend fun deleteWorkoutSession(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<Map<String, Any>>
 }
 
 object TvApiClient {
@@ -88,6 +107,13 @@ object TvApiClient {
     fun resolveMediaUrl(urlOrPath: String?): String? {
         if (urlOrPath.isNullOrBlank()) return null
         if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
+            if (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2") || urlOrPath.contains("://192.168.0.24")) {
+                return urlOrPath
+                    .replace("://localhost", "://192.168.20.8")
+                    .replace("://127.0.0.1", "://192.168.20.8")
+                    .replace("://10.0.2.2", "://192.168.20.8")
+                    .replace("://192.168.0.24", "://192.168.20.8")
+            }
             return urlOrPath
         }
         val root = try {

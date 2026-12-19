@@ -87,7 +87,30 @@ export class WorkoutsService {
       SELECT wr.id, wr.name, wr.description, wr.cover_image_url, wr.goal,
              wr.difficulty_level, wr.category, wr.estimated_duration_minutes,
              wr.publication_status, wr.version, wr.is_active, wr.created_at, wr.updated_at,
-             (SELECT COUNT(*)::int FROM routine_exercises re WHERE re.routine_id = wr.id) as exercises_count
+             (SELECT COUNT(*)::int FROM routine_exercises re WHERE re.routine_id = wr.id) as exercises_count,
+             COALESCE((
+               SELECT json_agg(
+                 json_build_object(
+                   'id', re.id,
+                   'sequence_order', re.sequence_order,
+                   'sets', re.sets,
+                   'reps', re.reps,
+                   'duration_seconds', re.duration_seconds,
+                   'rest_seconds', re.rest_seconds,
+                   'recommended_weight_kg', re.recommended_weight_kg,
+                   'specific_instructions', re.specific_instructions,
+                   'exercise_id', e.id,
+                   'exercise_name', e.name,
+                   'difficulty_level', e.difficulty_level,
+                   'exercise_type', e.exercise_type,
+                   'demo_image_url', e.demo_image_url,
+                   'demo_video_url', e.demo_video_url
+                 ) ORDER BY re.sequence_order ASC
+               )
+               FROM routine_exercises re
+               JOIN exercises e ON re.exercise_id = e.id
+               WHERE re.routine_id = wr.id
+             ), '[]'::json) as exercises
       FROM workout_routines wr
       ${whereClause}
       ORDER BY wr.created_at DESC
@@ -311,5 +334,414 @@ export class WorkoutsService {
 
     syncManager.bumpRoutines();
     return { message: 'Rutina eliminada exitosamente (soft-delete).' };
+  }
+
+  // --------------------------------------------------------------------------
+  // SESIONES DE ENTRENAMIENTO EN VIVO, HISTORIAL Y SOBRECARGA PROGRESIVA
+  // --------------------------------------------------------------------------
+
+  static async getActiveSession(userId: number) {
+    const query = `
+      SELECT ws.id, ws.user_id, ws.routine_id, ws.routine_name, ws.status,
+             ws.started_at, ws.duration_seconds, ws.source, ws.notes,
+             ws.created_at, ws.updated_at
+      FROM workout_sessions ws
+      WHERE ws.user_id = $1 AND ws.status = 'in_progress'
+      ORDER BY ws.started_at DESC
+      LIMIT 1;
+    `;
+    const { rows } = await pool.query(query, [userId]);
+    if (rows.length === 0) {
+      return { hasActiveSession: false, session: null };
+    }
+    return { hasActiveSession: true, session: rows[0] };
+  }
+
+  static async startSession(
+    userId: number,
+    dto: { routineId?: number; routineName: string; coverImageUrl?: string; source?: string; notes?: string }
+  ) {
+    const active = await this.getActiveSession(userId);
+    if (active.hasActiveSession && active.session) {
+      return {
+        session: active.session,
+        isNew: false,
+        message: `Ya tienes una sesión de entrenamiento activa ('${active.session.routine_name}').`,
+      };
+    }
+
+    let coverImage = dto.coverImageUrl || null;
+    if (!coverImage && dto.routineId) {
+      const { rows: rRows } = await pool.query(
+        'SELECT cover_image_url FROM workout_routines WHERE id = $1;',
+        [dto.routineId]
+      );
+      if (rRows.length > 0 && rRows[0].cover_image_url) {
+        coverImage = rRows[0].cover_image_url;
+      }
+    }
+
+    const insertQuery = `
+      INSERT INTO workout_sessions (
+        user_id, routine_id, routine_name, cover_image_url, status, started_at, source, notes
+      ) VALUES ($1, $2, $3, $4, 'in_progress', NOW(), $5, $6)
+      RETURNING *;
+    `;
+    const { rows } = await pool.query(insertQuery, [
+      userId,
+      dto.routineId || null,
+      dto.routineName,
+      coverImage,
+      dto.source || 'mobile',
+      dto.notes || null,
+    ]);
+
+    return {
+      session: rows[0],
+      isNew: true,
+      message: 'Sesión de entrenamiento iniciada correctamente.',
+    };
+  }
+
+  static async finishSession(userId: number, dto: any) {
+    return await withTransaction(async (client) => {
+      let sessionRecord: any = null;
+      if (dto.sessionId) {
+        const { rows } = await client.query(
+          `SELECT * FROM workout_sessions WHERE id = $1 AND user_id = $2;`,
+          [dto.sessionId, userId]
+        );
+        if (rows.length > 0) {
+          sessionRecord = rows[0];
+        }
+      }
+
+      const totalSets = dto.totalSetsCompleted || (Array.isArray(dto.sets) ? dto.sets.length : 0);
+      const totalVolume = dto.totalVolumeKg || 0;
+      const uniqueExercises = new Set(
+        (dto.sets || []).map((s: any) => s.exerciseName || String(s.exerciseId || ''))
+      );
+      const totalExercises = uniqueExercises.size;
+
+      let coverImage = dto.coverImageUrl || (sessionRecord?.cover_image_url ?? null);
+      if (!coverImage && (dto.routineId || sessionRecord?.routine_id)) {
+        const rid = dto.routineId || sessionRecord?.routine_id;
+        const { rows: rRows } = await client.query(
+          'SELECT cover_image_url FROM workout_routines WHERE id = $1;',
+          [rid]
+        );
+        if (rRows.length > 0 && rRows[0].cover_image_url) {
+          coverImage = rRows[0].cover_image_url;
+        }
+      }
+
+      if (sessionRecord) {
+        const updateQuery = `
+          UPDATE workout_sessions
+          SET status = 'completed',
+              ended_at = NOW(),
+              duration_seconds = $1,
+              total_volume_kg = $2,
+              total_sets_completed = $3,
+              total_exercises_completed = $4,
+              cover_image_url = COALESCE($5, cover_image_url),
+              routine_name = COALESCE($6, routine_name),
+              routine_id = COALESCE($7, routine_id),
+              source = COALESCE($8, source),
+              notes = COALESCE($9, notes),
+              updated_at = NOW()
+          WHERE id = $10
+          RETURNING *;
+        `;
+        const { rows } = await client.query(updateQuery, [
+          dto.durationSeconds || 0,
+          totalVolume,
+          totalSets,
+          totalExercises,
+          coverImage,
+          dto.routineName || sessionRecord.routine_name,
+          dto.routineId || sessionRecord.routine_id,
+          dto.source || sessionRecord.source,
+          dto.notes || sessionRecord.notes,
+          sessionRecord.id,
+        ]);
+        sessionRecord = rows[0];
+      } else {
+        const startedAt = new Date(Date.now() - (dto.durationSeconds || 0) * 1000);
+        const insertQuery = `
+          INSERT INTO workout_sessions (
+            user_id, routine_id, routine_name, cover_image_url, status, started_at, ended_at,
+            duration_seconds, total_volume_kg, total_sets_completed, total_exercises_completed, source, notes
+          ) VALUES ($1, $2, $3, $4, 'completed', $5, NOW(), $6, $7, $8, $9, $10, $11)
+          RETURNING *;
+        `;
+        const { rows } = await client.query(insertQuery, [
+          userId,
+          dto.routineId || null,
+          dto.routineName || 'Rutina de Entrenamiento',
+          coverImage,
+          startedAt,
+          dto.durationSeconds || 0,
+          totalVolume,
+          totalSets,
+          totalExercises,
+          dto.source || 'mobile',
+          dto.notes || null,
+        ]);
+        sessionRecord = rows[0];
+      }
+
+      if (dto.sets && Array.isArray(dto.sets) && dto.sets.length > 0) {
+        for (const s of dto.sets) {
+          await client.query(
+            `INSERT INTO workout_session_sets (
+              session_id, user_id, exercise_id, exercise_name, exercise_image_url, set_number, reps, weight_kg, rest_seconds, is_completed, completed_at
+            ) VALUES (
+              $1, $2, $3, $4,
+              COALESCE($5, (SELECT demo_image_url FROM exercises WHERE id = $3)),
+              $6, $7, $8, $9, $10, NOW()
+            );`,
+            [
+              sessionRecord.id,
+              userId,
+              s.exerciseId || null,
+              s.exerciseName || 'Ejercicio',
+              s.exerciseImageUrl || null,
+              s.setNumber || 1,
+              s.reps || 10,
+              s.weightKg || 0,
+              s.restSeconds || 60,
+              s.isCompleted !== undefined ? s.isCompleted : true,
+            ]
+          );
+        }
+      }
+
+      return sessionRecord;
+    });
+  }
+
+  static async deleteSession(sessionId: number, userId: number, isAdmin: boolean = false) {
+    const query = isAdmin
+      ? `DELETE FROM workout_sessions WHERE id = $1 RETURNING *;`
+      : `DELETE FROM workout_sessions WHERE id = $1 AND user_id = $2 RETURNING *;`;
+    const params = isAdmin ? [sessionId] : [sessionId, userId];
+    const { rows } = await pool.query(query, params);
+    if (rows.length === 0) {
+      throw { statusCode: 404, message: 'Sesión no encontrada o no tienes permisos para eliminarla.' };
+    }
+    return rows[0];
+  }
+
+  static async cancelSession(userId: number, sessionId?: number) {
+    const query = sessionId
+      ? `UPDATE workout_sessions SET status = 'cancelled', ended_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING *;`
+      : `UPDATE workout_sessions SET status = 'cancelled', ended_at = NOW() WHERE user_id = $1 AND status = 'in_progress' RETURNING *;`;
+    const params = sessionId ? [sessionId, userId] : [userId];
+    const { rows } = await pool.query(query, params);
+    return { cancelledCount: rows.length, sessions: rows };
+  }
+
+  static async getLastExerciseLogs(userId: number) {
+    const query = `
+      SELECT DISTINCT ON (exercise_name)
+        exercise_id, exercise_name, weight_kg as last_weight_kg, reps as last_reps, rest_seconds as last_rest_seconds, completed_at
+      FROM workout_session_sets
+      WHERE user_id = $1 AND is_completed = true
+      ORDER BY exercise_name, completed_at DESC, id DESC;
+    `;
+    const { rows } = await pool.query(query, [userId]);
+    return rows;
+  }
+
+  static async getUserHistory(userId: number, page: number = 1, limit: number = 20) {
+    const offset = (page - 1) * limit;
+    const countQuery = `SELECT COUNT(*)::int as total FROM workout_sessions WHERE user_id = $1 AND status = 'completed';`;
+    const { rows: countRows } = await pool.query(countQuery, [userId]);
+    const total = countRows[0].total;
+
+    const sessionsQuery = `
+      SELECT id, user_id, routine_id, routine_name, cover_image_url, status, started_at, ended_at,
+             duration_seconds, total_volume_kg, total_sets_completed, total_exercises_completed, source, notes, created_at
+      FROM workout_sessions
+      WHERE user_id = $1 AND status = 'completed'
+      ORDER BY created_at DESC
+      LIMIT $2 OFFSET $3;
+    `;
+    const { rows: sessions } = await pool.query(sessionsQuery, [userId, limit, offset]);
+
+    const sessionIds = sessions.map((s) => s.id);
+    let setsBySession: Record<number, any[]> = {};
+    if (sessionIds.length > 0) {
+      const setsQuery = `
+        SELECT id, session_id, exercise_id, exercise_name, exercise_image_url, set_number, reps, weight_kg, rest_seconds, is_completed, completed_at
+        FROM workout_session_sets
+        WHERE session_id = ANY($1::int[])
+        ORDER BY session_id, id ASC;
+      `;
+      const { rows: sets } = await pool.query(setsQuery, [sessionIds]);
+      for (const s of sets) {
+        if (!setsBySession[s.session_id]) setsBySession[s.session_id] = [];
+        setsBySession[s.session_id].push(s);
+      }
+    }
+
+    const data = sessions.map((s) => {
+      const rawSets = setsBySession[s.id] || [];
+      const exercisesMap = new Map<string, {
+        exerciseId?: number;
+        exerciseName: string;
+        exerciseImageUrl?: string;
+        setsCount: number;
+        sets: any[];
+      }>();
+
+      for (const st of rawSets) {
+        const key = `${st.exercise_id || ''}_${st.exercise_name}`;
+        if (!exercisesMap.has(key)) {
+          exercisesMap.set(key, {
+            exerciseId: st.exercise_id,
+            exerciseName: st.exercise_name,
+            exerciseImageUrl: st.exercise_image_url,
+            setsCount: 0,
+            sets: [],
+          });
+        }
+        const exGroup = exercisesMap.get(key)!;
+        exGroup.setsCount++;
+        exGroup.sets.push(st);
+      }
+
+      return {
+        ...s,
+        exercises: Array.from(exercisesMap.values()),
+        sets: rawSets,
+      };
+    });
+
+    return {
+      data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  static async getAllSessionsAdmin(options: {
+    page?: number;
+    limit?: number;
+    userId?: number;
+    status?: string;
+    search?: string;
+  }) {
+    const page = Math.max(1, options.page || 1);
+    const limit = Math.min(100, Math.max(1, options.limit || 20));
+    const offset = (page - 1) * limit;
+
+    const conditions: string[] = ['1=1'];
+    const params: any[] = [];
+
+    if (options.userId) {
+      params.push(options.userId);
+      conditions.push(`ws.user_id = $${params.length}`);
+    }
+
+    if (options.status) {
+      params.push(options.status);
+      conditions.push(`ws.status = $${params.length}`);
+    }
+
+    if (options.search) {
+      params.push(`%${options.search.trim().toLowerCase()}%`);
+      conditions.push(
+        `(LOWER(ws.routine_name) LIKE $${params.length} OR LOWER(u.full_name) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`
+      );
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
+
+    const countQuery = `
+      SELECT COUNT(*)::int as total
+      FROM workout_sessions ws
+      LEFT JOIN users u ON u.id = ws.user_id
+      ${whereClause};
+    `;
+    const { rows: countRows } = await pool.query(countQuery, params);
+    const total = countRows[0].total;
+
+    const query = `
+      SELECT ws.id, ws.user_id, u.full_name as user_name, u.email as user_email,
+             ws.routine_id, ws.routine_name, ws.cover_image_url, ws.status, ws.started_at, ws.ended_at,
+             ws.duration_seconds, ws.total_volume_kg, ws.total_sets_completed, ws.total_exercises_completed, ws.source, ws.notes, ws.created_at
+      FROM workout_sessions ws
+      LEFT JOIN users u ON u.id = ws.user_id
+      ${whereClause}
+      ORDER BY ws.created_at DESC
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2};
+    `;
+
+    const { rows: sessions } = await pool.query(query, [...params, limit, offset]);
+
+    const sessionIds = sessions.map((s) => s.id);
+    let setsBySession: Record<number, any[]> = {};
+    if (sessionIds.length > 0) {
+      const setsQuery = `
+        SELECT id, session_id, exercise_id, exercise_name, exercise_image_url, set_number, reps, weight_kg, rest_seconds, is_completed, completed_at
+        FROM workout_session_sets
+        WHERE session_id = ANY($1::int[])
+        ORDER BY session_id, id ASC;
+      `;
+      const { rows: sets } = await pool.query(setsQuery, [sessionIds]);
+      for (const s of sets) {
+        if (!setsBySession[s.session_id]) setsBySession[s.session_id] = [];
+        setsBySession[s.session_id].push(s);
+      }
+    }
+
+    const data = sessions.map((s) => {
+      const rawSets = setsBySession[s.id] || [];
+      const exercisesMap = new Map<string, {
+        exerciseId?: number;
+        exerciseName: string;
+        exerciseImageUrl?: string;
+        setsCount: number;
+        sets: any[];
+      }>();
+
+      for (const st of rawSets) {
+        const key = `${st.exercise_id || ''}_${st.exercise_name}`;
+        if (!exercisesMap.has(key)) {
+          exercisesMap.set(key, {
+            exerciseId: st.exercise_id,
+            exerciseName: st.exercise_name,
+            exerciseImageUrl: st.exercise_image_url,
+            setsCount: 0,
+            sets: [],
+          });
+        }
+        const exGroup = exercisesMap.get(key)!;
+        exGroup.setsCount++;
+        exGroup.sets.push(st);
+      }
+
+      return {
+        ...s,
+        exercises: Array.from(exercisesMap.values()),
+        sets: rawSets,
+      };
+    });
+
+    return {
+      data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 }

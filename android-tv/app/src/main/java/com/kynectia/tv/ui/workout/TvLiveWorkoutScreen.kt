@@ -6,10 +6,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -62,7 +66,9 @@ fun TvLiveWorkoutScreen(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
+    onFinishWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
+    onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
@@ -82,7 +88,9 @@ fun TvLiveWorkoutScreen(
             onNextExercise = onNextExercise,
             onPrevExercise = onPrevExercise,
             onDisconnect = onDisconnect,
+            onFinishWorkout = onFinishWorkout,
             onLogSet = onLogSet,
+            onAddSet = onAddSet,
             onIncreaseWeight = onIncreaseWeight,
             onDecreaseWeight = onDecreaseWeight,
             onIncreaseReps = onIncreaseReps,
@@ -102,7 +110,9 @@ fun TvLiveWorkoutScreen(
             onNextExercise = onNextExercise,
             onPrevExercise = onPrevExercise,
             onDisconnect = onDisconnect,
+            onFinishWorkout = onFinishWorkout,
             onLogSet = onLogSet,
+            onAddSet = onAddSet,
             onIncreaseWeight = onIncreaseWeight,
             onDecreaseWeight = onDecreaseWeight,
             onIncreaseReps = onIncreaseReps,
@@ -128,7 +138,9 @@ private fun TvLiveWorkoutHorizontalContent(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
+    onFinishWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
+    onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
@@ -163,29 +175,33 @@ private fun TvLiveWorkoutHorizontalContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1B2E00),
-                    modifier = Modifier.size(46.dp)
+                    color = Color(0xFF0C2036),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.FitnessCenter,
                             contentDescription = null,
-                            tint = KynectiaLime,
-                            modifier = Modifier.size(26.dp)
+                            tint = CianTech,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(14.dp))
                 Column {
                     Text(
                         text = state.routineName.ifBlank { "RUTINA EN VIVO" }.uppercase(),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = TextPrimary,
-                        letterSpacing = 1.5.sp,
+                        letterSpacing = 1.2.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -193,48 +209,27 @@ private fun TvLiveWorkoutHorizontalContent(
                         text = "ATLETA: ${athleteName.uppercase()}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = KynectiaLime,
-                        letterSpacing = 1.sp
+                        color = CianTech,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Indicador de estado, 1RM en cabecera y cronómetro total
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Badge 1RM en la barra superior
-                if (calculatedOneRm > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF101B2B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF203248)),
-                        modifier = Modifier.padding(end = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "1RM: ",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = "$calculatedOneRm kg",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Black,
-                                color = KynectiaBlueLight
-                            )
-                        }
-                    }
-                }
+            Spacer(modifier = Modifier.width(12.dp))
 
+            // Indicador de estado y cronómetro total
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 // Live Badge
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = DarkSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
-                    modifier = Modifier.padding(end = 12.dp)
+                    color = if (state.isPaused) Color(0x22F59E0B) else Color(0x1F00E5A3),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (state.isPaused) WarningAmber.copy(alpha = 0.6f) else SuccessGreen.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.padding(end = 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -242,17 +237,19 @@ private fun TvLiveWorkoutHorizontalContent(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (state.isPaused) KynectiaOrange else KynectiaLime.copy(alpha = pulseAlpha))
+                                .background(if (state.isPaused) WarningAmber else SuccessGreen.copy(alpha = pulseAlpha))
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (state.isPaused) "EN PAUSA" else "EN VIVO",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Black,
-                            color = if (state.isPaused) KynectiaOrange else KynectiaLime,
-                            letterSpacing = 1.sp
+                            color = if (state.isPaused) WarningAmber else SuccessGreen,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -261,7 +258,7 @@ private fun TvLiveWorkoutHorizontalContent(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = DarkSurfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -270,7 +267,7 @@ private fun TvLiveWorkoutHorizontalContent(
                         Icon(
                             Icons.Default.Timer,
                             contentDescription = null,
-                            tint = TextSecondary,
+                            tint = CianTech,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -280,7 +277,9 @@ private fun TvLiveWorkoutHorizontalContent(
                             text = String.format(Locale.US, "%02d:%02d", mins, secs),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -330,26 +329,17 @@ private fun TvLiveWorkoutHorizontalContent(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "SERIES: ${state.totalSets}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextMuted
-                            )
-                            if (calculatedOneRm > 0) {
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF101B2B)
-                                ) {
-                                    Text(
-                                        text = "1RM: $calculatedOneRm kg",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = KynectiaBlueLight
-                                    )
-                                }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF0E2136)
+                            ) {
+                                Text(
+                                    text = "SERIES: ${state.totalSets}",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CianTech
+                                )
                             }
                         }
                     }
@@ -446,11 +436,11 @@ private fun TvLiveWorkoutHorizontalContent(
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (state.isResting) Color(0xFF0F1A08) else DarkSurface
+                    containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     1.5.dp,
-                    if (state.isResting) KynectiaLime.copy(alpha = 0.6f) else DarkBorder
+                    if (state.isResting) CianTech.copy(alpha = 0.65f) else DarkBorder
                 )
             ) {
                 if (state.isResting) {
@@ -459,6 +449,7 @@ private fun TvLiveWorkoutHorizontalContent(
                         restTotal = state.restSecondsTotal,
                         nextSet = state.currentSetNumber,
                         totalSets = state.totalSets,
+                        completedSetsCount = state.completedSetsCount,
                         weightKg = state.weightKg,
                         reps = state.reps
                     )
@@ -466,6 +457,7 @@ private fun TvLiveWorkoutHorizontalContent(
                     TvActiveSetContent(
                         currentSet = state.currentSetNumber,
                         totalSets = state.totalSets,
+                        completedSetsCount = state.completedSetsCount,
                         reps = state.reps,
                         weightKg = state.weightKg,
                         oneRm = calculatedOneRm,
@@ -494,7 +486,9 @@ private fun TvLiveWorkoutHorizontalContent(
             onRotateScreen = onRotateScreen,
             onToggleSound = onToggleSound,
             onDisconnect = onDisconnect,
-            onLogSet = onLogSet
+            onFinishWorkout = onFinishWorkout,
+            onLogSet = onLogSet,
+            onAddSet = onAddSet
         )
     }
 }
@@ -516,7 +510,9 @@ private fun TvLiveWorkoutVerticalContent(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
+    onFinishWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
+    onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
@@ -557,15 +553,16 @@ private fun TvLiveWorkoutVerticalContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF1B2E00),
-                    modifier = Modifier.size(38.dp)
+                    color = Color(0xFF0C2036),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.FitnessCenter,
                             contentDescription = null,
-                            tint = KynectiaLime,
-                            modifier = Modifier.size(20.dp)
+                            tint = CianTech,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -773,11 +770,11 @@ private fun TvLiveWorkoutVerticalContent(
                 .weight(2.0f),
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (state.isResting) Color(0xFF0F1A08) else DarkSurface
+                containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
             ),
             border = androidx.compose.foundation.BorderStroke(
                 1.5.dp,
-                if (state.isResting) KynectiaLime.copy(alpha = 0.7f) else DarkBorder
+                if (state.isResting) CianTech.copy(alpha = 0.65f) else DarkBorder
             )
         ) {
             if (state.isResting) {
@@ -785,12 +782,14 @@ private fun TvLiveWorkoutVerticalContent(
                     restRemaining = state.restSecondsRemaining,
                     restTotal = state.restSecondsTotal,
                     nextSet = state.currentSetNumber,
-                    totalSets = state.totalSets
+                    totalSets = state.totalSets,
+                    completedSetsCount = state.completedSetsCount
                 )
             } else {
                 TvActiveSetVerticalContent(
                     currentSet = state.currentSetNumber,
                     totalSets = state.totalSets,
+                    completedSetsCount = state.completedSetsCount,
                     reps = state.reps,
                     weightKg = state.weightKg,
                     oneRm = calculatedOneRm,
@@ -818,7 +817,9 @@ private fun TvLiveWorkoutVerticalContent(
             onRotateScreen = onRotateScreen,
             onToggleSound = onToggleSound,
             onDisconnect = onDisconnect,
+            onFinishWorkout = onFinishWorkout,
             onLogSet = onLogSet,
+            onAddSet = onAddSet,
             isCompact = true
         )
     }
@@ -899,79 +900,117 @@ fun TvAdjustButton(
 fun TvSetsTracker(
     totalSets: Int,
     currentSet: Int,
+    completedSetsCount: Int = 0,
     weightKg: Double,
     reps: Int,
     isResting: Boolean,
     isCompact: Boolean = false
 ) {
     val count = maxOf(1, totalSets)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
-    ) {
-        for (s in 1..count) {
-            val isCompleted = if (isResting) s <= currentSet else s < currentSet
-            val isCurrent = if (isResting) s == currentSet + 1 else s == currentSet
+    val effectiveCompleted = if (completedSetsCount > 0) {
+        completedSetsCount
+    } else {
+        (currentSet - 1).coerceAtLeast(0)
+    }
 
-            val borderColor = when {
-                isCurrent -> KynectiaBlueLight
-                isCompleted -> KynectiaLime.copy(alpha = 0.5f)
-                else -> DarkBorder
-            }
-            val bgColor = when {
-                isCurrent -> Color(0xFF101B29)
-                isCompleted -> Color(0xFF12200E)
-                else -> DarkSurfaceVariant
-            }
+    @Composable
+    fun SetChip(s: Int, modifier: Modifier) {
+        val isCompleted = s <= effectiveCompleted
+        val isCurrent = !isCompleted && s == currentSet.coerceIn(1, count)
 
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(8.dp),
-                color = bgColor,
-                border = androidx.compose.foundation.BorderStroke(if (isCurrent) 1.5.dp else 1.dp, borderColor)
+        val borderColor = when {
+            isCurrent -> CianTech
+            isCompleted -> SuccessGreen.copy(alpha = 0.6f)
+            else -> DarkBorder
+        }
+        val bgColor = when {
+            isCurrent -> Color(0xFF0D2238)
+            isCompleted -> Color(0xFF0B241E)
+            else -> DarkSurfaceVariant
+        }
+
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(10.dp),
+            color = bgColor,
+            border = androidx.compose.foundation.BorderStroke(if (isCurrent) 1.5.dp else 1.dp, borderColor)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = if (isCompact) 4.dp else 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = if (isCompact) 4.dp else 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "S$s",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) KynectiaBlueLight else if (isCompleted) KynectiaLime else TextSecondary,
-                            fontSize = if (isCompact) 10.sp else 11.sp
-                        )
-                        if (isCompleted) {
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = KynectiaLime,
-                                modifier = Modifier.size(if (isCompact) 10.dp else 12.dp)
-                            )
-                        }
-                    }
-                    if (!isCompact) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (weightKg > 0) "${weightKg.toInt()}k" else "-",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) TextPrimary else TextMuted,
-                            fontSize = 10.sp
-                        )
-                        Text(
-                            text = "$reps r",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isCurrent) KynectiaBlueLight else TextMuted,
-                            fontSize = 9.sp
+                    Text(
+                        text = "S$s",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        color = if (isCurrent) CianTech else if (isCompleted) SuccessGreen else TextSecondary,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (isCompleted) {
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = SuccessGreen,
+                            modifier = Modifier.size(if (isCompact) 10.dp else 12.dp)
                         )
                     }
                 }
+                if (!isCompact) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (weightKg > 0) "${weightKg.toInt()}kg" else "-",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isCurrent) TextPrimary else TextMuted,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "$reps reps",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCurrent) CianTech else TextMuted,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+
+    if (count <= 5) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
+        ) {
+            for (s in 1..count) {
+                SetChip(s = s, modifier = Modifier.weight(1f))
+            }
+        }
+    } else {
+        val listState = rememberLazyListState()
+        LaunchedEffect(currentSet, count) {
+            val idx = (currentSet - 1).coerceIn(0, count - 1)
+            listState.animateScrollToItem(idx)
+        }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
+        ) {
+            items(count) { idx ->
+                SetChip(
+                    s = idx + 1,
+                    modifier = Modifier.width(if (isCompact) 54.dp else 72.dp)
+                )
             }
         }
     }
@@ -984,6 +1023,7 @@ fun TvSetsTracker(
 private fun TvActiveSetContent(
     currentSet: Int,
     totalSets: Int,
+    completedSetsCount: Int = 0,
     reps: Int,
     weightKg: Double,
     oneRm: Int,
@@ -1175,6 +1215,7 @@ private fun TvActiveSetContent(
             TvSetsTracker(
                 totalSets = totalSets,
                 currentSet = currentSet,
+                completedSetsCount = completedSetsCount,
                 weightKg = weightKg,
                 reps = reps,
                 isResting = false
@@ -1218,6 +1259,7 @@ private fun TvActiveSetContent(
 private fun TvActiveSetVerticalContent(
     currentSet: Int,
     totalSets: Int,
+    completedSetsCount: Int = 0,
     reps: Int,
     weightKg: Double,
     oneRm: Int,
@@ -1357,6 +1399,7 @@ private fun TvActiveSetVerticalContent(
         TvSetsTracker(
             totalSets = totalSets,
             currentSet = currentSet,
+            completedSetsCount = completedSetsCount,
             weightKg = weightKg,
             reps = reps,
             isResting = false,
@@ -1374,6 +1417,7 @@ private fun TvRestModeContent(
     restTotal: Int,
     nextSet: Int,
     totalSets: Int,
+    completedSetsCount: Int = 0,
     weightKg: Double,
     reps: Int
 ) {
@@ -1396,7 +1440,8 @@ private fun TvRestModeContent(
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF263D04)
+            color = Color(0xFF0C243D),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1405,7 +1450,7 @@ private fun TvRestModeContent(
                 Icon(
                     Icons.Default.HourglassBottom,
                     contentDescription = null,
-                    tint = KynectiaLime,
+                    tint = CianTech,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1413,7 +1458,7 @@ private fun TvRestModeContent(
                     text = "TIEMPO DE RECUPERACIÓN",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Black,
-                    color = KynectiaLime,
+                    color = CianTech,
                     letterSpacing = 1.sp
                 )
             }
@@ -1469,12 +1514,14 @@ private fun TvRestModeContent(
         // Seguimiento de series en descanso
         TvSetsTracker(
             totalSets = totalSets,
-            currentSet = nextSet - 1,
+            currentSet = nextSet,
+            completedSetsCount = completedSetsCount,
             weightKg = weightKg,
             reps = reps,
             isResting = true
         )
 
+        val allDone = completedSetsCount >= totalSets && totalSets > 0
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = DarkSurfaceVariant,
@@ -1487,14 +1534,14 @@ private fun TvRestModeContent(
             ) {
                 Column {
                     Text(
-                        text = "PREPARAR SIGUIENTE SERIE",
+                        text = if (allDone) "EJERCICIO COMPLETADO" else "PREPARAR SIGUIENTE SERIE",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
+                        color = if (allDone) KynectiaLime else TextMuted,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     )
                     Text(
-                        text = "Serie $nextSet de $totalSets • ${weightKg.toInt()} kg x $reps reps",
+                        text = if (allDone) "Todas las series completadas ($totalSets/$totalSets)" else "Serie $nextSet de $totalSets • ${weightKg.toInt()} kg x $reps reps",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         color = TextPrimary
@@ -1519,7 +1566,8 @@ private fun TvRestModeVerticalContent(
     restRemaining: Int,
     restTotal: Int,
     nextSet: Int,
-    totalSets: Int
+    totalSets: Int,
+    completedSetsCount: Int = 0
 ) {
     val progress = if (restTotal > 0) {
         (restRemaining.toFloat() / restTotal).coerceIn(0f, 1f)
@@ -1587,7 +1635,8 @@ private fun TvRestModeVerticalContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = Color(0xFF263D04)
+                color = Color(0xFF0C243D),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.4f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1596,7 +1645,7 @@ private fun TvRestModeVerticalContent(
                     Icon(
                         Icons.Default.HourglassBottom,
                         contentDescription = null,
-                        tint = KynectiaLime,
+                        tint = CianTech,
                         modifier = Modifier.size(12.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1604,7 +1653,7 @@ private fun TvRestModeVerticalContent(
                         text = "DESCANSO",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Black,
-                        color = KynectiaLime,
+                        color = CianTech,
                         fontSize = 10.sp
                     )
                 }
@@ -1612,8 +1661,9 @@ private fun TvRestModeVerticalContent(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            val allDone = completedSetsCount >= totalSets && totalSets > 0
             Text(
-                text = "Siguiente: Serie $nextSet de $totalSets",
+                text = if (allDone) "Series completadas ($totalSets/$totalSets)" else "Siguiente: Serie $nextSet de $totalSets",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
@@ -1647,7 +1697,9 @@ private fun TvRemoteControlBar(
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
     onDisconnect: () -> Unit,
+    onFinishWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
+    onAddSet: () -> Unit = {},
     isCompact: Boolean = false
 ) {
     Surface(
@@ -1663,95 +1715,89 @@ private fun TvRemoteControlBar(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Fila 1 (Principal): Registro de serie y navegación de ejercicio
+                // Fila 1 (Acciones de Entrenamiento): 4 botones equilibrados en ancho vertical
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isStandalone) {
-                            TvRemoteActionButton(
-                                icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
-                                label = if (isResting) "Saltar" else "Registrar Serie",
-                                onClick = {
-                                    if (isResting) onSkipRest() else onLogSet()
-                                },
-                                isPrimary = true
-                            )
+                    TvRemoteActionButton(
+                        icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
+                        label = if (isResting) "Saltar" else "Registrar",
+                        onClick = { if (isResting) onSkipRest() else onLogSet() },
+                        isPrimary = true,
+                        compact = true,
+                        modifier = Modifier.weight(1.3f)
+                    )
 
-                            TvRemoteActionButton(
-                                icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                label = if (isPaused) "Reanudar" else "Pausar",
-                                onClick = onTogglePause
-                            )
+                    TvRemoteActionButton(
+                        icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        label = if (isPaused) "Reanudar" else "Pausar",
+                        onClick = onTogglePause,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
 
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = DarkSurfaceVariant
-                            ) {
-                                Text(
-                                    text = "▲▼ ±2.5kg",
-                                    color = KynectiaLime,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                )
-                            }
-                        } else {
-                            TvRemoteActionButton(
-                                icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                label = if (isResting) "Saltar" else if (isPaused) "Continuar" else "Pausar",
-                                onClick = {
-                                    if (isResting) onSkipRest() else onTogglePause()
-                                },
-                                isPrimary = true
-                            )
-                        }
-                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Add,
+                        label = "Serie",
+                        onClick = onAddSet,
+                        compact = true,
+                        modifier = Modifier.weight(0.9f)
+                    )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TvRemoteActionButton(
-                            icon = Icons.Default.SkipPrevious,
-                            label = "Anterior",
-                            onClick = onPrevExercise
-                        )
-                        TvRemoteActionButton(
-                            icon = Icons.Default.SkipNext,
-                            label = "Siguiente",
-                            onClick = onNextExercise
-                        )
-                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Flag,
+                        label = "Terminar",
+                        contentColor = SuccessGreen,
+                        onClick = onFinishWorkout,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                // Fila 2 (Utilidades): Rotación, Audio y Salir
+                // Fila 2 (Navegación y Utilidades): 5 botones compactos bien distribuidos
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TvRemoteActionButton(
-                            icon = Icons.Default.ScreenRotation,
-                            label = "Girar",
-                            onClick = onRotateScreen
-                        )
-
-                        TvRemoteActionButton(
-                            icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                            label = if (isSoundEnabled) "Audio" else "Silencio",
-                            onClick = onToggleSound
-                        )
-
-                        TvRemoteActionButton(
-                            icon = Icons.Default.Close,
-                            label = "Salir",
-                            onClick = onDisconnect
-                        )
-                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.SkipPrevious,
+                        label = "Ant.",
+                        onClick = onPrevExercise,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.SkipNext,
+                        label = "Sig.",
+                        onClick = onNextExercise,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.ScreenRotation,
+                        label = "Girar",
+                        onClick = onRotateScreen,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        label = if (isSoundEnabled) "Audio" else "Mute",
+                        onClick = onToggleSound,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Salir",
+                        contentColor = KynectiaOrange,
+                        onClick = onDisconnect,
+                        compact = true,
+                        modifier = Modifier.weight(0.9f)
+                    )
                 }
             }
         } else {
@@ -1762,56 +1808,46 @@ private fun TvRemoteControlBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (isStandalone) {
-                        TvRemoteActionButton(
-                            icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
-                            label = if (isResting) "Saltar" else "Registrar Serie",
-                            onClick = {
-                                if (isResting) onSkipRest() else onLogSet()
-                            },
-                            isPrimary = true
-                        )
+                // Grupo 1: Acciones de serie y control de reproducción
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvRemoteActionButton(
+                        icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
+                        label = if (isResting) "Saltar" else "Registrar Serie",
+                        onClick = { if (isResting) onSkipRest() else onLogSet() },
+                        isPrimary = true
+                    )
 
-                        TvRemoteActionButton(
-                            icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            label = if (isPaused) "Reanudar" else "Pausar",
-                            onClick = onTogglePause
-                        )
+                    TvRemoteActionButton(
+                        icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        label = if (isPaused) "Reanudar" else "Pausar",
+                        onClick = onTogglePause
+                    )
 
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = DarkSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        ) {
-                            Text(
-                                text = "▲▼ ±2.5kg",
-                                color = KynectiaLime,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                    } else {
-                        // Botón Acción Principal: Pausa / Continuar / Saltar descanso
-                        TvRemoteActionButton(
-                            icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            label = if (isResting) "Saltar" else if (isPaused) "Continuar" else "Pausar",
-                            onClick = {
-                                if (isResting) onSkipRest() else onTogglePause()
-                            },
-                            isPrimary = true
-                        )
-                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Add,
+                        label = "Serie",
+                        onClick = onAddSet
+                    )
 
-                    // Anterior
+                    // Separador visual sutil
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(DarkBorder)
+                    )
+
+                    // Grupo 2: Navegación entre ejercicios
                     TvRemoteActionButton(
                         icon = Icons.Default.SkipPrevious,
                         label = "Anterior",
                         onClick = onPrevExercise
                     )
 
-                    // Siguiente
                     TvRemoteActionButton(
                         icon = Icons.Default.SkipNext,
                         label = "Siguiente",
@@ -1819,25 +1855,42 @@ private fun TvRemoteControlBar(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Girar Pantalla
+                // Grupo 3: Finalización y utilidades de pantalla
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Flag,
+                        label = "Terminar",
+                        contentColor = SuccessGreen,
+                        onClick = onFinishWorkout
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(DarkBorder)
+                    )
+
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
                         onClick = onRotateScreen
                     )
 
-                    // Sonido ON/OFF
                     TvRemoteActionButton(
-                        icon = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                        icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         label = if (isSoundEnabled) "Audio" else "Silencio",
                         onClick = onToggleSound
                     )
 
-                    // Salir
                     TvRemoteActionButton(
                         icon = Icons.Default.Close,
                         label = "Salir",
+                        contentColor = KynectiaOrange,
                         onClick = onDisconnect
                     )
                 }
@@ -1854,49 +1907,71 @@ fun TvRemoteActionButton(
     modifier: Modifier = Modifier,
     shortcutKey: String = "",
     isPrimary: Boolean = false,
-    contentColor: Color? = null
+    contentColor: Color? = null,
+    compact: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
+        targetValue = if (isFocused) 1.04f else 1.0f,
         animationSpec = tween(120),
         label = "btn_scale"
     )
 
+    val containerColor = when {
+        isFocused -> AzulElectrico
+        isPrimary -> Color(0xFF0E2947)
+        else -> DarkSurfaceVariant
+    }
+
+    val borderColor = when {
+        isFocused -> CianTech
+        isPrimary -> AzulElectrico.copy(alpha = 0.85f)
+        else -> DarkBorder
+    }
+
     Surface(
         onClick = onClick,
         modifier = modifier
+            .heightIn(min = if (compact) 32.dp else 36.dp)
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused },
         shape = RoundedCornerShape(10.dp),
-        color = if (isFocused) AzulElectrico else if (isPrimary) Color(0xFF0D253F) else DarkSurfaceVariant,
+        color = containerColor,
         border = androidx.compose.foundation.BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) CianTech else if (isPrimary) AzulElectrico else DarkBorder
+            color = borderColor
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 11.dp,
+                vertical = if (compact) 6.dp else 7.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = if (isFocused) Color.White else (contentColor ?: if (isPrimary) CianTech else TextPrimary),
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(if (compact) 14.dp else 16.dp)
             )
             if (label.isNotBlank()) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (compact) 10.sp else 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isFocused) Color.White else (contentColor ?: TextPrimary)
+                    color = if (isFocused) Color.White else (contentColor ?: TextPrimary),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (shortcutKey.isNotBlank()) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = if (isFocused) Color(0x33000000) else DarkSurface
@@ -1907,7 +1982,9 @@ fun TvRemoteActionButton(
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
-                        color = if (isFocused) Color.White else TextMuted
+                        color = if (isFocused) Color.White else TextMuted,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

@@ -26,6 +26,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.Exercise
+import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.player.ExerciseVideoPlayer
 
@@ -35,6 +36,8 @@ fun ExercisesScreen(
     viewModel: ExercisesViewModel
 ) {
     val state by viewModel.uiState.collectAsState()
+    val isTvConnected by TvCastManager.isTvConnected.collectAsState()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -57,6 +60,15 @@ fun ExercisesScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground),
                 actions = {
+                    if (isTvConnected) {
+                        IconButton(onClick = { TvCastManager.rotateTvScreen(context) }) {
+                            Icon(
+                                Icons.Default.ScreenRotation,
+                                contentDescription = "Girar Pantalla TV",
+                                tint = CianTech
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.loadData() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Recargar", tint = TextPrimary)
                     }

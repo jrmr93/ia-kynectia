@@ -7,15 +7,28 @@ import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.TvLiveWorkoutPayload
 import com.kynectia.app.data.model.TvPairRequest
+import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 object TvCastManager {
     private const val TAG = "TvCastManager"
@@ -25,6 +38,34 @@ object TvCastManager {
     private const val KEY_PAIRED_ATHLETE_NAME = "paired_tv_athlete_name"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Canal conflated para enviar estados en orden estricto sin carreras ni paquetes obsoletos
+    private val stateSendChannel = Channel<Pair<Context, TvLiveWorkoutPayload>>(Channel.CONFLATED)
+    private val clientSequence = AtomicLong(0L)
+
+    // Cliente OkHttp dedicado para SSE con lectura indefinida
+    private val sseOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    init {
+        scope.launch {
+            for ((ctx, payload) in stateSendChannel) {
+                val sessionId = _pairedSessionId.value ?: continue
+                if (!_isTvConnected.value) continue
+                try {
+                    ApiClient.getService(ctx).updateTvState(payload.copy(sessionId = sessionId))
+                } catch (e: Exception) {
+                    Log.w(TAG, "No se pudo actualizar estado en TV: ${e.message}")
+                }
+            }
+        }
+    }
 
     @Volatile
     private var appContext: Context? = null
@@ -61,7 +102,6 @@ object TvCastManager {
         val savedAthleteName = prefs.getString(KEY_PAIRED_ATHLETE_NAME, null)
 
         if (!savedSessionId.isNullOrBlank()) {
-            // Mantener inmediatamente el estado vinculado guardado
             _pairedSessionId.value = savedSessionId
             _pairedPin.value = savedPin
             _pairedAthleteName.value = savedAthleteName
@@ -78,7 +118,6 @@ object TvCastManager {
                         _pairedAthleteName.value = data.pairedAthleteName ?: savedAthleteName
                         _isTvConnected.value = true
 
-                        // Si por algún motivo el servidor no la tiene marcada como paired, la aseguramos con nuestros datos
                         if (!data.isPaired) {
                             val (resolvedName, email, userId) = resolveCurrentUserData(context, savedAthleteName)
                             val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
@@ -95,7 +134,6 @@ object TvCastManager {
                         }
                         Log.i(TAG, "Sesión persistente de TV verificada y sincronizada: $savedSessionId")
                     } else {
-                        // Reasegurar la vinculación en el backend
                         val (resolvedName, email, userId) = resolveCurrentUserData(context, savedAthleteName)
                         val customRoutines = CustomRoutinesStorage(context.applicationContext).getAll()
                         api.pairWithTv(
@@ -110,7 +148,6 @@ object TvCastManager {
                         )
                     }
                 } catch (e: Exception) {
-                    // Mantener la sesión activa localmente. NUNCA auto-desvincular salvo acción manual del usuario.
                     Log.w(TAG, "Sincronizando sesión de TV en segundo plano: ${e.message}")
                     _pairedSessionId.value = savedSessionId
                     _pairedPin.value = savedPin
@@ -209,14 +246,11 @@ object TvCastManager {
             var extractedPin: String? = null
             var extractedSessionId: String? = null
 
-            // Si es JSON
             if (payload.trim().startsWith("{")) {
                 val json = JSONObject(payload)
                 if (json.has("pinCode")) extractedPin = json.getString("pinCode")
                 if (json.has("sessionId")) extractedSessionId = json.getString("sessionId")
             } else if (payload.contains("pin=")) {
-
-                // Si es URL o querystring kynectia://tv-pair?sessionId=...&pin=...
                 val parts = payload.substringAfter("?").split("&")
                 for (p in parts) {
                     val kv = p.split("=")
@@ -270,11 +304,30 @@ object TvCastManager {
         val sessionId = _pairedSessionId.value ?: return
         if (!_isTvConnected.value) return
 
+        val sequenced = payload.copy(
+            sessionId = sessionId,
+            clientSeq = clientSequence.incrementAndGet()
+        )
+        stateSendChannel.trySend(targetContext to sequenced)
+    }
+
+    /**
+     * Limpia el entrenamiento activo en la pantalla TV conservando la vinculación de la cuenta.
+     */
+    fun resetWorkout(context: Context? = null) {
+        val targetContext = context?.applicationContext ?: appContext ?: return
+        val sessionId = _pairedSessionId.value ?: return
+        if (!_isTvConnected.value) return
+
+        // Vaciar cualquier estado pendiente en el canal antes de limpiar
+        while (stateSendChannel.tryReceive().isSuccess) { /* drenar */ }
+        clientSequence.set(0L)
+
         scope.launch {
             try {
-                ApiClient.getService(targetContext).updateTvState(payload.copy(sessionId = sessionId))
+                ApiClient.getService(targetContext).resetTvWorkout(sessionId)
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudo actualizar estado en TV: ${e.message}")
+                Log.w(TAG, "No se pudo limpiar entrenamiento en TV: ${e.message}")
             }
         }
     }
@@ -300,7 +353,7 @@ object TvCastManager {
         _errorMessage.value = null
     }
 
-    suspend fun consumePendingCommands(context: Context? = null): List<com.kynectia.app.data.model.TvRemoteCommandItem> {
+    suspend fun consumePendingCommands(context: Context? = null): List<TvRemoteCommandItem> {
         val targetContext = context?.applicationContext ?: appContext ?: return emptyList()
         val sessionId = _pairedSessionId.value ?: return emptyList()
         if (!_isTvConnected.value) return emptyList()
@@ -314,6 +367,82 @@ object TvCastManager {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /**
+     * Escucha comandos del control remoto de la TV en tiempo real mediante Server-Sent Events (SSE).
+     * Se reconecta automáticamente mientras la corrutina esté activa.
+     */
+    suspend fun streamCommands(
+        context: Context,
+        onCommand: suspend (TvRemoteCommandItem) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val ctx = context.applicationContext
+        while (currentCoroutineContext().isActive) {
+            val sessionId = _pairedSessionId.value
+            if (!_isTvConnected.value || sessionId.isNullOrBlank()) {
+                delay(1000)
+                continue
+            }
+
+            val baseUrl = SessionManager.getInstance(ctx).baseUrl.trimEnd('/')
+            val url = "$baseUrl/tv/commands/stream/$sessionId"
+            var call: okhttp3.Call? = null
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "text/event-stream")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                call = sseOkHttpClient.newCall(request)
+                call.execute().use { response ->
+                    if (!response.isSuccessful || response.body == null) {
+                        delay(1500)
+                        return@use
+                    }
+                    val reader = BufferedReader(InputStreamReader(response.body!!.byteStream()))
+                    var eventName = ""
+                    val dataBuilder = StringBuilder()
+                    while (currentCoroutineContext().isActive) {
+                        val line = reader.readLine() ?: break
+                        when {
+                            line.startsWith("event:") -> {
+                                eventName = line.removePrefix("event:").trim()
+                            }
+                            line.startsWith("data:") -> {
+                                if (dataBuilder.isNotEmpty()) dataBuilder.append('\n')
+                                dataBuilder.append(line.removePrefix("data:").trim())
+                            }
+                            line.isBlank() -> {
+                                if (eventName == "command" && dataBuilder.isNotEmpty()) {
+                                    try {
+                                        val json = JSONObject(dataBuilder.toString())
+                                        val cmd = TvRemoteCommandItem(
+                                            id = json.optString("id", ""),
+                                            command = json.optString("command", ""),
+                                            timestamp = json.optLong("timestamp", 0L)
+                                        )
+                                        if (cmd.command.isNotBlank()) {
+                                            onCommand(cmd)
+                                        }
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Error parseando comando SSE: ${e.message}")
+                                    }
+                                }
+                                eventName = ""
+                                dataBuilder.setLength(0)
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                call?.cancel()
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "SSE comandos reconectando: ${e.message}")
+            }
+            delay(1500)
         }
     }
 

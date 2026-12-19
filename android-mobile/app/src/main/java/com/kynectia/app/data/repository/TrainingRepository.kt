@@ -5,6 +5,8 @@ import android.util.Log
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.api.MockDataProvider
 import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.local.ActiveSessionInfo
+import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.*
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +58,7 @@ class TrainingRepository(private val context: Context) {
     }
 
     init {
+        ActiveSessionManager.initialize(context)
         // Si el usuario inició sesión offline con token mock, inicializar en modo offline
         if (sessionManager.authToken?.startsWith("mock_") == true) {
             _isOfflineOrFallback.value = true
@@ -290,6 +293,107 @@ class TrainingRepository(private val context: Context) {
 
     fun saveWorkoutResult(result: WorkoutSummaryResult) {
         _completedWorkoutsHistory.value = _completedWorkoutsHistory.value + result
+    }
+
+    suspend fun startWorkoutSession(routineId: Int, routineName: String): ActiveSessionInfo = withContext(Dispatchers.IO) {
+        ActiveSessionManager.startSession(routineId, routineName)
+        try {
+            val user = sessionManager.getUserProfile()
+            val res = api.startWorkoutSession(
+                StartWorkoutSessionRequest(
+                    userId = user?.id,
+                    routineId = routineId,
+                    routineName = routineName,
+                    source = "mobile"
+                )
+            )
+            if (res.success && res.data != null) {
+                ActiveSessionManager.updateBackendSessionId(res.data.id)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo sincronizar inicio de sesión con backend: ${e.message}")
+        }
+        return@withContext ActiveSessionManager.activeSession.value!!
+    }
+
+    suspend fun finishWorkoutSession(
+        summary: WorkoutSummaryResult,
+        sets: List<CompletedSetItemPayload>
+    ) = withContext(Dispatchers.IO) {
+        _completedWorkoutsHistory.value = _completedWorkoutsHistory.value + summary
+        val active = ActiveSessionManager.activeSession.value
+        try {
+            val user = sessionManager.getUserProfile()
+            api.finishWorkoutSession(
+                FinishWorkoutSessionRequest(
+                    userId = user?.id,
+                    sessionId = active?.backendSessionId,
+                    routineId = summary.routineId,
+                    routineName = summary.routineName,
+                    coverImageUrl = summary.coverImageUrl,
+                    durationSeconds = summary.totalDurationSeconds,
+                    totalSetsCompleted = summary.totalSetsCompleted,
+                    totalVolumeKg = summary.totalVolumeKg,
+                    source = "mobile",
+                    sets = sets
+                )
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo guardar la sesión en backend: ${e.message}")
+        } finally {
+            ActiveSessionManager.clearSession()
+        }
+    }
+
+    suspend fun deleteWorkoutSession(sessionId: Int): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val user = sessionManager.getUserProfile()
+            val res = api.deleteWorkoutSession(sessionId = sessionId, userId = user?.id)
+            return@withContext res.success
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo eliminar la sesión $sessionId: ${e.message}")
+            return@withContext false
+        }
+    }
+
+    suspend fun cancelWorkoutSession() = withContext(Dispatchers.IO) {
+        val active = ActiveSessionManager.activeSession.value
+        try {
+            val user = sessionManager.getUserProfile()
+            api.cancelWorkoutSession(
+                CancelWorkoutSessionRequest(
+                    userId = user?.id,
+                    sessionId = active?.backendSessionId
+                )
+            )
+        } catch (_: Exception) {}
+        ActiveSessionManager.clearSession()
+    }
+
+    suspend fun getLastExerciseLogs(): Map<String, LastExercisePerformance> = withContext(Dispatchers.IO) {
+        try {
+            val user = sessionManager.getUserProfile()
+            val res = api.getLastExerciseLogs(userId = user?.id)
+            if (res.success && res.data != null) {
+                return@withContext res.data.associateBy { it.exercise_name }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudieron obtener últimos rendimientos: ${e.message}")
+        }
+        return@withContext emptyMap()
+    }
+
+    suspend fun getWorkoutHistory(): List<WorkoutHistoryItem> = withContext(Dispatchers.IO) {
+        try {
+            val user = sessionManager.getUserProfile()
+            val res = api.getWorkoutHistory(userId = user?.id, page = 1, limit = 50)
+            if (res.success && res.data != null) {
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo obtener historial de entrenamientos: ${e.message}")
+        }
+        return@withContext emptyList()
     }
 
     fun getSessionManager(): SessionManager = sessionManager

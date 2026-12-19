@@ -152,4 +152,50 @@ class TvTrainingRepository(private val context: Context) {
 
         return@withContext existing
     }
+
+    suspend fun getLastExerciseLogs(): Map<String, TvLastExercisePerformance> = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getLastExerciseLogs()
+            }
+            if (response?.success == true && response.data != null) {
+                return@withContext response.data.associateBy { it.exercise_name }
+            }
+        } catch (_: Exception) {}
+        return@withContext emptyMap()
+    }
+
+    suspend fun finishWorkoutSession(request: TvFinishWorkoutSessionRequest): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.finishWorkoutSession(request)
+            }
+            return@withContext response?.success == true
+        } catch (_: Exception) {
+            return@withContext false
+        }
+    }
+
+    suspend fun getUserWorkoutHistory(userId: Int? = null): List<TvWorkoutHistoryItem> = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getWorkoutHistory(userId = userId)
+            }
+            if (response?.success == true && response.data != null) {
+                return@withContext response.data
+            }
+        } catch (_: Exception) {}
+        return@withContext emptyList()
+    }
+
+    suspend fun deleteWorkoutSession(id: Int, userId: Int? = null): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.deleteWorkoutSession(id = id, userId = userId)
+            }
+            return@withContext response?.success == true
+        } catch (_: Exception) {
+            return@withContext false
+        }
+    }
 }
