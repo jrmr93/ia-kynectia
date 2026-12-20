@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../../database/pool';
 import { env } from '../../config/env';
 import { recordAuditLog } from '../../utils/logger';
+import { PlansService } from '../plans/plans.service';
 
 export class AuthService {
   static async login(email: string, password: string, ipAddress?: string, userAgent?: string) {
@@ -41,6 +42,7 @@ export class AuthService {
           env.JWT_SECRET,
           { expiresIn: env.JWT_EXPIRES_IN as any }
         );
+        const subscription = await PlansService.getUserSubscriptionEntitlements(user.id);
         return {
           token,
           user: {
@@ -51,7 +53,10 @@ export class AuthService {
             fitnessGoal: user.fitness_goal,
             heightCm: user.height_cm ? parseFloat(user.height_cm) : null,
             weightKg: user.weight_kg ? parseFloat(user.weight_kg) : null,
-            planName: user.plan_name || 'Plan Starter',
+            planName: subscription.planName,
+            billingCycle: subscription.billingCycle,
+            badgeTier: subscription.badgeTier,
+            subscription,
           },
         };
       }

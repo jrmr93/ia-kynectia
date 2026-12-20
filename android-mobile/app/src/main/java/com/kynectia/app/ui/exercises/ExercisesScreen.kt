@@ -1,5 +1,6 @@
 package com.kynectia.app.ui.exercises
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,9 +8,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,18 +20,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.Exercise
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.player.ExerciseVideoPlayer
+import com.kynectia.app.utils.VideoThumbnailManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +69,7 @@ fun ExercisesScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground),
                 actions = {
+                    SubscriptionPlanBadge(modifier = Modifier.padding(end = 4.dp))
                     if (isTvConnected) {
                         IconButton(onClick = { TvCastManager.rotateTvScreen(context) }) {
                             Icon(
@@ -209,8 +219,24 @@ fun ExerciseCard(
         ) {
             val context = LocalContext.current
             val resolvedVideoUrl = ApiClient.resolveMediaUrl(context, exercise.demo_video_url)
-            val resolvedImageUrl = ApiClient.resolveMediaUrl(context, exercise.demo_image_url)
+            val capturedThumb = VideoThumbnailManager.capturedThumbnails[exercise.id]
+            val resolvedImageUrl = VideoThumbnailManager.resolveEffectiveImageUrl(
+                context = context,
+                exerciseId = exercise.id,
+                demoImageUrl = exercise.demo_image_url ?: capturedThumb
+            )
             val hasVideo = !resolvedVideoUrl.isNullOrBlank()
+
+            LaunchedEffect(exercise.id, exercise.demo_image_url, exercise.demo_video_url) {
+                if (exercise.demo_image_url.isNullOrBlank() && !exercise.demo_video_url.isNullOrBlank()) {
+                    VideoThumbnailManager.ensureThumbnailFromVideo(
+                        context = context,
+                        exerciseId = exercise.id,
+                        demoImageUrl = exercise.demo_image_url,
+                        demoVideoUrl = exercise.demo_video_url
+                    )
+                }
+            }
 
             Box(
                 modifier = Modifier
@@ -296,111 +322,592 @@ fun ExerciseCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExerciseDetailDialog(
     exercise: Exercise,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
-            shape = RoundedCornerShape(20.dp)
+    val context = LocalContext.current
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+    val features = subscription.features
+
+    val resolvedVideoUrl = ApiClient.resolveMediaUrl(context, exercise.demo_video_url)
+    val capturedThumb = VideoThumbnailManager.capturedThumbnails[exercise.id]
+    val resolvedImageUrl = VideoThumbnailManager.resolveEffectiveImageUrl(
+        context = context,
+        exerciseId = exercise.id,
+        demoImageUrl = exercise.demo_image_url ?: capturedThumb
+    )
+
+    LaunchedEffect(exercise.id, exercise.demo_image_url, exercise.demo_video_url) {
+        if (exercise.demo_image_url.isNullOrBlank() && !exercise.demo_video_url.isNullOrBlank()) {
+            VideoThumbnailManager.ensureThumbnailFromVideo(
+                context = context,
+                exerciseId = exercise.id,
+                demoImageUrl = exercise.demo_image_url,
+                demoVideoUrl = exercise.demo_video_url
+            )
+        }
+    }
+
+    val difficultyLabel = when (exercise.difficulty_level.lowercase()) {
+        "beginner" -> "Principiante"
+        "advanced" -> "Avanzado"
+        else -> "Intermedio"
+    }
+    val difficultyColor = when (exercise.difficulty_level.lowercase()) {
+        "beginner" -> SuccessGreen
+        "advanced" -> CalorieOrange
+        else -> CianTech
+    }
+    val typeLabel = when (exercise.exercise_type.lowercase()) {
+        "cardio" -> "Cardio"
+        "flexibility" -> "Flexibilidad / Core"
+        "hiit" -> "HIIT Metabólico"
+        "plyometric" -> "Pliometría"
+        else -> "Fuerza / Hipertrofia"
+    }
+    val equipmentNames = exercise.resolvedEquipmentNames()
+    val secondaryMuscles = exercise.secondary_muscles.map { it.name }.filter { it.isNotBlank() }
+
+    val parsedSteps = remember(exercise.execution_instructions) {
+        (exercise.execution_instructions ?: "")
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { it.replace(Regex("^\\d+[\\.\\)]\\s*"), "") }
+    }
+
+    val parsedSafetyTips = remember(exercise.safety_recommendations) {
+        (exercise.safety_recommendations ?: "")
+            .split("\n")
+            .map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotBlank() }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = DarkBackground
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                val context = LocalContext.current
-                val resolvedVideoUrl = ApiClient.resolveMediaUrl(context, exercise.demo_video_url)
-                val resolvedImageUrl = ApiClient.resolveMediaUrl(context, exercise.demo_image_url)
-
-                if (!resolvedVideoUrl.isNullOrBlank()) {
-                    ExerciseVideoPlayer(
-                        videoUrl = resolvedVideoUrl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = onDismiss) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Volver",
+                                    tint = TextPrimary
+                                )
+                            }
+                        },
+                        title = {
+                            Column {
+                                Text(
+                                    text = "FICHA TÉCNICA",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    color = CianTech,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = exercise.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        actions = {
+                            SubscriptionPlanBadge(
+                                modifier = Modifier.padding(end = 12.dp),
+                                subscription = subscription
+                            )
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
                     )
-                } else if (!resolvedImageUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = resolvedImageUrl,
-                        contentDescription = exercise.name,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-
-                Text(
-                    text = exercise.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-
-                exercise.primary_muscle_name?.let {
-                    Text(
-                        text = "🎯 Músculo Principal: $it",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KynectiaLime
-                    )
-                }
-
-                if (exercise.equipment_names.isNotEmpty()) {
-                    Text(
-                        text = "🏋️ Equipamiento: ${exercise.equipment_names.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-
-                HorizontalDivider(color = DarkBorder)
-
-                Text(
-                    text = "Instrucciones de Ejecución:",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-
-                Text(
-                    text = exercise.execution_instructions ?: "Sigue el rango de movimiento controlado respetando la técnica biomecánica adecuada.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
-
-                if (!exercise.safety_recommendations.isNullOrBlank()) {
+                },
+                bottomBar = {
                     Surface(
-                        color = Color(0x33FF5E3A),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        color = DarkSurface,
+                        border = BorderStroke(1.dp, DarkBorder)
                     ) {
-                        Text(
-                            text = "⚠️ Seguridad: ${exercise.safety_recommendations}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFFFB4A1),
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Button(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .height(48.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KynectiaLime,
+                                contentColor = Blanco
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "CERRAR FICHA",
+                                fontFamily = Exo2,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
                     }
-                }
-
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117)),
-                    shape = RoundedCornerShape(10.dp)
+                },
+                containerColor = DarkBackground
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("CERRAR", fontWeight = FontWeight.Bold)
+                    // 1. PANEL MULTIMEDIA HERO (Video o Imagen Demostrativa con control de plan)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(230.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = DarkSurface,
+                        border = BorderStroke(1.dp, DarkBorder)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (!resolvedVideoUrl.isNullOrBlank() && features.allowVideoPlayback) {
+                                ExerciseVideoPlayer(
+                                    videoUrl = resolvedVideoUrl,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else if (!resolvedImageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = resolvedImageUrl,
+                                    contentDescription = exercise.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                if (!resolvedVideoUrl.isNullOrBlank() && !features.allowVideoPlayback) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xD908142C),
+                                        border = BorderStroke(1.dp, CalorieOrange.copy(alpha = 0.7f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Lock,
+                                                contentDescription = null,
+                                                tint = CalorieOrange,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Reproducción de video bloqueada en ${subscription.planName}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Blanco,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        Icons.Default.FitnessCenter,
+                                        contentDescription = null,
+                                        tint = CianTech.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(56.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "Sin vista previa multimedia",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. PANEL DE TÍTULO Y RESUMEN
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = DarkSurface,
+                        border = BorderStroke(1.dp, DarkBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = exercise.name,
+                                fontFamily = Exo2,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 20.sp,
+                                color = TextPrimary
+                            )
+                            if (!exercise.description.isNullOrBlank()) {
+                                Text(
+                                    text = exercise.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary,
+                                    lineHeight = 20.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. CUADRÍCULA 2x2 DE PANELES DE METADATOS
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExerciseGridMetricPanel(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.AccessibilityNew,
+                                accentColor = CianTech,
+                                label = "MÚSCULO PRINCIPAL",
+                                value = exercise.primary_muscle_name ?: "General"
+                            )
+                            ExerciseGridMetricPanel(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.Speed,
+                                accentColor = difficultyColor,
+                                label = "DIFICULTAD",
+                                value = difficultyLabel
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExerciseGridMetricPanel(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.Bolt,
+                                accentColor = KynectiaLime,
+                                label = "TIPO",
+                                value = typeLabel
+                            )
+                            ExerciseGridMetricPanel(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.FitnessCenter,
+                                accentColor = CalorieOrange,
+                                label = "IMPLEMENTOS",
+                                value = if (equipmentNames.isNotEmpty()) equipmentNames.joinToString(", ") else "Peso corporal"
+                            )
+                        }
+                    }
+
+                    // 4. PANEL DE MÚSCULOS SECUNDARIOS / SINÉRGICOS (si existen)
+                    if (secondaryMuscles.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = DarkSurface,
+                            border = BorderStroke(1.dp, DarkBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Hub,
+                                        contentDescription = null,
+                                        tint = CianTech,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "MÚSCULOS SECUNDARIOS / SINÉRGICOS",
+                                        fontFamily = Exo2,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = CianTech,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(secondaryMuscles) { mName ->
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = DarkSurfaceVariant,
+                                            border = BorderStroke(1.dp, DarkBorder)
+                                        ) {
+                                            Text(
+                                                text = mName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. PANEL DE INSTRUCCIONES PASO A PASO (controlado por plan)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = DarkSurface,
+                        border = BorderStroke(1.dp, DarkBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.FormatListNumbered,
+                                    contentDescription = null,
+                                    tint = CianTech,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "INSTRUCCIONES PASO A PASO",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = CianTech,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+
+                            if (!features.allowInstructions) {
+                                LockedFeatureBanner(
+                                    message = "Las instrucciones paso a paso no están habilitadas en ${subscription.planName}."
+                                )
+                            } else if (parsedSteps.isNotEmpty()) {
+                                parsedSteps.forEachIndexed { idx, stepText ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = DarkSurfaceVariant.copy(alpha = 0.65f),
+                                        border = BorderStroke(0.8.dp, DarkBorder)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = KynectiaLime,
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = "${idx + 1}",
+                                                        color = Blanco,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = stepText,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = TextPrimary,
+                                                lineHeight = 20.sp,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "Sigue el rango de movimiento controlado respetando la técnica biomecánica adecuada.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    // 6. PANEL DE RECOMENDACIONES DE SEGURIDAD Y TIPS (controlado por plan)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (features.allowSafetyRecommendations) Color(0x1CF59E0B) else DarkSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (features.allowSafetyRecommendations) CalorieOrange.copy(alpha = 0.45f) else DarkBorder
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Shield,
+                                    contentDescription = null,
+                                    tint = CalorieOrange,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "RECOMENDACIONES DE SEGURIDAD Y TIPS",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = CalorieOrange,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+
+                            if (!features.allowSafetyRecommendations) {
+                                LockedFeatureBanner(
+                                    message = "Las recomendaciones de seguridad y tips posturales están disponibles en planes superiores."
+                                )
+                            } else if (parsedSafetyTips.isNotEmpty()) {
+                                parsedSafetyTips.forEach { tip ->
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = CalorieOrange,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(15.dp)
+                                        )
+                                        Text(
+                                            text = tip,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            lineHeight = 20.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "Mantén la columna neutra, el core activado y controla cada fase del movimiento.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseGridMetricPanel(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    accentColor: Color,
+    label: String,
+    value: String
+) {
+    Surface(
+        modifier = modifier.heightIn(min = 96.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = DarkSurface,
+        border = BorderStroke(1.dp, DarkBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = label,
+                    fontFamily = Exo2,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    color = TextMuted,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun LockedFeatureBanner(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = DarkSurfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, CalorieOrange.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = CalorieOrange,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

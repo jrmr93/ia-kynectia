@@ -5,6 +5,7 @@ import { pool } from '../../database/pool';
 import { sendSuccess } from '../../utils/response';
 import { syncManager } from '../../utils/syncManager';
 import { TvService } from '../tv/tv.routes';
+import { PlansService } from '../plans/plans.service';
 
 const router = Router();
 
@@ -37,7 +38,8 @@ router.get('/status', async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Consultar estado en tiempo real en PostgreSQL
+    // 3. Consultar estado y suscripción/permisos del plan en tiempo real en PostgreSQL
+    let subscription: any = null;
     if (checkedUserId && !isNaN(checkedUserId)) {
       const { rows } = await pool.query(
         'SELECT id, is_active FROM users WHERE id = $1 AND deleted_at IS NULL;',
@@ -48,6 +50,7 @@ router.get('/status', async (req: Request, res: Response) => {
       } else {
         isUserActive = true;
       }
+      subscription = await PlansService.getUserSubscriptionEntitlements(checkedUserId);
     }
 
     sendSuccess(
@@ -56,6 +59,7 @@ router.get('/status', async (req: Request, res: Response) => {
         ...versions,
         isUserActive,
         checkedUserId,
+        subscription,
         serverTime: Date.now(),
       },
       'Estado de sincronización y usuario obtenido.'

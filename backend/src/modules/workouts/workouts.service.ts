@@ -2,6 +2,7 @@ import { pool, withTransaction } from '../../database/pool';
 import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
 import { syncManager } from '../../utils/syncManager';
+import { PlansService } from '../plans/plans.service';
 
 export interface WorkoutFilterOptions {
   search?: string;
@@ -104,7 +105,9 @@ export class WorkoutsService {
                    'difficulty_level', e.difficulty_level,
                    'exercise_type', e.exercise_type,
                    'demo_image_url', e.demo_image_url,
-                   'demo_video_url', e.demo_video_url
+                   'demo_video_url', e.demo_video_url,
+                   'execution_instructions', e.execution_instructions,
+                   'safety_recommendations', e.safety_recommendations
                  ) ORDER BY re.sequence_order ASC
                )
                FROM routine_exercises re
@@ -144,7 +147,8 @@ export class WorkoutsService {
       SELECT re.id, re.sequence_order, re.sets, re.reps, re.duration_seconds,
              re.rest_seconds, re.recommended_weight_kg, re.specific_instructions,
              e.id as exercise_id, e.name as exercise_name, e.difficulty_level,
-             e.exercise_type, e.demo_image_url, e.demo_video_url
+             e.exercise_type, e.demo_image_url, e.demo_video_url,
+             e.execution_instructions, e.safety_recommendations
       FROM routine_exercises re
       JOIN exercises e ON re.exercise_id = e.id
       WHERE re.routine_id = $1
@@ -370,6 +374,16 @@ export class WorkoutsService {
       };
     }
 
+    // Validar límite semanal de entrenamientos configurado en el plan del usuario
+    const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+    const maxWeekly = entitlements.features.maxWeeklyWorkouts;
+    if (maxWeekly !== null && entitlements.usage.weeklyWorkoutsUsed >= maxWeekly) {
+      throw {
+        statusCode: 403,
+        message: `Has alcanzado el límite semanal de ${maxWeekly} entrenamiento(s) de tu plan "${entitlements.planName}". Actualiza tu suscripción para continuar entrenando esta semana.`,
+      };
+    }
+
     let coverImage = dto.coverImageUrl || null;
     if (!coverImage && dto.routineId) {
       const { rows: rRows } = await pool.query(
@@ -554,21 +568,41 @@ export class WorkoutsService {
     return rows;
   }
 
-  static async getUserHistory(userId: number, page: number = 1, limit: number = 20) {
-    const offset = (page - 1) * limit;
-    const countQuery = `SELECT COUNT(*)::int as total FROM workout_sessions WHERE user_id = $1 AND status = 'completed';`;
-    const { rows: countRows } = await pool.query(countQuery, [userId]);
+  static async getUserHistory(
+    userId: number,
+    page: number = 1,
+    limit: number = 200,
+    date?: string,
+    month?: string
+  ) {
+    const safeLimit = Math.min(500, Math.max(1, limit));
+    const offset = (Math.max(1, page) - 1) * safeLimit;
+
+    const conditions: string[] = [`user_id = $1`, `status = 'completed'`];
+    const params: any[] = [userId];
+
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      params.push(date.trim());
+      conditions.push(`to_char(COALESCE(ended_at, started_at, created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') = $${params.length}`);
+    } else if (month && /^\d{4}-\d{2}$/.test(month.trim())) {
+      params.push(month.trim());
+      conditions.push(`to_char(COALESCE(ended_at, started_at, created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM') = $${params.length}`);
+    }
+
+    const whereClause = `WHERE ${conditions.join(' AND ')}`;
+    const countQuery = `SELECT COUNT(*)::int as total FROM workout_sessions ${whereClause};`;
+    const { rows: countRows } = await pool.query(countQuery, params);
     const total = countRows[0].total;
 
     const sessionsQuery = `
       SELECT id, user_id, routine_id, routine_name, cover_image_url, status, started_at, ended_at,
              duration_seconds, total_volume_kg, total_sets_completed, total_exercises_completed, source, notes, created_at
       FROM workout_sessions
-      WHERE user_id = $1 AND status = 'completed'
+      ${whereClause}
       ORDER BY created_at DESC
-      LIMIT $2 OFFSET $3;
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2};
     `;
-    const { rows: sessions } = await pool.query(sessionsQuery, [userId, limit, offset]);
+    const { rows: sessions } = await pool.query(sessionsQuery, [...params, safeLimit, offset]);
 
     const sessionIds = sessions.map((s) => s.id);
     let setsBySession: Record<number, any[]> = {};
@@ -623,9 +657,9 @@ export class WorkoutsService {
       data,
       pagination: {
         page,
-        limit,
+        limit: safeLimit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.ceil(total / safeLimit),
       },
     };
   }
@@ -636,9 +670,11 @@ export class WorkoutsService {
     userId?: number;
     status?: string;
     search?: string;
+    date?: string;
+    month?: string;
   }) {
     const page = Math.max(1, options.page || 1);
-    const limit = Math.min(100, Math.max(1, options.limit || 20));
+    const limit = Math.min(500, Math.max(1, options.limit || 20));
     const offset = (page - 1) * limit;
 
     const conditions: string[] = ['1=1'];
@@ -658,6 +694,18 @@ export class WorkoutsService {
       params.push(`%${options.search.trim().toLowerCase()}%`);
       conditions.push(
         `(LOWER(ws.routine_name) LIKE $${params.length} OR LOWER(u.full_name) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`
+      );
+    }
+
+    if (options.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date.trim())) {
+      params.push(options.date.trim());
+      conditions.push(
+        `to_char(COALESCE(ws.started_at, ws.ended_at, ws.created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') = $${params.length}`
+      );
+    } else if (options.month && /^\d{4}-\d{2}$/.test(options.month.trim())) {
+      params.push(options.month.trim());
+      conditions.push(
+        `to_char(COALESCE(ws.started_at, ws.ended_at, ws.created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM') = $${params.length}`
       );
     }
 

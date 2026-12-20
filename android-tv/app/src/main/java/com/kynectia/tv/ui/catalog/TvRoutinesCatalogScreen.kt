@@ -32,17 +32,23 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.kynectia.tv.data.TvApiClient
+import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.common.TvBrandLogo
 import com.kynectia.tv.ui.workout.TvRemoteActionButton
+import com.kynectia.tv.utils.TvVideoThumbnailManager
 
 @Composable
 fun TvRoutinesCatalogScreen(
@@ -72,6 +78,7 @@ fun TvRoutinesCatalogScreen(
     onOpenCompanionStandby: () -> Unit = {},
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleTheme: () -> Unit = {},
     onDismissOfflineWarning: () -> Unit = {},
     onPromptSignOut: () -> Unit = {},
     onConfirmSignOut: () -> Unit = {},
@@ -79,6 +86,22 @@ fun TvRoutinesCatalogScreen(
 ) {
     var activeRoutine by remember(routines) {
         mutableStateOf(routines.firstOrNull())
+    }
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    var pendingRoutineToStart by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var planLimitNotice by remember { mutableStateOf<String?>(null) }
+
+    val handleStartRequest: (WorkoutRoutine) -> Unit = { routine ->
+        if (activeSessionRoutine != null) {
+            onStartRoutine(routine)
+        } else {
+            val maxWeekly = subscription.features.maxWeeklyWorkouts
+            if (isPaired && !TvTrainingRepository.isLocalOnlyMode.value && maxWeekly != null && subscription.usage.weeklyWorkoutsUsed >= maxWeekly) {
+                planLimitNotice = "Has alcanzado el límite semanal de $maxWeekly entrenamiento(s) de tu plan ${subscription.planName} (${subscription.usage.weeklyWorkoutsUsed}/$maxWeekly esta semana)."
+            } else {
+                pendingRoutineToStart = routine
+            }
+        }
     }
 
     val filterOptions = remember {
@@ -118,13 +141,14 @@ fun TvRoutinesCatalogScreen(
                 firstCardFocusRequester = firstCardFocusRequester,
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
-                onStartRoutine = onStartRoutine,
+                onStartRoutine = handleStartRequest,
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = onRotateScreen,
                 onToggleSound = onToggleSound,
+                onToggleTheme = onToggleTheme,
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -142,16 +166,149 @@ fun TvRoutinesCatalogScreen(
                 firstCardFocusRequester = firstCardFocusRequester,
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
-                onStartRoutine = onStartRoutine,
+                onStartRoutine = handleStartRequest,
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = onRotateScreen,
                 onToggleSound = onToggleSound,
+                onToggleTheme = onToggleTheme,
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
+        }
+
+        // CONFIRMACIÓN ANTES DE EMPEZAR UN ENTRENAMIENTO EN TV
+        if (pendingRoutineToStart != null) {
+            val targetRoutine = pendingRoutineToStart!!
+            val confirmFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(targetRoutine.id) {
+                kotlinx.coroutines.delay(100)
+                try { confirmFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+            Dialog(
+                onDismissRequest = { pendingRoutineToStart = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = DarkSurface,
+                    border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f)),
+                    modifier = Modifier.widthIn(min = 380.dp, max = 500.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.PlayCircle, contentDescription = null, tint = CianTech, modifier = Modifier.size(28.dp))
+                            Text(
+                                text = "¿Iniciar entrenamiento?",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary
+                            )
+                        }
+                        Text(
+                            text = "Vas a comenzar \"${targetRoutine.name}\" (${targetRoutine.exercises.size} ejercicio(s) • ${targetRoutine.estimated_duration_minutes} min aprox.).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                        subscription.features.maxWeeklyWorkouts?.let { limit ->
+                            if (isPaired) {
+                                Text(
+                                    text = "Sesiones esta semana: ${subscription.usage.weeklyWorkoutsUsed} / $limit (${subscription.planName})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CianTech
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.Close,
+                                label = "Cancelar",
+                                onClick = { pendingRoutineToStart = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TvRemoteActionButton(
+                                icon = Icons.Default.PlayArrow,
+                                label = "Comenzar",
+                                isPrimary = true,
+                                onClick = {
+                                    val r = targetRoutine
+                                    pendingRoutineToStart = null
+                                    onStartRoutine(r)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(confirmFocusRequester)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // AVISO DE LÍMITE DE SUSCRIPCIÓN
+        if (planLimitNotice != null) {
+            val okFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(planLimitNotice) {
+                kotlinx.coroutines.delay(100)
+                try { okFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+            Dialog(
+                onDismissRequest = { planLimitNotice = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = DarkSurface,
+                    border = BorderStroke(1.5.dp, KynectiaOrange.copy(alpha = 0.75f)),
+                    modifier = Modifier.widthIn(min = 380.dp, max = 500.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(28.dp))
+                            Text(
+                                text = "Límite del plan",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary
+                            )
+                        }
+                        Text(
+                            text = planLimitNotice!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Check,
+                            label = "Entendido",
+                            isPrimary = true,
+                            onClick = { planLimitNotice = null },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(okFocusRequester)
+                        )
+                    }
+                }
+            }
         }
 
         // BLOQUEO: NO SE PUEDE SELECCIONAR OTRA RUTINA SI HAY UNA EN CURSO
@@ -193,6 +350,59 @@ fun TvRoutinesCatalogScreen(
     }
 }
 
+@Composable
+private fun TvSubscriptionTierPill() {
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val tier = subscription.badgeTier.lowercase()
+    val label = when (tier) {
+        "vip" -> "VIP"
+        "pro" -> "PRO"
+        else -> "FREE"
+    }
+    val accentColor = when (tier) {
+        "vip" -> Color(0xFFF59E0B)
+        "pro" -> CianTech
+        else -> TextSecondary
+    }
+    val bgColor = when (tier) {
+        "vip" -> Color(0x2EF59E0B)
+        "pro" -> Color(0x2E2563EB)
+        else -> DarkSurfaceVariant
+    }
+    val icon = when (tier) {
+        "vip" -> Icons.Default.Star
+        "pro" -> Icons.Default.Verified
+        else -> Icons.Default.Shield
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = subscription.planName,
+                tint = accentColor,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                color = accentColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
 /**
  * DISEÑO RESPONSIVO PARA ORIENTACIÓN VERTICAL (9:16)
  */
@@ -217,6 +427,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onOpenCompanionStandby: () -> Unit,
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleTheme: () -> Unit = {},
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -270,8 +481,12 @@ private fun TvRoutinesCatalogVerticalContent(
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 180.dp)
+                        modifier = Modifier.widthIn(max = 140.dp)
                     )
+                    if (isPaired) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TvSubscriptionTierPill()
+                    }
                 }
             }
         }
@@ -316,6 +531,14 @@ private fun TvRoutinesCatalogVerticalContent(
                 label = "Girar",
                 onClick = onRotateScreen,
                 compact = true,
+                modifier = Modifier.weight(0.8f)
+            )
+
+            TvRemoteActionButton(
+                icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                onClick = onToggleTheme,
+                compact = true,
                 modifier = Modifier.weight(0.85f)
             )
 
@@ -324,7 +547,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 label = if (isSoundEnabled) "Audio" else "Mute",
                 onClick = onToggleSound,
                 compact = true,
-                modifier = Modifier.weight(0.85f)
+                modifier = Modifier.weight(0.8f)
             )
 
             if (isPaired) {
@@ -510,6 +733,22 @@ private fun TvRoutinesCatalogVerticalContent(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             itemsIndexed(routine.exercises) { idx, ex ->
+                                val ctx = LocalContext.current
+                                val capturedThumb = TvVideoThumbnailManager.capturedThumbnails[ex.exercise_id]
+                                val thumbModel = TvVideoThumbnailManager.resolveEffectiveImageUrl(
+                                    exerciseId = ex.exercise_id,
+                                    demoImageUrl = ex.demo_image_url ?: capturedThumb
+                                )
+                                LaunchedEffect(ex.exercise_id, ex.demo_image_url, ex.demo_video_url) {
+                                    if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                                        TvVideoThumbnailManager.ensureThumbnailFromVideo(
+                                            context = ctx,
+                                            exerciseId = ex.exercise_id,
+                                            demoImageUrl = ex.demo_image_url,
+                                            demoVideoUrl = ex.demo_video_url
+                                        )
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = DarkSurfaceVariant,
@@ -522,6 +761,17 @@ private fun TvRoutinesCatalogVerticalContent(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (!thumbModel.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = thumbModel,
+                                                contentDescription = ex.exercise_name,
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(6.dp)),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
                                         Text(
                                             text = "#${idx + 1} ${ex.exercise_name ?: "Ejercicio"}",
                                             fontWeight = FontWeight.Bold,
@@ -624,6 +874,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onOpenCompanionStandby: () -> Unit,
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleTheme: () -> Unit = {},
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -655,19 +906,19 @@ private fun TvRoutinesCatalogHorizontalContent(
 
                 // Chip unificado de estado + cuenta conectada (evita desbordamiento de 2 badges redundantes)
                 val statusColor = when {
+                    !isPaired -> KynectiaOrange
                     isOffline -> KynectiaOrange
-                    isPaired -> SuccessGreen
-                    else -> CianTech
+                    else -> SuccessGreen
                 }
                 val statusBg = when {
+                    !isPaired -> Color(0x22FF8A00)
                     isOffline -> Color(0x22FF5722)
-                    isPaired -> Color(0x1F00E5A3)
-                    else -> Color(0x1F00E0FF)
+                    else -> Color(0x1F00E5A3)
                 }
                 val statusLabel = when {
+                    !isPaired -> "MODO LOCAL"
                     isOffline -> "SIN CONEXIÓN"
-                    isPaired -> "VINCULADA"
-                    else -> "EN LÍNEA"
+                    else -> "VINCULADA"
                 }
 
                 Surface(
@@ -716,22 +967,27 @@ private fun TvRoutinesCatalogHorizontalContent(
                             color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 155.dp)
+                            modifier = Modifier.widthIn(max = 135.dp)
                         )
+                        if (isPaired) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TvSubscriptionTierPill()
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Barra de acciones derecha (todos los botones visibles y alineados a la misma altura)
+            // Barra de acciones derecha (compacta y alineada a la misma altura sin desbordamiento)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvRemoteActionButton(
                     icon = Icons.Default.DateRange,
                     label = "Historial",
+                    compact = true,
                     onClick = onOpenHistory
                 )
 
@@ -739,6 +995,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                     TvRemoteActionButton(
                         icon = Icons.Default.Smartphone,
                         label = "Monitor",
+                        compact = true,
                         onClick = onOpenCompanionStandby
                     )
                 } else {
@@ -746,6 +1003,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         icon = Icons.Default.Tv,
                         label = "Vincular",
                         isPrimary = true,
+                        compact = true,
                         onClick = onOpenPairing
                     )
                 }
@@ -753,12 +1011,21 @@ private fun TvRoutinesCatalogHorizontalContent(
                 TvRemoteActionButton(
                     icon = Icons.Default.ScreenRotation,
                     label = "Girar",
+                    compact = true,
                     onClick = onRotateScreen
+                )
+
+                TvRemoteActionButton(
+                    icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                    compact = true,
+                    onClick = onToggleTheme
                 )
 
                 TvRemoteActionButton(
                     icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                     label = if (isSoundEnabled) "Audio" else "Mute",
+                    compact = true,
                     onClick = onToggleSound
                 )
 
@@ -767,6 +1034,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         label = "Salir",
                         contentColor = KynectiaOrange,
+                        compact = true,
                         onClick = onPromptSignOut
                     )
                 }
@@ -869,9 +1137,14 @@ private fun TvRoutinesCatalogHorizontalContent(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No se encontraron rutinas para este filtro",
+                                text = if (!isPaired && selectedCategory == null && selectedDifficulty == null) {
+                                    "Aún no hay rutinas guardadas en la TV.\nVincula un teléfono una vez para almacenar rutinas, ejercicios y videos localmente."
+                                } else {
+                                    "No se encontraron rutinas para este filtro"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -990,6 +1263,22 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 itemsIndexed(routine.exercises) { index, ex ->
+                                    val ctx = LocalContext.current
+                                    val capturedThumb = TvVideoThumbnailManager.capturedThumbnails[ex.exercise_id]
+                                    val thumbModel = TvVideoThumbnailManager.resolveEffectiveImageUrl(
+                                        exerciseId = ex.exercise_id,
+                                        demoImageUrl = ex.demo_image_url ?: capturedThumb
+                                    )
+                                    LaunchedEffect(ex.exercise_id, ex.demo_image_url, ex.demo_video_url) {
+                                        if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                                            TvVideoThumbnailManager.ensureThumbnailFromVideo(
+                                                context = ctx,
+                                                exerciseId = ex.exercise_id,
+                                                demoImageUrl = ex.demo_image_url,
+                                                demoVideoUrl = ex.demo_video_url
+                                            )
+                                        }
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = DarkSurfaceVariant,
@@ -1006,6 +1295,17 @@ private fun TvRoutinesCatalogHorizontalContent(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.weight(1f)
                                             ) {
+                                                if (!thumbModel.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = thumbModel,
+                                                        contentDescription = ex.exercise_name,
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(RoundedCornerShape(7.dp)),
+                                                        contentScale = ContentScale.Crop
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                }
                                                 Text(
                                                     text = "#${index + 1}",
                                                     fontWeight = FontWeight.Black,
@@ -1689,6 +1989,39 @@ fun TvBlockedSessionDialog(
     }
 }
 
+private val TV_SPANISH_MONTHS = listOf(
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+)
+private val TV_SPANISH_WEEKDAYS = listOf("L", "M", "X", "J", "V", "S", "D")
+
+private fun parseTvSessionLocalDate(item: com.kynectia.tv.data.TvWorkoutHistoryItem): java.time.LocalDate? {
+    val raw = item.started_at ?: item.ended_at ?: return null
+    return try {
+        java.time.Instant.parse(raw).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    } catch (_: Exception) {
+        try {
+            java.time.LocalDate.parse(raw.take(10))
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+private fun parseTvSessionInstantMillis(item: com.kynectia.tv.data.TvWorkoutHistoryItem): Long {
+    val raw = item.ended_at ?: item.started_at ?: item.created_at ?: return item.id.toLong()
+    return try {
+        java.time.Instant.parse(raw).toEpochMilli()
+    } catch (_: Exception) {
+        item.id.toLong()
+    }
+}
+
+private fun formatTvDateReadable(date: java.time.LocalDate): String {
+    val month = TV_SPANISH_MONTHS.getOrElse(date.monthValue - 1) { "" }
+    return "${date.dayOfMonth} de $month de ${date.year}"
+}
+
 @Composable
 fun TvWorkoutHistoryDialog(
     historyItems: List<com.kynectia.tv.data.TvWorkoutHistoryItem>,
@@ -1696,34 +2029,78 @@ fun TvWorkoutHistoryDialog(
     onDeleteSession: (Int) -> Unit = {}
 ) {
     val closeFocusRequester = remember { FocusRequester() }
-    val firstDeleteFocusRequester = remember { FocusRequester() }
     var sessionToDelete by remember { mutableStateOf<Int?>(null) }
+
+    // Estado del calendario gráfico navegable con D-Pad
+    val today = remember { java.time.LocalDate.now() }
+    var displayedMonth by remember { mutableStateOf(java.time.YearMonth.from(today)) }
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+
+    val workoutsCountByDate = remember(historyItems) {
+        val map = mutableMapOf<java.time.LocalDate, Int>()
+        historyItems.forEach { item ->
+            val d = parseTvSessionLocalDate(item)
+            if (d != null) map[d] = (map[d] ?: 0) + 1
+        }
+        map
+    }
+
+    val dailyOrderById = remember(historyItems) {
+        val map = mutableMapOf<Int, Pair<Int, Int>>()
+        historyItems
+            .groupBy { parseTvSessionLocalDate(it) }
+            .forEach { (_, daySessions) ->
+                val chronological = daySessions.sortedWith(
+                    compareBy<com.kynectia.tv.data.TvWorkoutHistoryItem> { parseTvSessionInstantMillis(it) }.thenBy { it.id }
+                )
+                val total = chronological.size
+                chronological.forEachIndexed { idx, s ->
+                    map[s.id] = (idx + 1) to total
+                }
+            }
+        map
+    }
+
+    val filteredHistory = remember(historyItems, selectedDate) {
+        val base = if (selectedDate == null) historyItems
+        else historyItems.filter { parseTvSessionLocalDate(it) == selectedDate }
+        base.sortedWith(
+            compareByDescending<com.kynectia.tv.data.TvWorkoutHistoryItem> { parseTvSessionInstantMillis(it) }.thenByDescending { it.id }
+        )
+    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(100)
         try { closeFocusRequester.requestFocus() } catch (_: Exception) {}
     }
 
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false
+        )
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xEE000000))
-            .clickable(enabled = false) {},
+            .background(Color(0xEE000000)),
         contentAlignment = Alignment.Center
     ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .fillMaxHeight(0.90f)
-                .padding(16.dp),
-            shape = RoundedCornerShape(22.dp),
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.92f)
+                .padding(10.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = BorderStroke(1.5.dp, CianTech)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 // Header
                 Row(
@@ -1731,12 +2108,12 @@ fun TvWorkoutHistoryDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
                             Icons.Default.DateRange,
                             contentDescription = null,
                             tint = CianTech,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
@@ -1744,230 +2121,120 @@ fun TvWorkoutHistoryDialog(
                                 text = "HISTORIAL DE ENTRENAMIENTOS",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Black,
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${historyItems.size} sesiones registradas",
-                                fontSize = 12.sp,
-                                color = TextSecondary
+                                text = if (selectedDate != null) {
+                                    "Fecha: ${formatTvDateReadable(selectedDate!!)} • ${filteredHistory.size} ${if (filteredHistory.size == 1) "sesión" else "sesiones"}"
+                                } else {
+                                    "${historyItems.size} sesiones registradas • Selecciona un día en el calendario"
+                                },
+                                fontSize = 11.sp,
+                                color = if (selectedDate != null) CianTech else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    TvRemoteActionButton(
-                        icon = Icons.Default.Close,
-                        label = "Cerrar",
-                        onClick = onClose,
-                        modifier = Modifier
-                            .focusRequester(closeFocusRequester)
-                            .focusProperties {
-                                down = firstDeleteFocusRequester
-                            }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (historyItems.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No hay sesiones de entrenamiento registradas aún en tu cuenta.",
-                            color = TextMuted,
-                            fontSize = 14.sp
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selectedDate != null) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.Refresh,
+                                label = "Todas",
+                                contentColor = CianTech,
+                                onClick = { selectedDate = null }
+                            )
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Close,
+                            label = "Cerrar",
+                            onClick = onClose,
+                            modifier = Modifier.focusRequester(closeFocusRequester)
                         )
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(historyItems) { index, item ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = DarkSurfaceVariant,
-                                border = BorderStroke(1.dp, DarkBorder),
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    val isVerticalLayout = maxHeight > maxWidth
+
+                    if (isVerticalLayout) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TvHistoryCalendarPane(
+                                displayedMonth = displayedMonth,
+                                selectedDate = selectedDate,
+                                today = today,
+                                workoutsCountByDate = workoutsCountByDate,
+                                onPrevMonth = { displayedMonth = displayedMonth.minusMonths(1) },
+                                onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
+                                onJumpToday = {
+                                    displayedMonth = java.time.YearMonth.from(today)
+                                    selectedDate = today
+                                },
+                                onSelectDate = { d ->
+                                    selectedDate = if (selectedDate == d) null else d
+                                },
+                                isCompact = true,
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    // Cabecera de la sesión con carátula e info
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            if (!item.cover_image_url.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = item.cover_image_url,
-                                                    contentDescription = null,
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .clip(RoundedCornerShape(8.dp)),
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                            } else {
-                                                Surface(
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = Color(0xFF1B2838),
-                                                    modifier = Modifier.size(48.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            Icons.Default.FitnessCenter,
-                                                            contentDescription = null,
-                                                            tint = CianTech,
-                                                            modifier = Modifier.size(24.dp)
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                            }
+                            )
 
-                                            Column {
-                                                Text(
-                                                    text = item.routine_name,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = KynectiaLime,
-                                                    fontSize = 16.sp
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = formatTvDateTimeString(item.started_at),
-                                                        fontSize = 12.sp,
-                                                        color = TextSecondary
-                                                    )
-                                                    Text(
-                                                        text = "•",
-                                                        fontSize = 12.sp,
-                                                        color = TextMuted
-                                                    )
-                                                    Text(
-                                                        text = if (item.source == "tv") "Android TV" else "App Móvil",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = CianTech
-                                                    )
-                                                }
-                                            }
-                                        }
+                            TvHistorySessionsListPane(
+                                filteredHistory = filteredHistory,
+                                dailyOrderById = dailyOrderById,
+                                selectedDate = selectedDate,
+                                onClearDate = { selectedDate = null },
+                                onDeleteClick = { sessionToDelete = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            TvHistoryCalendarPane(
+                                displayedMonth = displayedMonth,
+                                selectedDate = selectedDate,
+                                today = today,
+                                workoutsCountByDate = workoutsCountByDate,
+                                onPrevMonth = { displayedMonth = displayedMonth.minusMonths(1) },
+                                onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
+                                onJumpToday = {
+                                    displayedMonth = java.time.YearMonth.from(today)
+                                    selectedDate = today
+                                },
+                                onSelectDate = { d ->
+                                    selectedDate = if (selectedDate == d) null else d
+                                },
+                                isCompact = false,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.41f)
+                                    .fillMaxHeight()
+                            )
 
-                                        // Botón Borrar Sesión
-                                        TvRemoteActionButton(
-                                            icon = Icons.Default.Delete,
-                                            label = "Borrar",
-                                            contentColor = Color(0xFFFF5252),
-                                            onClick = { sessionToDelete = item.id },
-                                            modifier = if (index == 0) {
-                                                Modifier
-                                                    .focusRequester(firstDeleteFocusRequester)
-                                                    .focusProperties { up = closeFocusRequester }
-                                            } else Modifier
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-
-                                    // Métricas de la sesión
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        val mins = item.duration_seconds / 60
-                                        val secs = item.duration_seconds % 60
-                                        Text(
-                                            text = "⏱ ${String.format(java.util.Locale.US, "%02d:%02d", mins, secs)}",
-                                            fontSize = 12.sp,
-                                            color = TextPrimary
-                                        )
-                                        Text(
-                                            text = "⚖ ${String.format(java.util.Locale.US, "%.1f", item.total_volume_kg)} kg",
-                                            fontSize = 12.sp,
-                                            color = TextPrimary
-                                        )
-                                        Text(
-                                            text = "✓ ${item.total_sets_completed} series",
-                                            fontSize = 12.sp,
-                                            color = TextPrimary
-                                        )
-                                        val totalExercises = if (item.total_exercises_completed > 0) item.total_exercises_completed else (if (item.exercises.isNotEmpty()) item.exercises.size else 1)
-                                        Text(
-                                            text = "🏋 $totalExercises ejercicios",
-                                            fontSize = 12.sp,
-                                            color = KynectiaLime
-                                        )
-                                    }
-
-                                    // Desglose de ejercicios y series con imágenes
-                                    if (item.exercises.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            item.exercises.forEach { exGroup ->
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color(0xFF131D28))
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                                ) {
-                                                    if (!exGroup.exerciseImageUrl.isNullOrBlank()) {
-                                                        AsyncImage(
-                                                            model = exGroup.exerciseImageUrl,
-                                                            contentDescription = null,
-                                                            modifier = Modifier
-                                                                .size(32.dp)
-                                                                .clip(RoundedCornerShape(4.dp)),
-                                                            contentScale = ContentScale.Crop
-                                                        )
-                                                        Spacer(modifier = Modifier.width(8.dp))
-                                                    }
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = exGroup.exerciseName,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = TextPrimary,
-                                                            fontSize = 12.sp
-                                                        )
-                                                        Text(
-                                                            text = exGroup.sets.joinToString(" • ") { s ->
-                                                                "S${s.set_number}: ${s.weight_kg}kg × ${s.reps}"
-                                                            },
-                                                            fontSize = 11.sp,
-                                                            color = TextMuted,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else if (item.sets.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = item.sets.joinToString(" • ") { "${it.exercise_name}: ${it.weight_kg}kg x ${it.reps}" },
-                                            fontSize = 11.sp,
-                                            color = TextMuted,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                            TvHistorySessionsListPane(
+                                filteredHistory = filteredHistory,
+                                dailyOrderById = dailyOrderById,
+                                selectedDate = selectedDate,
+                                onClearDate = { selectedDate = null },
+                                onDeleteClick = { sessionToDelete = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
                     }
                 }
@@ -2042,6 +2309,449 @@ fun TvWorkoutHistoryDialog(
                                 icon = Icons.Default.Close,
                                 label = "Cancelar",
                                 onClick = { sessionToDelete = null }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun TvHistoryCalendarPane(
+    displayedMonth: java.time.YearMonth,
+    selectedDate: java.time.LocalDate?,
+    today: java.time.LocalDate,
+    workoutsCountByDate: Map<java.time.LocalDate, Int>,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onJumpToday: () -> Unit,
+    onSelectDate: (java.time.LocalDate) -> Unit,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val monthName = TV_SPANISH_MONTHS.getOrElse(displayedMonth.monthValue - 1) { "" }
+    val firstDay = displayedMonth.atDay(1)
+    val startOffset = firstDay.dayOfWeek.value - 1
+    val daysInMonth = displayedMonth.lengthOfMonth()
+    val cells = remember(displayedMonth) {
+        buildList<java.time.LocalDate?> {
+            repeat(startOffset) { add(null) }
+            for (d in 1..daysInMonth) add(displayedMonth.atDay(d))
+            while (size % 7 != 0) add(null)
+        }
+    }
+    val cellHeight = if (isCompact) 32.dp else 38.dp
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = DarkSurfaceVariant,
+        border = BorderStroke(1.dp, DarkBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Navegación de mes + botón Hoy (100% navegable con D-Pad)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvCalendarSmallNavButton(label = "◀", onClick = onPrevMonth)
+                Text(
+                    text = "$monthName ${displayedMonth.year}",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.sp,
+                    color = TextPrimary,
+                    maxLines = 1
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TvCalendarSmallNavButton(label = "▶", onClick = onNextMonth)
+                    TvCalendarSmallNavButton(label = "Hoy", accent = KynectiaLime, onClick = onJumpToday)
+                }
+            }
+
+            // Encabezado L M X J V S D
+            Row(modifier = Modifier.fillMaxWidth()) {
+                TV_SPANISH_WEEKDAYS.forEach { wd ->
+                    Text(
+                        text = wd,
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMuted
+                    )
+                }
+            }
+
+            // Cuadrícula de días navegable por D-Pad
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                cells.chunked(7).forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        week.forEach { dayDate ->
+                            if (dayDate == null) {
+                                Spacer(modifier = Modifier.weight(1f).height(cellHeight))
+                            } else {
+                                val count = workoutsCountByDate[dayDate] ?: 0
+                                val isSelected = selectedDate == dayDate
+                                val isToday = today == dayDate
+                                var isFocused by remember { mutableStateOf(false) }
+
+                                val bgColor = when {
+                                    isSelected -> KynectiaBlue
+                                    isFocused -> KynectiaBlue.copy(alpha = 0.78f)
+                                    count > 0 -> CalendarActiveDayBg
+                                    else -> CalendarCellBg
+                                }
+                                val borderColor = when {
+                                    isFocused -> Blanco
+                                    isSelected -> CianTech
+                                    isToday -> KynectiaLime
+                                    count > 0 -> CianTech.copy(alpha = 0.5f)
+                                    else -> DarkBorder.copy(alpha = 0.5f)
+                                }
+
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(cellHeight)
+                                        .onFocusChanged { isFocused = it.isFocused }
+                                        .clickable { onSelectDate(dayDate) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = bgColor,
+                                    border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = "${dayDate.dayOfMonth}",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected || count > 0 || isFocused) FontWeight.Black else FontWeight.Medium,
+                                            color = when {
+                                                isSelected || isFocused -> Blanco
+                                                count > 0 -> TextPrimary
+                                                isToday -> KynectiaLime
+                                                else -> TextSecondary
+                                            }
+                                        )
+                                        if (count > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) Blanco else KynectiaLime)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Leyenda compacta
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(KynectiaLime))
+                    Text("Con sesiones", fontSize = 10.sp, color = TextMuted)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(modifier = Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(KynectiaBlue))
+                    Text("Día elegido", fontSize = 10.sp, color = TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvCalendarSmallNavButton(
+    label: String,
+    accent: Color = TextPrimary,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (isFocused) KynectiaBlue else DarkSurface,
+        border = BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) Blanco else DarkBorder)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            color = if (isFocused) Blanco else accent,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun TvHistorySessionsListPane(
+    filteredHistory: List<com.kynectia.tv.data.TvWorkoutHistoryItem>,
+    dailyOrderById: Map<Int, Pair<Int, Int>>,
+    selectedDate: java.time.LocalDate?,
+    onClearDate: () -> Unit,
+    onDeleteClick: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (filteredHistory.isEmpty()) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(DarkSurfaceVariant.copy(alpha = 0.5f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
+                Icon(
+                    Icons.Default.DateRange,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (selectedDate != null) {
+                        "No hay entrenamientos registrados el ${formatTvDateReadable(selectedDate)}."
+                    } else {
+                        "No hay sesiones de entrenamiento registradas aún en tu cuenta."
+                    },
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                if (selectedDate != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Refresh,
+                        label = "Ver todas las fechas",
+                        contentColor = CianTech,
+                        onClick = onClearDate
+                    )
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            itemsIndexed(filteredHistory) { _, item ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = DarkSurfaceVariant,
+                    border = BorderStroke(1.dp, DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (!item.cover_image_url.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.cover_image_url,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = IconBadgeBg,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.FitnessCenter,
+                                                contentDescription = null,
+                                                tint = CianTech,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+
+                                Column {
+                                    val dayOrder = dailyOrderById[item.id]
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (dayOrder != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = KynectiaBlue.copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f))
+                                            ) {
+                                                Text(
+                                                    text = "#${dayOrder.first}",
+                                                    fontWeight = FontWeight.Black,
+                                                    color = CianTech,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = item.routine_name,
+                                            fontWeight = FontWeight.Black,
+                                            color = KynectiaLime,
+                                            fontSize = 15.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = formatTvDateTimeString(item.started_at),
+                                            fontSize = 11.sp,
+                                            color = TextSecondary
+                                        )
+                                        Text(text = "•", fontSize = 11.sp, color = TextMuted)
+                                        Text(
+                                            text = if (item.source == "tv") "Android TV" else "App Móvil",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CianTech
+                                        )
+                                    }
+                                }
+                            }
+
+                            TvRemoteActionButton(
+                                icon = Icons.Default.Delete,
+                                label = "Borrar",
+                                contentColor = Color(0xFFFF5252),
+                                onClick = { onDeleteClick(item.id) }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            val mins = item.duration_seconds / 60
+                            val secs = item.duration_seconds % 60
+                            Text(
+                                text = "⏱ ${String.format(java.util.Locale.US, "%02d:%02d", mins, secs)}",
+                                fontSize = 11.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "⚖ ${String.format(java.util.Locale.US, "%.1f", item.total_volume_kg)} kg",
+                                fontSize = 11.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "✓ ${item.total_sets_completed} series",
+                                fontSize = 11.sp,
+                                color = TextPrimary
+                            )
+                            val totalExercises = if (item.total_exercises_completed > 0) item.total_exercises_completed else (if (item.exercises.isNotEmpty()) item.exercises.size else 1)
+                            Text(
+                                text = "🏋 $totalExercises ejerc.",
+                                fontSize = 11.sp,
+                                color = KynectiaLime
+                            )
+                        }
+
+                        if (item.exercises.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item.exercises.forEach { exGroup ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(SubtleTileBg)
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        val resolvedHistoryThumb = exGroup.exerciseImageUrl?.takeIf { it.isNotBlank() }
+                                            ?.let { TvApiClient.resolveMediaUrl(it) }
+                                            ?: exGroup.exerciseId?.let { exId ->
+                                                TvVideoThumbnailManager.resolveEffectiveImageUrl(exId, null)
+                                            }
+                                        if (!resolvedHistoryThumb.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = resolvedHistoryThumb,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(RoundedCornerShape(4.dp)),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = exGroup.exerciseName,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TextPrimary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = exGroup.sets.joinToString(" • ") { s ->
+                                                    "S${s.set_number}: ${s.weight_kg}kg × ${s.reps}"
+                                                },
+                                                fontSize = 10.sp,
+                                                color = TextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (item.sets.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = item.sets.joinToString(" • ") { "${it.exercise_name}: ${it.weight_kg}kg x ${it.reps}" },
+                                fontSize = 10.sp,
+                                color = TextMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

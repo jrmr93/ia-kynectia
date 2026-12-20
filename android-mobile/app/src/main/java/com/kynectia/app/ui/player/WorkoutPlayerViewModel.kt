@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.kynectia.app.data.model.*
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
+import com.kynectia.app.utils.VideoThumbnailManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -136,6 +137,20 @@ class WorkoutPlayerViewModel(
                 syncStateToTv()
                 startWorkoutTimer()
                 startTvRemoteCommandsListener()
+
+                // Capturar y guardar en BD una miniatura del video para cualquier ejercicio sin imagen
+                routine.exercises
+                    .filter { it.demo_image_url.isNullOrBlank() && !it.demo_video_url.isNullOrBlank() }
+                    .forEach { ex ->
+                        viewModelScope.launch {
+                            VideoThumbnailManager.ensureThumbnailFromVideo(
+                                context = appContext,
+                                exerciseId = ex.exercise_id,
+                                demoImageUrl = ex.demo_image_url,
+                                demoVideoUrl = ex.demo_video_url
+                            )
+                        }
+                    }
             }
         }
     }
@@ -784,11 +799,13 @@ class WorkoutPlayerViewModel(
                             weightKg = s.weightKg
                         )
                     )
+                    val effectiveExImage = ex.demo_image_url?.takeIf { it.isNotBlank() }
+                        ?: VideoThumbnailManager.capturedThumbnails[ex.exercise_id]?.takeUnless { it.startsWith("file://") }
                     payloadSets.add(
                         CompletedSetItemPayload(
                             exerciseId = ex.exercise_id,
                             exerciseName = ex.exercise_name ?: "Ejercicio",
-                            exerciseImageUrl = ex.demo_image_url,
+                            exerciseImageUrl = effectiveExImage,
                             setNumber = s.setNumber,
                             reps = s.reps,
                             weightKg = s.weightKg,
@@ -851,12 +868,30 @@ class WorkoutPlayerViewModel(
         val totalSets = if (currentSets.isNotEmpty()) currentSets.size else (currentExercise?.sets ?: 5)
         val completedCount = currentSets.count { it.isCompleted }
 
+        val effectiveDemoImage = currentExercise?.demo_image_url?.takeIf { it.isNotBlank() }
+            ?: currentExercise?.exercise_id?.let { id ->
+                VideoThumbnailManager.capturedThumbnails[id]?.takeUnless { it.startsWith("file://") }
+            }
+
+        val catalogMatch = currentExercise?.let { ex ->
+            state.availableExercisesCatalog.find {
+                it.id == ex.exercise_id || it.name.equals(ex.exercise_name ?: "", ignoreCase = true)
+            }
+        }
+        val effectiveInstructions = currentExercise?.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: catalogMatch?.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: currentExercise?.specific_instructions?.takeIf { it.isNotBlank() }
+        val effectiveSafety = currentExercise?.safety_recommendations?.takeIf { it.isNotBlank() }
+            ?: catalogMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+
         val payload = TvLiveWorkoutPayload(
             sessionId = "",
             routineName = routine.name,
             exerciseName = currentExercise?.exercise_name ?: "Ejercicio",
-            demoImageUrl = currentExercise?.demo_image_url,
+            demoImageUrl = effectiveDemoImage,
             demoVideoUrl = currentExercise?.demo_video_url,
+            executionInstructions = effectiveInstructions,
+            safetyRecommendations = effectiveSafety,
             currentExerciseIndex = state.currentExerciseIndex,
             totalExercises = routine.exercises.size,
             currentSetNumber = state.currentSetNumber,

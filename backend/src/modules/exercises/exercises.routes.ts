@@ -65,8 +65,23 @@ const toggleActiveSchema = z.object({
   isActive: z.boolean(),
 });
 
+const autofillExerciseSchema = z.object({
+  name: z.string().trim().min(2, 'Ingresa al menos 2 caracteres en el nombre del ejercicio'),
+  primaryMuscleGroupId: z.coerce.number().int().positive('Selecciona primero el músculo principal'),
+});
+
+const saveThumbnailSchema = z.object({
+  imageBase64: z.string().min(100, 'La captura en base64 es obligatoria'),
+});
+
 router.get('/', ExercisesController.list);
 router.get('/:id', ExercisesController.getById);
+
+// Búsqueda y autocompletado inteligente para el panel web
+router.post('/autofill', requireAuth, requirePermission('exercises:manage'), validateRequest({ body: autofillExerciseSchema }), ExercisesController.autofill);
+
+// Guardar captura de video como imagen demostrativa desde App Móvil o Android TV (si no tiene imagen)
+router.post('/:id/thumbnail', validateRequest({ body: saveThumbnailSchema }), ExercisesController.saveThumbnail);
 
 // Gestión y carga de videos
 router.post('/upload-video', requireAuth, requirePermission('exercises:manage'), uploadVideo.single('video'), ExercisesController.uploadVideo);

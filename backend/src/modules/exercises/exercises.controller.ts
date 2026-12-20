@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ExercisesService } from './exercises.service';
+import { ExerciseAutofillService } from './exerciseAutofill.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class ExercisesController {
@@ -109,6 +110,36 @@ export class ExercisesController {
       }
       const result = await ExercisesService.deleteVideoFile(videoUrl);
       sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { name, primaryMuscleGroupId } = req.body;
+      const result = await ExerciseAutofillService.autofill({
+        name,
+        primaryMuscleGroupId,
+      });
+      sendSuccess(res, result, 'Información del ejercicio obtenida correctamente.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async saveThumbnail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const { imageBase64 } = req.body;
+      const result = await ExercisesService.saveThumbnailFromBase64(id, imageBase64);
+      sendSuccess(
+        res,
+        result,
+        result.saved
+          ? 'Captura del video guardada como imagen demostrativa del ejercicio.'
+          : 'El ejercicio ya contaba con una imagen demostrativa.'
+      );
     } catch (error) {
       next(error);
     }

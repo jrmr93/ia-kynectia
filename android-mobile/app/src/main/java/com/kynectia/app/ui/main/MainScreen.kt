@@ -58,7 +58,7 @@ fun MainScreen(
                     icon = { Icon(Icons.Default.FitnessCenter, contentDescription = "Rutinas") },
                     label = { Text("Rutinas") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = DarkBackground,
+                        selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
                         indicatorColor = KynectiaLime,
                         unselectedIconColor = TextSecondary,
@@ -72,7 +72,7 @@ fun MainScreen(
                     icon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Ejercicios") },
                     label = { Text("Ejercicios") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = DarkBackground,
+                        selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
                         indicatorColor = KynectiaLime,
                         unselectedIconColor = TextSecondary,
@@ -86,7 +86,7 @@ fun MainScreen(
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "Historial") },
                     label = { Text("Historial") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = DarkBackground,
+                        selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
                         indicatorColor = KynectiaLime,
                         unselectedIconColor = TextSecondary,
@@ -100,7 +100,7 @@ fun MainScreen(
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Ajustes") },
                     label = { Text("Ajustes") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = DarkBackground,
+                        selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
                         indicatorColor = KynectiaLime,
                         unselectedIconColor = TextSecondary,

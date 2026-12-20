@@ -93,7 +93,7 @@ fun TvCastDialog(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(if (isConnected) Color(0xFF00274D) else DarkSurfaceVariant),
+                        .background(if (isConnected) HighlightCardBg else DarkSurfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -132,7 +132,7 @@ fun TvCastDialog(
                     // Estado Ya Conectado
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF0B1726),
+                        color = HighlightCardBg,
                         border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {

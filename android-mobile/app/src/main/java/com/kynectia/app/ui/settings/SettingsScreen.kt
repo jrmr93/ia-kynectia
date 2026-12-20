@@ -1,5 +1,7 @@
 package com.kynectia.app.ui.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +62,7 @@ fun SettingsScreen(
                     }
                 },
                 actions = {
+                    SubscriptionPlanBadge(modifier = Modifier.padding(end = 6.dp))
                     if (isTvConnected) {
                         IconButton(onClick = { TvCastManager.rotateTvScreen(context) }) {
                             Icon(
@@ -92,7 +96,7 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             modifier = Modifier.size(50.dp),
-                            color = Color(0xFF1E3300),
+                            color = AzulElectrico.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(25.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -133,6 +137,121 @@ fun SettingsScreen(
                     ) {
                         Text("Métricas:", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         Text("${userProfile.heightCm ?: 175.0} cm | ${userProfile.weightKg ?: 75.0} kg", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                    }
+                }
+            }
+
+            // Tarjeta de Apariencia (Modo Claro / Modo Oscuro sincronizado con TV)
+            val isDark = ThemeManager.isDarkTheme
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, DarkBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Apariencia de la Aplicación",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (isTvConnected) {
+                                    "Al cambiar el tema, tu pantalla Android TV vinculada adoptará el mismo modo."
+                                } else {
+                                    "Elige entre Modo Claro (fondo blanco) o Modo Oscuro."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Opción Modo Claro
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    ThemeManager.setDarkTheme(context, false)
+                                    TvCastManager.syncThemeMode(context, "light")
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (!isDark) AzulElectrico else DarkSurfaceVariant,
+                            border = BorderStroke(
+                                width = if (!isDark) 2.dp else 1.dp,
+                                color = if (!isDark) CianTech else DarkBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.LightMode,
+                                    contentDescription = null,
+                                    tint = if (!isDark) Blanco else TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Modo Claro",
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!isDark) Blanco else TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        // Opción Modo Oscuro
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    ThemeManager.setDarkTheme(context, true)
+                                    TvCastManager.syncThemeMode(context, "dark")
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isDark) AzulElectrico else DarkSurfaceVariant,
+                            border = BorderStroke(
+                                width = if (isDark) 2.dp else 1.dp,
+                                color = if (isDark) CianTech else DarkBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.DarkMode,
+                                    contentDescription = null,
+                                    tint = if (isDark) Blanco else TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Modo Oscuro",
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Blanco else TextPrimary,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -189,7 +308,7 @@ fun SettingsScreen(
                             label = { Text("Wi-Fi (192.168.0.24)", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
-                                selectedLabelColor = Color(0xFF0D1117),
+                                selectedLabelColor = Blanco,
                                 containerColor = DarkSurfaceVariant,
                                 labelColor = TextSecondary
                             )
@@ -200,7 +319,7 @@ fun SettingsScreen(
                             label = { Text("localhost:4000", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
-                                selectedLabelColor = Color(0xFF0D1117),
+                                selectedLabelColor = Blanco,
                                 containerColor = DarkSurfaceVariant,
                                 labelColor = TextSecondary
                             )
@@ -226,11 +345,11 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117)),
+                            colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             if (isTestingConnection) {
-                                CircularProgressIndicator(color = Color(0xFF0D1117), modifier = Modifier.size(20.dp))
+                                CircularProgressIndicator(color = Blanco, modifier = Modifier.size(20.dp))
                             } else {
                                 Text("Guardar y Probar Conexión", fontWeight = FontWeight.Bold)
                             }

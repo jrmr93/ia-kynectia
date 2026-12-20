@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF0A1018))
+                                    .background(TopOrientationStripBg)
                                     .padding(horizontal = 12.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onRotateScreen = { viewModel.cycleOrientation(this@MainActivity) },
                                         onToggleSound = { viewModel.toggleSound() },
+                                        onToggleTheme = { viewModel.toggleThemeMode() },
                                         onDismissOfflineWarning = { viewModel.dismissOfflineWarning() },
                                         onPromptSignOut = { viewModel.promptSignOutDialog() },
                                         onConfirmSignOut = { viewModel.signOut() },
@@ -178,7 +179,8 @@ class MainActivity : ComponentActivity() {
                                         onRefreshCode = { viewModel.forceNewTvSession() },
                                         onRotateScreen = { viewModel.cycleOrientation(this@MainActivity) },
                                         onToggleSound = { viewModel.toggleSound() },
-                                        onOpenCatalog = { viewModel.openRoutinesCatalog() }
+                                        onToggleTheme = { viewModel.toggleThemeMode() },
+                                        onOpenCatalog = { viewModel.openLocalMode() }
                                     )
                                 }
                                 is TvUiState.Connected -> {
@@ -244,7 +246,7 @@ class MainActivity : ComponentActivity() {
                                     TvErrorScreen(
                                         message = state.message,
                                         onRetry = { viewModel.restoreOrInitSession() },
-                                        onContinueOffline = { viewModel.openRoutinesCatalog() }
+                                        onContinueOffline = { viewModel.openLocalMode() }
                                     )
                                 }
                             }

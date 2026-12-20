@@ -24,9 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.app.data.model.WorkoutRoutine
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.common.KynectiaBrandLogo
+import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.tv.TvCastDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,9 +43,48 @@ fun WorkoutsScreen(
     val state by viewModel.uiState.collectAsState()
     val activeSession by viewModel.activeSession.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+    val planFeatures = subscription.features
     var showTvCastDialog by remember { mutableStateOf(false) }
     var routineToDelete by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var blockedRoutineAttempt by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var pendingRoutineToStart by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var planRestrictionMessage by remember { mutableStateOf<String?>(null) }
+
+    val customRoutinesCount = remember(state.routines) { state.routines.count { it.is_custom } }
+
+    fun attemptCreateRoutine() {
+        if (!planFeatures.allowCustomRoutines) {
+            planRestrictionMessage = "Tu plan actual (${subscription.planName}) no incluye la creación de rutinas personalizadas."
+            return
+        }
+        val maxCustom = planFeatures.maxCustomRoutines
+        if (maxCustom != null && customRoutinesCount >= maxCustom) {
+            planRestrictionMessage = "Has alcanzado el máximo de $maxCustom rutina(s) personalizada(s) permitidas en ${subscription.planName}."
+            return
+        }
+        onCreateRoutine()
+    }
+
+    fun attemptStartRoutine(routine: WorkoutRoutine) {
+        if (activeSession != null && activeSession?.routineId != routine.id) {
+            blockedRoutineAttempt = routine
+            return
+        }
+        // Si ya es la sesión en curso, reanudar directamente
+        if (activeSession != null && activeSession?.routineId == routine.id) {
+            onStartWorkout(routine.id)
+            return
+        }
+        // Validar límite semanal de entrenamientos del plan
+        val maxWeekly = planFeatures.maxWeeklyWorkouts
+        if (maxWeekly != null && subscription.usage.weeklyWorkoutsUsed >= maxWeekly) {
+            planRestrictionMessage = "Has alcanzado el límite semanal de $maxWeekly entrenamiento(s) de tu plan ${subscription.planName} (${subscription.usage.weeklyWorkoutsUsed}/$maxWeekly esta semana)."
+            return
+        }
+        // Mostrar diálogo de confirmación antes de empezar
+        pendingRoutineToStart = routine
+    }
 
     val sessionManager = remember { com.kynectia.app.data.api.SessionManager.getInstance(context) }
     val userProfile = remember { sessionManager.getUserProfile() }
@@ -55,6 +96,97 @@ fun WorkoutsScreen(
         } else {
             "Usuario Kynectia"
         }
+    }
+
+    // Diálogo de confirmación antes de empezar un entrenamiento
+    if (pendingRoutineToStart != null) {
+        val targetRoutine = pendingRoutineToStart!!
+        val weeklyLimit = planFeatures.maxWeeklyWorkouts
+        AlertDialog(
+            onDismissRequest = { pendingRoutineToStart = null },
+            containerColor = DarkSurface,
+            icon = { Icon(Icons.Default.PlayCircle, contentDescription = null, tint = CianTech, modifier = Modifier.size(30.dp)) },
+            title = {
+                Text(
+                    text = "¿Iniciar entrenamiento?",
+                    fontFamily = Exo2,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Vas a comenzar la rutina \"${targetRoutine.name}\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "• ${targetRoutine.exercises.size} ejercicio(s)  •  ${targetRoutine.estimated_duration_minutes} min aprox.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    if (weeklyLimit != null) {
+                        Text(
+                            text = "Sesiones registradas esta semana: ${subscription.usage.weeklyWorkoutsUsed} / $weeklyLimit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CianTech,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val idToStart = targetRoutine.id
+                        pendingRoutineToStart = null
+                        onStartWorkout(idToStart)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco)
+                ) {
+                    Text("Comenzar", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRoutineToStart = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    // Diálogo cuando una característica o límite está restringido por el plan
+    if (planRestrictionMessage != null) {
+        AlertDialog(
+            onDismissRequest = { planRestrictionMessage = null },
+            containerColor = DarkSurface,
+            icon = { Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = CalorieOrange, modifier = Modifier.size(30.dp)) },
+            title = {
+                Text(
+                    text = "Límite de tu plan (${subscription.planName})",
+                    fontFamily = Exo2,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = planRestrictionMessage!!,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { planRestrictionMessage = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco)
+                ) {
+                    Text("Entendido", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     // Diálogo para iniciar sesión / vincular cuenta en TV
@@ -164,6 +296,10 @@ fun WorkoutsScreen(
                     )
                 },
                 actions = {
+                    SubscriptionPlanBadge(
+                        modifier = Modifier.padding(end = 2.dp),
+                        subscription = subscription
+                    )
                     if (isTvConnected) {
                         IconButton(onClick = { TvCastManager.rotateTvScreen(context) }) {
                             Icon(
@@ -174,7 +310,13 @@ fun WorkoutsScreen(
                         }
                     }
 
-                    IconButton(onClick = { showTvCastDialog = true }) {
+                    IconButton(onClick = {
+                        if (!planFeatures.allowTvMonitor) {
+                            planRestrictionMessage = "El Modo Monitor en Android TV no está habilitado en tu plan actual (${subscription.planName})."
+                        } else {
+                            showTvCastDialog = true
+                        }
+                    }) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Default.Tv,
@@ -202,9 +344,9 @@ fun WorkoutsScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onCreateRoutine,
+                onClick = { attemptCreateRoutine() },
                 containerColor = KynectiaLime,
-                contentColor = Color(0xFF0D1117),
+                contentColor = Blanco,
                 shape = RoundedCornerShape(16.dp),
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = {
@@ -321,7 +463,7 @@ fun WorkoutsScreen(
                             label = { Text("Todas") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
-                                selectedLabelColor = Color(0xFF0D1117),
+                                selectedLabelColor = Blanco,
                                 containerColor = DarkSurface,
                                 labelColor = TextSecondary
                             ),
@@ -355,7 +497,7 @@ fun WorkoutsScreen(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CianTech,
-                                selectedLabelColor = Color(0xFF0D1117),
+                                selectedLabelColor = if (ThemeManager.isDarkTheme) Color(0xFF08142C) else Blanco,
                                 containerColor = DarkSurface,
                                 labelColor = TextSecondary
                             ),
@@ -383,7 +525,7 @@ fun WorkoutsScreen(
                             label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
-                                selectedLabelColor = Color(0xFF0D1117),
+                                selectedLabelColor = Blanco,
                                 containerColor = DarkSurface,
                                 labelColor = TextSecondary
                             ),
@@ -453,7 +595,7 @@ fun WorkoutsScreen(
                             if (state.showOnlyCustom) {
                                 Spacer(modifier = Modifier.height(18.dp))
                                 Button(
-                                    onClick = onCreateRoutine,
+                                    onClick = { attemptCreateRoutine() },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = CianTech,
                                         contentColor = Color(0xFF0D1117)
@@ -472,13 +614,7 @@ fun WorkoutsScreen(
                 items(state.routines) { routine ->
                     WorkoutRoutineCard(
                         routine = routine,
-                        onStartClick = {
-                            if (activeSession != null && activeSession?.routineId != routine.id) {
-                                blockedRoutineAttempt = routine
-                            } else {
-                                onStartWorkout(routine.id)
-                            }
-                        },
+                        onStartClick = { attemptStartRoutine(routine) },
                         onEditClick = if (routine.is_custom) { { onEditRoutine(routine.id) } } else null,
                         onDeleteClick = if (routine.is_custom) { { routineToDelete = routine } } else null,
                         onDuplicateClick = { viewModel.duplicateRoutine(routine) }

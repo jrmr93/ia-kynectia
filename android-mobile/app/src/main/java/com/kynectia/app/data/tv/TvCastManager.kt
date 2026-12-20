@@ -9,6 +9,8 @@ import com.kynectia.app.data.model.TvLiveWorkoutPayload
 import com.kynectia.app.data.model.TvPairRequest
 import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
+import com.kynectia.app.data.model.TvThemeRequest
+import com.kynectia.app.theme.ThemeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,9 +130,15 @@ object TvCastManager {
                                     athleteName = resolvedName,
                                     athleteEmail = email,
                                     athleteId = userId,
-                                    userRoutines = customRoutines
+                                    userRoutines = customRoutines,
+                                    themeMode = ThemeManager.getThemeKey()
                                 )
                             )
+                        } else {
+                            // Asegurar que la TV adopte el tema actual del móvil al restaurar sesión
+                            try {
+                                api.syncTvTheme(savedSessionId, TvThemeRequest(ThemeManager.getThemeKey()))
+                            } catch (_: Exception) {}
                         }
                         Log.i(TAG, "Sesión persistente de TV verificada y sincronizada: $savedSessionId")
                     } else {
@@ -143,7 +151,8 @@ object TvCastManager {
                                 athleteName = resolvedName,
                                 athleteEmail = email,
                                 athleteId = userId,
-                                userRoutines = customRoutines
+                                userRoutines = customRoutines,
+                                themeMode = ThemeManager.getThemeKey()
                             )
                         )
                     }
@@ -209,7 +218,8 @@ object TvCastManager {
                     athleteName = resolvedName,
                     athleteEmail = email,
                     athleteId = userId,
-                    userRoutines = customRoutines
+                    userRoutines = customRoutines,
+                    themeMode = ThemeManager.getThemeKey()
                 )
             )
 
@@ -274,7 +284,8 @@ object TvCastManager {
                     athleteName = resolvedName,
                     athleteEmail = email,
                     athleteId = userId,
-                    userRoutines = customRoutines
+                    userRoutines = customRoutines,
+                    themeMode = ThemeManager.getThemeKey()
                 )
             )
 
@@ -459,6 +470,23 @@ object TvCastManager {
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Error rotando pantalla de TV: ${e.message}")
+            }
+        }
+    }
+
+    fun syncThemeMode(context: Context? = null, themeMode: String = ThemeManager.getThemeKey()) {
+        val targetContext = context?.applicationContext ?: appContext ?: return
+        val sessionId = _pairedSessionId.value ?: return
+        if (!_isTvConnected.value) return
+
+        scope.launch {
+            try {
+                ApiClient.getService(targetContext).syncTvTheme(
+                    sessionId = sessionId,
+                    body = TvThemeRequest(themeMode = themeMode)
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Error sincronizando tema con TV: ${e.message}")
             }
         }
     }

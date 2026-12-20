@@ -2,10 +2,15 @@ package com.kynectia.tv.ui.workout
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,7 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -38,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvLiveWorkoutState
+import com.kynectia.tv.data.TvOfflineCacheStorage
+import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
@@ -74,50 +85,81 @@ fun TvLiveWorkoutScreen(
     onIncreaseReps: () -> Unit = {},
     onDecreaseReps: () -> Unit = {}
 ) {
-    if (orientationMode.isVerticalLayout) {
-        TvLiveWorkoutVerticalContent(
-            athleteName = athleteName,
-            state = state,
-            orientationMode = orientationMode,
-            isSoundEnabled = isSoundEnabled,
-            isStandalone = isStandalone,
-            onRotateScreen = onRotateScreen,
-            onToggleSound = onToggleSound,
-            onTogglePause = onTogglePause,
-            onSkipRest = onSkipRest,
-            onNextExercise = onNextExercise,
-            onPrevExercise = onPrevExercise,
-            onDisconnect = onDisconnect,
-            onFinishWorkout = onFinishWorkout,
-            onLogSet = onLogSet,
-            onAddSet = onAddSet,
-            onIncreaseWeight = onIncreaseWeight,
-            onDecreaseWeight = onDecreaseWeight,
-            onIncreaseReps = onIncreaseReps,
-            onDecreaseReps = onDecreaseReps
-        )
-    } else {
-        TvLiveWorkoutHorizontalContent(
-            athleteName = athleteName,
-            state = state,
-            orientationMode = orientationMode,
-            isSoundEnabled = isSoundEnabled,
-            isStandalone = isStandalone,
-            onRotateScreen = onRotateScreen,
-            onToggleSound = onToggleSound,
-            onTogglePause = onTogglePause,
-            onSkipRest = onSkipRest,
-            onNextExercise = onNextExercise,
-            onPrevExercise = onPrevExercise,
-            onDisconnect = onDisconnect,
-            onFinishWorkout = onFinishWorkout,
-            onLogSet = onLogSet,
-            onAddSet = onAddSet,
-            onIncreaseWeight = onIncreaseWeight,
-            onDecreaseWeight = onDecreaseWeight,
-            onIncreaseReps = onIncreaseReps,
-            onDecreaseReps = onDecreaseReps
-        )
+    var showExerciseGuideDialog by remember(state.exerciseName) { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (orientationMode.isVerticalLayout) {
+            TvLiveWorkoutVerticalContent(
+                athleteName = athleteName,
+                state = state,
+                orientationMode = orientationMode,
+                isSoundEnabled = isSoundEnabled,
+                isStandalone = isStandalone,
+                onRotateScreen = onRotateScreen,
+                onToggleSound = onToggleSound,
+                onTogglePause = onTogglePause,
+                onSkipRest = onSkipRest,
+                onNextExercise = onNextExercise,
+                onPrevExercise = onPrevExercise,
+                onDisconnect = onDisconnect,
+                onFinishWorkout = onFinishWorkout,
+                onLogSet = onLogSet,
+                onAddSet = onAddSet,
+                onIncreaseWeight = onIncreaseWeight,
+                onDecreaseWeight = onDecreaseWeight,
+                onIncreaseReps = onIncreaseReps,
+                onDecreaseReps = onDecreaseReps,
+                onOpenExerciseGuide = { showExerciseGuideDialog = true }
+            )
+        } else {
+            TvLiveWorkoutHorizontalContent(
+                athleteName = athleteName,
+                state = state,
+                orientationMode = orientationMode,
+                isSoundEnabled = isSoundEnabled,
+                isStandalone = isStandalone,
+                onRotateScreen = onRotateScreen,
+                onToggleSound = onToggleSound,
+                onTogglePause = onTogglePause,
+                onSkipRest = onSkipRest,
+                onNextExercise = onNextExercise,
+                onPrevExercise = onPrevExercise,
+                onDisconnect = onDisconnect,
+                onFinishWorkout = onFinishWorkout,
+                onLogSet = onLogSet,
+                onAddSet = onAddSet,
+                onIncreaseWeight = onIncreaseWeight,
+                onDecreaseWeight = onDecreaseWeight,
+                onIncreaseReps = onIncreaseReps,
+                onDecreaseReps = onDecreaseReps,
+                onOpenExerciseGuide = { showExerciseGuideDialog = true }
+            )
+        }
+
+        if (showExerciseGuideDialog) {
+            val subscription by TvTrainingRepository.userSubscription.collectAsState()
+            val isLocalOnly = TvTrainingRepository.isLocalOnlyMode.value
+            val cachedMatch = remember(state.exerciseName) {
+                TvOfflineCacheStorage.getCachedExercises()?.find {
+                    it.name.equals(state.exerciseName, ignoreCase = true)
+                }
+            }
+            val effectiveInstructions = state.executionInstructions?.takeIf { it.isNotBlank() }
+                ?: cachedMatch?.execution_instructions?.takeIf { it.isNotBlank() }
+            val effectiveSafety = state.safetyRecommendations?.takeIf { it.isNotBlank() }
+                ?: cachedMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+
+            TvExerciseGuideDialog(
+                exerciseName = state.exerciseName,
+                instructions = effectiveInstructions,
+                safetyRecommendations = effectiveSafety,
+                allowInstructions = isLocalOnly || subscription.features.allowInstructions,
+                allowSafety = isLocalOnly || subscription.features.allowSafetyRecommendations,
+                planName = subscription.planName,
+                isVertical = orientationMode.isVerticalLayout,
+                onDismiss = { showExerciseGuideDialog = false }
+            )
+        }
     }
 }
 
@@ -144,7 +186,8 @@ private fun TvLiveWorkoutHorizontalContent(
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
-    onDecreaseReps: () -> Unit = {}
+    onDecreaseReps: () -> Unit = {},
+    onOpenExerciseGuide: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -181,7 +224,7 @@ private fun TvLiveWorkoutHorizontalContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF0C2036),
+                    color = IconBadgeBg,
                     border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
                     modifier = Modifier.size(44.dp)
                 ) {
@@ -354,19 +397,31 @@ private fun TvLiveWorkoutHorizontalContent(
                         modifier = Modifier.padding(vertical = 6.dp)
                     )
 
-                    // Video / Imagen
-                    Box(
+                    // Video / Imagen (seleccionable con mando D-Pad para abrir instrucciones y recomendaciones)
+                    var isHorizontalVideoFocused by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = onOpenExerciseGuide,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(DarkSurfaceVariant),
-                        contentAlignment = Alignment.Center
+                            .onFocusChanged { isHorizontalVideoFocused = it.isFocused },
+                        shape = RoundedCornerShape(16.dp),
+                        color = DarkSurfaceVariant,
+                        border = BorderStroke(
+                            width = if (isHorizontalVideoFocused) 3.dp else 1.dp,
+                            color = if (isHorizontalVideoFocused) CianTech else DarkBorder
+                        )
                     ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                        val subscription by TvTrainingRepository.userSubscription.collectAsState()
+                        val allowVideo = TvTrainingRepository.isLocalOnlyMode.value || subscription.features.allowVideoPlayback
                         val resolvedVideoUrl = TvApiClient.resolveMediaUrl(state.demoVideoUrl)
                         val resolvedImageUrl = TvApiClient.resolveMediaUrl(state.demoImageUrl)
 
-                        if (!resolvedVideoUrl.isNullOrBlank()) {
+                        if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
                             TvExerciseVideoPlayer(
                                 videoUrl = resolvedVideoUrl,
                                 modifier = Modifier.fillMaxSize(),
@@ -379,6 +434,23 @@ private fun TvLiveWorkoutHorizontalContent(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
+                            if (!resolvedVideoUrl.isNullOrBlank() && !allowVideo) {
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(10.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xD908142C)
+                                ) {
+                                    Text(
+                                        text = "Video no incluido en ${subscription.planName}",
+                                        color = Blanco,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         } else {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
@@ -394,6 +466,36 @@ private fun TvLiveWorkoutHorizontalContent(
                                     color = TextMuted
                                 )
                             }
+                        }
+
+                        // Etiqueta indicadora para abrir instrucciones y tips con el mando
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isHorizontalVideoFocused) KynectiaLime else Color(0xCC08142C),
+                            border = BorderStroke(1.dp, if (isHorizontalVideoFocused) Blanco else CianTech.copy(alpha = 0.7f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = if (isHorizontalVideoFocused) Blanco else CianTech,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (isHorizontalVideoFocused) "OK • Ver instrucciones y tips" else "Instrucciones y tips",
+                                    color = Blanco,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         }
                     }
 
@@ -436,7 +538,7 @@ private fun TvLiveWorkoutHorizontalContent(
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
+                    containerColor = if (state.isResting) RestCardBg else DarkSurface
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     1.5.dp,
@@ -516,7 +618,8 @@ private fun TvLiveWorkoutVerticalContent(
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
-    onDecreaseReps: () -> Unit = {}
+    onDecreaseReps: () -> Unit = {},
+    onOpenExerciseGuide: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse_vertical")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -562,7 +665,7 @@ private fun TvLiveWorkoutVerticalContent(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF0C2036),
+                        color = IconBadgeBg,
                         border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
                         modifier = Modifier.size(36.dp)
                     ) {
@@ -601,7 +704,7 @@ private fun TvLiveWorkoutVerticalContent(
                     if (calculatedOneRm > 0) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF101B2B),
+                            color = IconBadgeBg,
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
                             Text(
@@ -665,6 +768,8 @@ private fun TvLiveWorkoutVerticalContent(
                 }
             }
 
+            val subscription by TvTrainingRepository.userSubscription.collectAsState()
+            val allowVideo = TvTrainingRepository.isLocalOnlyMode.value || subscription.features.allowVideoPlayback
             val resolvedVideoUrl = TvApiClient.resolveMediaUrl(state.demoVideoUrl)
             val resolvedImageUrl = TvApiClient.resolveMediaUrl(state.demoImageUrl)
             val clampedRatio = videoAspectRatio.coerceIn(1.25f, 2.0f)
@@ -722,15 +827,25 @@ private fun TvLiveWorkoutVerticalContent(
                         )
 
                         // Contenedor de video con relación exacta (16:9) -> 100% del ancho visible sin franjas negras
-                        Box(
+                        var isVerticalVideoFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            onClick = onOpenExerciseGuide,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(clampedRatio)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(DarkSurfaceVariant),
-                            contentAlignment = Alignment.Center
+                                .onFocusChanged { isVerticalVideoFocused = it.isFocused },
+                            shape = RoundedCornerShape(10.dp),
+                            color = DarkSurfaceVariant,
+                            border = BorderStroke(
+                                width = if (isVerticalVideoFocused) 3.dp else 1.dp,
+                                color = if (isVerticalVideoFocused) CianTech else DarkBorder
+                            )
                         ) {
-                            if (!resolvedVideoUrl.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                            if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
                                 TvExerciseVideoPlayer(
                                     videoUrl = resolvedVideoUrl,
                                     modifier = Modifier.fillMaxSize(),
@@ -764,6 +879,29 @@ private fun TvLiveWorkoutVerticalContent(
                                     )
                                 }
                             }
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(8.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isVerticalVideoFocused) KynectiaLime else Color(0xCC08142C),
+                                border = BorderStroke(1.dp, if (isVerticalVideoFocused) Blanco else CianTech.copy(alpha = 0.7f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = if (isVerticalVideoFocused) Blanco else CianTech, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = if (isVerticalVideoFocused) "OK • Ver tips" else "Tips",
+                                        color = Blanco,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            }
                         }
 
                         TvExerciseSegmentsIndicator(
@@ -789,15 +927,25 @@ private fun TvLiveWorkoutVerticalContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        var isCompactVideoFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            onClick = onOpenExerciseGuide,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .aspectRatio(clampedRatio)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(DarkSurfaceVariant),
-                            contentAlignment = Alignment.Center
+                                .onFocusChanged { isCompactVideoFocused = it.isFocused },
+                            shape = RoundedCornerShape(10.dp),
+                            color = DarkSurfaceVariant,
+                            border = BorderStroke(
+                                width = if (isCompactVideoFocused) 3.dp else 1.dp,
+                                color = if (isCompactVideoFocused) CianTech else DarkBorder
+                            )
                         ) {
-                            if (!resolvedVideoUrl.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                            if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
                                 TvExerciseVideoPlayer(
                                     videoUrl = resolvedVideoUrl,
                                     modifier = Modifier.fillMaxSize(),
@@ -818,6 +966,29 @@ private fun TvLiveWorkoutVerticalContent(
                                     tint = KynectiaLime.copy(alpha = 0.6f),
                                     modifier = Modifier.size(48.dp)
                                 )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isCompactVideoFocused) KynectiaLime else Color(0xCC08142C),
+                                border = BorderStroke(1.dp, if (isCompactVideoFocused) Blanco else CianTech.copy(alpha = 0.7f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = if (isCompactVideoFocused) Blanco else CianTech, modifier = Modifier.size(11.dp))
+                                    Text(
+                                        text = if (isCompactVideoFocused) "OK • Tips" else "Tips",
+                                        color = Blanco,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                             }
                         }
 
@@ -874,7 +1045,7 @@ private fun TvLiveWorkoutVerticalContent(
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF131D27),
+                                    color = SubtleTileBg,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -916,7 +1087,7 @@ private fun TvLiveWorkoutVerticalContent(
                     .weight(if (isTallPortrait) 1f else 2.0f),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
+                    containerColor = if (state.isResting) RestCardBg else DarkSurface
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     1.5.dp,
@@ -1218,7 +1389,7 @@ private fun TvActiveSetContent(
                 if (oneRm > 0) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF101B2B),
+                        color = IconBadgeBg,
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF22344A))
                     ) {
                         Column(
@@ -1370,7 +1541,7 @@ private fun TvActiveSetContent(
         // BANNER DE CADENCIA & TEMPO
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF131D27),
+            color = SubtleTileBg,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -2067,7 +2238,7 @@ fun TvRemoteActionButton(
 
     val containerColor = when {
         isFocused -> AzulElectrico
-        isPrimary -> Color(0xFF0E2947)
+        isPrimary -> if (TvThemeManager.isDarkTheme) Color(0xFF0E2947) else AzulElectrico.copy(alpha = 0.14f)
         else -> DarkSurfaceVariant
     }
 
@@ -2134,6 +2305,283 @@ fun TvRemoteActionButton(
                         softWrap = false
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvExerciseGuideDialog(
+    exerciseName: String,
+    instructions: String?,
+    safetyRecommendations: String?,
+    allowInstructions: Boolean,
+    allowSafety: Boolean,
+    planName: String,
+    isVertical: Boolean,
+    onDismiss: () -> Unit
+) {
+    val closeFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(100)
+        try { closeFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    val parsedSteps = remember(instructions) {
+        (instructions ?: "")
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { it.replace(Regex("^\\d+[\\.\\)]\\s*"), "") }
+    }
+    val parsedSafetyTips = remember(safetyRecommendations) {
+        (safetyRecommendations ?: "")
+            .split("\n")
+            .map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotBlank() }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f)),
+            modifier = Modifier
+                .fillMaxWidth(if (isVertical) 0.92f else 0.84f)
+                .fillMaxHeight(if (isVertical) 0.80f else 0.82f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "INSTRUCCIONES Y RECOMENDACIONES",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = exerciseName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Cerrar",
+                        isPrimary = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.focusRequester(closeFocusRequester)
+                    )
+                }
+
+                if (isVertical) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TvGuideInstructionsPanel(parsedSteps, allowInstructions, planName, Modifier.fillMaxWidth())
+                        TvGuideSafetyPanel(parsedSafetyTips, allowSafety, planName, Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        TvGuideInstructionsPanel(
+                            parsedSteps,
+                            allowInstructions,
+                            planName,
+                            Modifier
+                                .weight(1.25f)
+                                .fillMaxHeight()
+                        )
+                        TvGuideSafetyPanel(
+                            parsedSafetyTips,
+                            allowSafety,
+                            planName,
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvGuideInstructionsPanel(
+    steps: List<String>,
+    allowed: Boolean,
+    planName: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = DarkBackground,
+        border = BorderStroke(1.dp, DarkBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(Icons.Default.FormatListNumbered, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "PASO A PASO",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    color = CianTech,
+                    letterSpacing = 0.8.sp
+                )
+            }
+            if (!allowed) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Las instrucciones paso a paso no están habilitadas en $planName.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            } else if (steps.isNotEmpty()) {
+                steps.forEachIndexed { idx, step ->
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = KynectiaLime,
+                            modifier = Modifier.size(22.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    color = Blanco,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                        Text(
+                            text = step,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Ejecuta el movimiento con control técnico, manteniendo la columna neutra y el rango completo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvGuideSafetyPanel(
+    tips: List<String>,
+    allowed: Boolean,
+    planName: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (allowed) Color(0x1CF59E0B) else DarkBackground,
+        border = BorderStroke(1.dp, if (allowed) KynectiaOrange.copy(alpha = 0.55f) else DarkBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(Icons.Default.Shield, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "SEGURIDAD Y TIPS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    color = KynectiaOrange,
+                    letterSpacing = 0.8.sp
+                )
+            }
+            if (!allowed) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Las recomendaciones de seguridad están disponibles en planes superiores ($planName).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            } else if (tips.isNotEmpty()) {
+                tips.forEach { tip ->
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = KynectiaOrange,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = tip,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Controla la bajada, activa el core y evita cargas que comprometan tu postura.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
             }
         }
     }

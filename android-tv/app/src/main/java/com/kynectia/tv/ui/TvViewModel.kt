@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kynectia.tv.data.*
 import com.kynectia.tv.sound.TvSoundManager
+import com.kynectia.tv.theme.TvThemeManager
+import com.kynectia.tv.utils.TvVideoThumbnailManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -157,10 +159,18 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private var standaloneRestRemainingMs: Long = 0L
     private var standaloneRestLastTickRealtimeMs: Long = 0L
 
+    private var hasSyncedOfflineSnapshotForSession: Boolean = false
+
     init {
         TvSessionStorage.init(application.applicationContext)
         TvOfflineCacheStorage.init(application.applicationContext)
+        TvLocalMediaCache.init(application.applicationContext)
+        TvThemeManager.init(application.applicationContext)
         restoreOrInitSession()
+    }
+
+    fun toggleThemeMode(): Boolean {
+        return TvThemeManager.toggleTheme(getApplication())
     }
 
     fun cycleOrientation(activity: Activity? = null) {
@@ -201,8 +211,22 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * Activa el Modo Local puro: entrena únicamente desde la TV con los datos y videos
+     * guardados de la última vinculación, sin depender del teléfono ni del servidor/BD.
+     */
+    fun openLocalMode(offlineWarning: String? = null) {
+        sseJob?.cancel()
+        pollingJob?.cancel()
+        localTickerJob?.cancel()
+        isSseConnected = false
+        TvTrainingRepository.setLocalOnlyMode(true)
+        openRoutinesCatalog(offlineWarning = offlineWarning)
+    }
+
+    /**
      * Abre el catálogo de rutinas para entrenamiento directo y autónomo en la TV.
-     * Si la cuenta está vinculada, mantiene activo el stream SSE + sondeo en segundo plano.
+     * - Si está vinculada: sincroniza en segundo plano la instantánea offline completa (rutinas, ejercicios, videos e historial).
+     * - Si no está vinculada (Modo Local): trabaja 100% con los datos y videos almacenados localmente en la TV sin usar la red.
      */
     fun openRoutinesCatalog(
         category: String? = null,
@@ -211,24 +235,37 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val saved = TvSessionStorage.getSession()
         val isPaired = saved?.isPaired == true || TvSessionStorage.isAccountLinked()
-        if (isPaired && saved != null && !saved.sessionId.isBlank()) {
+        val isLocalOnly = !isPaired || TvTrainingRepository.isLocalOnlyMode.value
+
+        if (isPaired && saved != null && !saved.sessionId.isBlank() && !TvTrainingRepository.isLocalOnlyMode.value) {
             ensureSessionSyncActive(saved.sessionId)
+            if (!hasSyncedOfflineSnapshotForSession) {
+                hasSyncedOfflineSnapshotForSession = true
+                viewModelScope.launch {
+                    repository.syncFullOfflineSnapshot(athleteId = saved.athleteId)
+                }
+            }
+        } else if (!isPaired) {
+            TvTrainingRepository.setLocalOnlyMode(true)
         }
 
         viewModelScope.launch {
             val routines = repository.getWorkouts(
                 difficultyLevel = difficulty,
-                category = category
+                category = category,
+                localOnly = isLocalOnly
             )
-            val lastAccount = saved?.athleteName
-                ?: TvOfflineCacheStorage.getLastConnectedAccount()
-                ?: if (isPaired) "Atleta Kynectia" else null
+            val lastAccount = if (isPaired) {
+                saved?.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia"
+            } else {
+                TvOfflineCacheStorage.getLastConnectedAccount()?.let { "Local ($it)" } ?: "Modo Local"
+            }
             _uiState.value = TvUiState.RoutinesCatalog(
                 routines = routines,
                 selectedCategory = category,
                 selectedDifficulty = difficulty,
                 isLoading = false,
-                isOffline = TvTrainingRepository.isOffline.value,
+                isOffline = isLocalOnly || TvTrainingRepository.isOffline.value,
                 isPaired = isPaired,
                 selectedRoutine = routines.firstOrNull(),
                 lastConnectedAccount = lastAccount,
@@ -281,10 +318,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (TvTrainingRepository.isOffline.value) {
-            notifyOfflinePairingBlocked()
-            return
-        }
+        // Intentar conectar con el servidor incluso si antes estábamos en Modo Local (por si la red volvió)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val service = TvApiClient.getService()
@@ -293,6 +327,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (response?.success == true && response.data != null) {
                     withContext(Dispatchers.Main) {
+                        TvTrainingRepository.setLocalOnlyMode(false)
+                        TvTrainingRepository.setOfflineMode(false)
+                        hasSyncedOfflineSnapshotForSession = false
                         val session = response.data
                         currentSessionId = session.sessionId
                         TvSessionStorage.saveSession(
@@ -312,12 +349,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else {
                     withContext(Dispatchers.Main) {
+                        TvTrainingRepository.setLocalOnlyMode(true)
                         notifyOfflinePairingBlocked()
                     }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 withContext(Dispatchers.Main) {
+                    TvTrainingRepository.setLocalOnlyMode(true)
                     notifyOfflinePairingBlocked()
                 }
             }
@@ -379,7 +418,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             activeRoutine = fullRoutine
 
             try {
-                lastExerciseLogs = repository.getLastExerciseLogs()
+                lastExerciseLogs = repository.getLastExerciseLogs(TvSessionStorage.getSession()?.athleteId)
             } catch (_: Exception) {
                 lastExerciseLogs = emptyMap()
             }
@@ -392,14 +431,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             restSecondsRemaining = restSecondsTotal
 
             TvSoundManager.playConnectedSound()
-            publishStandaloneLiveState()
+            publishStandaloneLiveState(forceOpen = true)
             startStandaloneTimer()
         }
     }
 
     fun resumeActiveWorkout() {
         if (isStandaloneWorkout && activeRoutine != null) {
-            publishStandaloneLiveState()
+            publishStandaloneLiveState(forceOpen = true)
         }
     }
 
@@ -423,7 +462,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openWorkoutHistory() {
         viewModelScope.launch {
-            val history = repository.getUserWorkoutHistory()
+            val userId = TvSessionStorage.getSession()?.athleteId
+            val history = repository.getUserWorkoutHistory(userId = userId)
             val current = _uiState.value
             if (current is TvUiState.RoutinesCatalog) {
                 _uiState.value = current.copy(showHistory = true, historyItems = history)
@@ -465,11 +505,26 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             currentSetNumber
         }
 
+        val cachedExerciseMatch = currentEx?.let { ex ->
+            repository.cachedExercises.value.find {
+                it.id == ex.exercise_id || it.name.equals(ex.exercise_name ?: "", ignoreCase = true)
+            }
+        }
+        val effectiveInstructions = currentEx?.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: cachedExerciseMatch?.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: currentEx?.specific_instructions?.takeIf { it.isNotBlank() }
+        val effectiveSafety = currentEx?.safety_recommendations?.takeIf { it.isNotBlank() }
+            ?: cachedExerciseMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+
         return TvLiveWorkoutState(
             routineName = routine?.name ?: "RUTINA EN TV",
             exerciseName = currentEx?.exercise_name ?: "Ejercicio",
-            demoImageUrl = currentEx?.demo_image_url,
+            demoImageUrl = currentEx?.let {
+                TvVideoThumbnailManager.resolvePersistedImageUrl(it.exercise_id, it.demo_image_url)
+            },
             demoVideoUrl = currentEx?.demo_video_url,
+            executionInstructions = effectiveInstructions,
+            safetyRecommendations = effectiveSafety,
             currentExerciseIndex = currentExerciseIndex,
             totalExercises = exercises.size.coerceAtLeast(1),
             currentSetNumber = displayNextSet,
@@ -487,9 +542,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun publishStandaloneLiveState() {
+    private fun publishStandaloneLiveState(forceOpen: Boolean = false) {
         if (!isStandaloneWorkout) return
-        val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Justo Maldonado"
+        if (!forceOpen && _uiState.value !is TvUiState.LiveWorkout) return
+        val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia"
         _uiState.value = TvUiState.LiveWorkout(
             sessionId = "standalone",
             athleteName = athlete,
@@ -724,10 +780,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val setsPayload = allSets.map { s ->
                     val matchingEx = routine?.exercises?.find { it.exercise_id == s.exerciseId || it.exercise_name == s.exerciseName }
+                    val effectiveImage = matchingEx?.let {
+                        TvVideoThumbnailManager.resolvePersistedImageUrl(it.exercise_id, it.demo_image_url)
+                    } ?: s.exerciseId?.let { exId ->
+                        TvVideoThumbnailManager.resolvePersistedImageUrl(exId, null)
+                    }
                     TvCompletedSetPayload(
                         exerciseId = s.exerciseId,
                         exerciseName = s.exerciseName ?: "Ejercicio",
-                        exerciseImageUrl = matchingEx?.demo_image_url,
+                        exerciseImageUrl = effectiveImage,
                         setNumber = s.setNumber,
                         reps = s.completedReps,
                         weightKg = s.weightKg,
@@ -736,6 +797,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val req = TvFinishWorkoutSessionRequest(
+                    userId = TvSessionStorage.getSession()?.athleteId,
                     routineId = routine?.id ?: 0,
                     routineName = routine?.name ?: "Rutina TV",
                     coverImageUrl = routine?.cover_image_url,
@@ -743,7 +805,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     totalVolumeKg = totalVolume,
                     totalSetsCompleted = allSets.size,
                     source = "tv",
-                    notes = "Entrenamiento completado en Android TV",
+                    notes = if (TvTrainingRepository.isLocalOnlyMode.value) {
+                        "Entrenamiento completado en Modo Local (Android TV)"
+                    } else {
+                        "Entrenamiento completado en Android TV"
+                    },
                     sets = setsPayload
                 )
                 repository.finishWorkoutSession(req)
@@ -769,9 +835,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteWorkoutSession(sessionId: Int) {
         viewModelScope.launch {
             try {
-                val ok = repository.deleteWorkoutSession(sessionId)
+                val userId = TvSessionStorage.getSession()?.athleteId
+                val ok = repository.deleteWorkoutSession(sessionId, userId = userId)
                 if (ok) {
-                    val freshHistory = repository.getUserWorkoutHistory()
+                    val freshHistory = repository.getUserWorkoutHistory(userId = userId)
                     val current = _uiState.value
                     if (current is TvUiState.RoutinesCatalog) {
                         _uiState.value = current.copy(historyItems = freshHistory)
@@ -827,8 +894,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 val current = _uiState.value
                 val cat = (current as? TvUiState.RoutinesCatalog)?.selectedCategory
                 val diff = (current as? TvUiState.RoutinesCatalog)?.selectedDifficulty
+                if (!TvTrainingRepository.isLocalOnlyMode.value) {
+                    repository.syncFullOfflineSnapshot(athleteId = TvSessionStorage.getSession()?.athleteId)
+                }
                 val fresh = repository.getWorkouts(difficultyLevel = diff, category = cat)
-                repository.getExercises()
                 if (current is TvUiState.RoutinesCatalog) {
                     val newSelected = fresh.find { it.id == current.selectedRoutine?.id } ?: fresh.firstOrNull()
                     _uiState.value = current.copy(
@@ -1006,6 +1075,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         val rot = obj.optInt("rotateCount", -1)
                         val initOrient = if (!obj.isNull("orientation")) obj.optString("orientation", "") else null
                         applyRemoteRotation(rot, initOrient, isInitialSnapshot = true)
+                        if (!obj.isNull("themeMode")) {
+                            TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
+                        }
                     }
 
                     val stateObj = obj.optJSONObject("state")
@@ -1029,9 +1101,25 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     val orient = if (!obj.isNull("orientation")) obj.optString("orientation", "") else null
                     applyRemoteRotation(rot, orient, isInitialSnapshot = false)
                 }
+                "theme" -> {
+                    if (!obj.isNull("themeMode")) {
+                        TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
+                    }
+                }
                 "paired" -> {
                     val athlete = obj.optString("pairedAthleteName", "").ifBlank { "Atleta Kynectia" }
-                    TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                    val athleteId = if (!obj.isNull("pairedAthleteId")) obj.optInt("pairedAthleteId", -1).takeIf { it > 0 } else null
+                    if (!obj.isNull("themeMode")) {
+                        TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
+                    }
+                    TvTrainingRepository.setLocalOnlyMode(false)
+                    TvTrainingRepository.setOfflineMode(false)
+                    TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = athleteId)
+                    hasSyncedOfflineSnapshotForSession = true
+                    viewModelScope.launch {
+                        repository.syncFullOfflineSnapshot(athleteId = athleteId)
+                        refreshCatalogRoutines()
+                    }
                     if (!hasCelebratedConnection) {
                         hasCelebratedConnection = true
                         TvSoundManager.playConnectedSound()
@@ -1042,10 +1130,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 "unpaired" -> {
                     hasCelebratedConnection = false
+                    hasSyncedOfflineSnapshotForSession = false
                     lastAppliedClientSeq = 0L
+                    // Conservar rutinas, ejercicios, videos e historial locales en TvOfflineCacheStorage para Modo Local
                     TvSessionStorage.clearSession()
-                    TvOfflineCacheStorage.clearAll()
-                    repository.clearUserCustomRoutines()
                     isStandaloneWorkout = false
                     standaloneTickerJob?.cancel()
                     standaloneRestJob?.cancel()
@@ -1062,9 +1150,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 "not_found" -> {
+                    hasSyncedOfflineSnapshotForSession = false
+                    // Conservar datos locales para Modo Local; solo reiniciar la sesión de vinculación
                     TvSessionStorage.clearSession()
-                    TvOfflineCacheStorage.clearAll()
-                    repository.clearUserCustomRoutines()
                     createTvSession()
                 }
             }
@@ -1111,16 +1199,16 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         val athlete = status.pairedAthleteName ?: saved.athleteName ?: "Atleta"
 
                         if (status.isPaired) {
-                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
+                            TvTrainingRepository.setLocalOnlyMode(false)
+                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = status.pairedAthleteId)
                             hasCelebratedConnection = true
                             startSseStream(status.sessionId)
                             startPolling(status.sessionId)
                             startLocalTicker()
                             openRoutinesCatalog()
                         } else {
+                            // Conservar el catálogo/videos locales para Modo Local; solo limpiar la sesión no vinculada
                             TvSessionStorage.clearSession()
-                            TvOfflineCacheStorage.clearAll()
-                            repository.clearUserCustomRoutines()
                             _uiState.value = TvUiState.Pairing(
                                 sessionId = status.sessionId,
                                 pinCode = status.pinCode,
@@ -1137,8 +1225,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    if (lastAccount != null) {
-                        openRoutinesCatalog()
+                    if (lastAccount != null || TvOfflineCacheStorage.hasOfflineData()) {
+                        openLocalMode()
                     } else {
                         createTvSession()
                     }
@@ -1151,7 +1239,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun continueInGuestMode() {
-        openRoutinesCatalog()
+        openLocalMode()
     }
 
     fun forceNewTvSession() {
@@ -1192,11 +1280,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     startPolling(session.sessionId)
                     startLocalTicker()
                 } else {
-                    openRoutinesCatalog()
+                    openLocalMode()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                openRoutinesCatalog()
+                openLocalMode()
             }
         }
     }
@@ -1221,20 +1309,34 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         }
 
                         applyRemoteRotation(status.rotateCount, status.orientation)
+                        if (status.isPaired && !status.themeMode.isNullOrBlank()) {
+                            TvThemeManager.applyThemeModeKey(getApplication(), status.themeMode)
+                        }
 
                         if (status.isPaired) {
+                            TvTrainingRepository.setLocalOnlyMode(false)
                             _isUserDeactivated.value = !status.isPairedUserActive
-                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete)
-                            val prevCustomCount = repository.cachedWorkouts.value.count { it.is_custom }
-                            val newCustomCount = status.userRoutines?.size ?: 0
-                            val userRoutinesChanged = prevCustomCount != newCustomCount
-                            if (!status.userRoutines.isNullOrEmpty()) {
-                                repository.setUserCustomRoutines(status.userRoutines)
-                            } else {
-                                repository.clearUserCustomRoutines()
-                            }
-                            if (userRoutinesChanged) {
-                                refreshCatalogRoutines()
+                            status.subscription?.let { TvTrainingRepository.updateUserSubscription(it) }
+                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = status.pairedAthleteId)
+                            val prevCustomIds = repository.cachedWorkouts.value.filter { it.is_custom }.map { it.id }.toSet()
+                            val newCustomIds = (status.userRoutines ?: emptyList()).map { it.id }.toSet()
+                            val userRoutinesChanged = prevCustomIds != newCustomIds
+                            if (status.userRoutines != null && (userRoutinesChanged || !hasSyncedOfflineSnapshotForSession)) {
+                                hasSyncedOfflineSnapshotForSession = true
+                                viewModelScope.launch {
+                                    repository.syncFullOfflineSnapshot(
+                                        athleteId = status.pairedAthleteId,
+                                        userCustomRoutines = status.userRoutines
+                                    )
+                                    if (userRoutinesChanged) {
+                                        refreshCatalogRoutines()
+                                    }
+                                }
+                            } else if (!hasSyncedOfflineSnapshotForSession) {
+                                hasSyncedOfflineSnapshotForSession = true
+                                viewModelScope.launch {
+                                    repository.syncFullOfflineSnapshot(athleteId = status.pairedAthleteId)
+                                }
                             }
                         } else {
                             _isUserDeactivated.value = false
@@ -1249,7 +1351,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
                         if (status.exercisesVersion > 0L) {
                             if (lastExercisesVersion != 0L && status.exercisesVersion > lastExercisesVersion) {
-                                viewModelScope.launch { repository.getExercises() }
+                                viewModelScope.launch {
+                                    repository.syncFullOfflineSnapshot(athleteId = status.pairedAthleteId)
+                                }
                             }
                             lastExercisesVersion = status.exercisesVersion
                         }
@@ -1282,12 +1386,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         } else if (!status.isPaired) {
                             hasCelebratedConnection = false
+                            hasSyncedOfflineSnapshotForSession = false
                             lastAppliedClientSeq = 0L
                             val wasLinked = TvSessionStorage.isAccountLinked() || status.unpairedByMobile
                             if (wasLinked) {
+                                // Conservar los datos locales (rutinas, ejercicios, videos e historial) para Modo Local
                                 TvSessionStorage.clearSession()
-                                TvOfflineCacheStorage.clearAll()
-                                repository.clearUserCustomRoutines()
                                 isStandaloneWorkout = false
                                 standaloneTickerJob?.cancel()
                                 standaloneRestJob?.cancel()
@@ -1304,9 +1408,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     if (e is CancellationException) throw e
                     android.util.Log.e("TvViewModel", "Polling exception: ${e.message}")
                     if (e is retrofit2.HttpException && e.code() == 404) {
+                        hasSyncedOfflineSnapshotForSession = false
                         TvSessionStorage.clearSession()
-                        TvOfflineCacheStorage.clearAll()
-                        repository.clearUserCustomRoutines()
                         createTvSession()
                         break
                     }
@@ -1429,12 +1532,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Cierra definitivamente la sesión de la cuenta en la pantalla TV (Sign Out manual).
+     * Conserva en almacenamiento local las rutinas, ejercicios, videos e historial descargados
+     * para poder entrenar en Modo Local sin teléfono ni conexión.
      */
     fun signOut() {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         TvSessionStorage.clearSession()
-        TvOfflineCacheStorage.clearAll()
-        repository.clearUserCustomRoutines()
         currentSessionId = null
         sseJob?.cancel()
         pollingJob?.cancel()
@@ -1442,6 +1545,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         standaloneTickerJob?.cancel()
         standaloneRestJob?.cancel()
         isSseConnected = false
+        hasSyncedOfflineSnapshotForSession = false
         lastAppliedClientSeq = 0L
         isStandaloneWorkout = false
         hasCelebratedConnection = false

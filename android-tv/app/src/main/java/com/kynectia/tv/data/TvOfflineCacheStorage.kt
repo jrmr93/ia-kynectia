@@ -11,6 +11,8 @@ object TvOfflineCacheStorage {
     private const val PREFS_NAME = "kynectia_tv_offline_cache_prefs"
     private const val KEY_CACHED_ROUTINES_JSON = "key_cached_routines_json"
     private const val KEY_CACHED_EXERCISES_JSON = "key_cached_exercises_json"
+    private const val KEY_CACHED_HISTORY_JSON = "key_cached_history_json"
+    private const val KEY_CACHED_LAST_LOGS_JSON = "key_cached_last_logs_json"
     private const val KEY_LAST_CONNECTED_ACCOUNT = "key_last_connected_account"
     private const val KEY_LAST_SYNC_TIMESTAMP = "key_last_sync_timestamp"
 
@@ -80,6 +82,80 @@ object TvOfflineCacheStorage {
         }
     }
 
+    fun saveCachedHistory(items: List<TvWorkoutHistoryItem>) {
+        try {
+            val serialized = json.encodeToString(items)
+            prefs?.edit()
+                ?.putString(KEY_CACHED_HISTORY_JSON, serialized)
+                ?.apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error guardando historial offline en TV", e)
+        }
+    }
+
+    fun getCachedHistory(): List<TvWorkoutHistoryItem> {
+        val raw = prefs?.getString(KEY_CACHED_HISTORY_JSON, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            json.decodeFromString<List<TvWorkoutHistoryItem>>(raw)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error leyendo historial offline en TV", e)
+            emptyList()
+        }
+    }
+
+    fun appendLocalHistorySession(session: TvWorkoutHistoryItem) {
+        val current = getCachedHistory().toMutableList()
+        current.removeAll { it.id == session.id }
+        current.add(0, session)
+        saveCachedHistory(current.take(200))
+    }
+
+    fun deleteLocalHistorySession(sessionId: Int) {
+        val filtered = getCachedHistory().filter { it.id != sessionId }
+        saveCachedHistory(filtered)
+    }
+
+    fun saveLastExerciseLogs(logs: Map<String, TvLastExercisePerformance>) {
+        try {
+            val serialized = json.encodeToString(logs)
+            prefs?.edit()
+                ?.putString(KEY_CACHED_LAST_LOGS_JSON, serialized)
+                ?.apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error guardando últimos registros de ejercicios offline", e)
+        }
+    }
+
+    fun getLastExerciseLogs(): Map<String, TvLastExercisePerformance> {
+        val raw = prefs?.getString(KEY_CACHED_LAST_LOGS_JSON, null) ?: return emptyMap()
+        if (raw.isBlank()) return emptyMap()
+        return try {
+            json.decodeFromString<Map<String, TvLastExercisePerformance>>(raw)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error leyendo últimos registros offline", e)
+            emptyMap()
+        }
+    }
+
+    fun updateLocalLastPerformanceFromSets(sets: List<TvCompletedSetPayload>, isoNow: String) {
+        if (sets.isEmpty()) return
+        val current = getLastExerciseLogs().toMutableMap()
+        for (s in sets) {
+            if (s.exerciseName.isNotBlank()) {
+                current[s.exerciseName] = TvLastExercisePerformance(
+                    exercise_id = s.exerciseId,
+                    exercise_name = s.exerciseName,
+                    last_weight_kg = s.weightKg,
+                    last_reps = s.reps,
+                    last_rest_seconds = s.restSeconds,
+                    completed_at = isoNow
+                )
+            }
+        }
+        saveLastExerciseLogs(current)
+    }
+
     fun saveLastConnectedAccount(accountName: String) {
         val trimmed = accountName.trim()
         if (trimmed.isBlank() || trimmed.equals("Atleta", ignoreCase = true) || trimmed.equals("Atleta TV", ignoreCase = true)) {
@@ -110,6 +186,6 @@ object TvOfflineCacheStorage {
     }
 
     fun hasOfflineData(): Boolean {
-        return !prefs?.getString(KEY_CACHED_ROUTINES_JSON, null).isNullOrBlank()
+        return !getCachedRoutines().isNullOrEmpty()
     }
 }

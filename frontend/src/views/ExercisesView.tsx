@@ -23,6 +23,8 @@ import {
   CheckCircle2,
   Filter,
   X,
+  Sparkles,
+  Globe,
 } from 'lucide-react';
 
 export const ExercisesView: React.FC = () => {
@@ -70,6 +72,68 @@ export const ExercisesView: React.FC = () => {
 
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [videoInputMode, setVideoInputMode] = useState<'upload' | 'url'>('upload');
+  const [autofilling, setAutofilling] = useState(false);
+  const [autofillMeta, setAutofillMeta] = useState<{ source: string; matchedName?: string } | null>(null);
+
+  const handleAutofillExercise = async () => {
+    const trimmedName = formData.name.trim();
+    if (trimmedName.length < 2) {
+      showToast('error', 'Ingresa primero el nombre del ejercicio para buscar su información.');
+      return;
+    }
+    if (!formData.primaryMuscleGroupId) {
+      showToast('error', 'Selecciona primero el músculo principal del ejercicio.');
+      return;
+    }
+
+    setAutofilling(true);
+    setAutofillMeta(null);
+    try {
+      const res = await apiRequest<{
+        difficultyLevel: Exercise['difficulty_level'];
+        exerciseType: Exercise['exercise_type'];
+        secondaryMuscleGroupIds: number[];
+        equipmentIds: number[];
+        description: string;
+        executionInstructions: string;
+        safetyRecommendations: string;
+        source: string;
+        matchedName?: string;
+      }>('/exercises/autofill', {
+        method: 'POST',
+        body: {
+          name: trimmedName,
+          primaryMuscleGroupId: formData.primaryMuscleGroupId,
+        },
+      });
+
+      const info = res.data;
+      setFormData((prev) => ({
+        ...prev,
+        difficultyLevel: info.difficultyLevel || prev.difficultyLevel,
+        exerciseType: info.exerciseType || prev.exerciseType,
+        secondaryMuscleGroupIds: Array.isArray(info.secondaryMuscleGroupIds)
+          ? info.secondaryMuscleGroupIds.filter((id) => id !== prev.primaryMuscleGroupId)
+          : prev.secondaryMuscleGroupIds,
+        equipmentIds: Array.isArray(info.equipmentIds) ? info.equipmentIds : prev.equipmentIds,
+        description: prev.description.trim() ? prev.description : (info.description || prev.description),
+        executionInstructions: info.executionInstructions || prev.executionInstructions,
+        safetyRecommendations: info.safetyRecommendations || prev.safetyRecommendations,
+      }));
+
+      setAutofillMeta({ source: info.source, matchedName: info.matchedName });
+      showToast(
+        'success',
+        info.matchedName
+          ? `Campos rellenados automáticamente (coincidencia: ${info.matchedName}). Revisa y ajusta si lo deseas.`
+          : 'Campos rellenados automáticamente. Revisa y ajusta si lo deseas.'
+      );
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo buscar la información del ejercicio en internet.');
+    } finally {
+      setAutofilling(false);
+    }
+  };
 
   const handleVideoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -180,6 +244,7 @@ export const ExercisesView: React.FC = () => {
 
   const handleOpenCreate = () => {
     setEditingExercise(null);
+    setAutofillMeta(null);
     setFormData({
       name: '',
       description: '',
@@ -203,6 +268,7 @@ export const ExercisesView: React.FC = () => {
       const res = await apiRequest<Exercise>(`/exercises/${ex.id}`);
       const fullEx = res.data;
       setEditingExercise(fullEx);
+      setAutofillMeta(null);
 
       setFormData({
         name: fullEx.name,
@@ -734,6 +800,80 @@ export const ExercisesView: React.FC = () => {
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Barra de Búsqueda Inteligente en Internet (solo Panel Web) */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              flexWrap: 'wrap',
+              padding: '12px 14px',
+              marginBottom: '16px',
+              borderRadius: '10px',
+              background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.16) 0%, rgba(96, 165, 250, 0.08) 100%)',
+              border: '1px solid rgba(96, 165, 250, 0.35)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
+              <Globe size={18} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
+              <div style={{ fontSize: '0.8rem', lineHeight: 1.35 }}>
+                {autofillMeta ? (
+                  <>
+                    <div style={{ color: '#60A5FA', fontWeight: 600 }}>
+                      Información completada desde: {autofillMeta.source}
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                      {autofillMeta.matchedName
+                        ? `Referencia encontrada: "${autofillMeta.matchedName}". Puedes editar cualquier campo antes de guardar.`
+                        : 'Puedes revisar y ajustar cualquier campo antes de guardar.'}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ color: '#ffffff', fontWeight: 600 }}>
+                      Autocompletado Inteligente desde Internet
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                      Ingresa el nombre y músculo principal para rellenar dificultad, tipo, secundarios, implementos, pasos y seguridad.
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleAutofillExercise}
+              disabled={autofilling || actionLoading || formData.name.trim().length < 2 || !formData.primaryMuscleGroupId}
+              className="btn btn-primary btn-sm"
+              style={{
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 14px',
+                opacity: formData.name.trim().length < 2 || !formData.primaryMuscleGroupId ? 0.55 : 1,
+              }}
+              title={
+                formData.name.trim().length < 2 || !formData.primaryMuscleGroupId
+                  ? 'Escribe el nombre del ejercicio y selecciona el músculo principal primero'
+                  : 'Buscar información en internet y rellenar los campos automáticamente'
+              }
+            >
+              {autofilling ? (
+                <>
+                  <RefreshCw size={15} className="spin-animation" />
+                  <span>Buscando...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles size={15} />
+                  <span>Buscar y Autocompletar</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>

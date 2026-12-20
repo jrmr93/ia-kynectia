@@ -8,7 +8,8 @@ data class SavedTvSession(
     val pinCode: String,
     val qrPayload: String,
     val isPaired: Boolean,
-    val athleteName: String?
+    val athleteName: String?,
+    val athleteId: Int? = null
 )
 
 object TvSessionStorage {
@@ -18,6 +19,7 @@ object TvSessionStorage {
     private const val KEY_QR_PAYLOAD = "saved_qr_payload"
     private const val KEY_IS_PAIRED = "saved_is_paired"
     private const val KEY_ATHLETE_NAME = "saved_athlete_name"
+    private const val KEY_ATHLETE_ID = "saved_athlete_id"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -51,12 +53,15 @@ object TvSessionStorage {
         }
     }
 
-    fun updatePairedStatus(isPaired: Boolean, athleteName: String?) {
+    fun updatePairedStatus(isPaired: Boolean, athleteName: String?, athleteId: Int? = null) {
         val editor = prefs?.edit() ?: return
         editor.putBoolean(KEY_IS_PAIRED, isPaired)
         if (athleteName != null) {
             editor.putString(KEY_ATHLETE_NAME, athleteName)
             TvOfflineCacheStorage.saveLastConnectedAccount(athleteName)
+        }
+        if (athleteId != null && athleteId > 0) {
+            editor.putInt(KEY_ATHLETE_ID, athleteId)
         }
         editor.apply()
     }
@@ -69,13 +74,16 @@ object TvSessionStorage {
         val qrPayload = p.getString(KEY_QR_PAYLOAD, "") ?: ""
         val isPaired = p.getBoolean(KEY_IS_PAIRED, false)
         val athleteName = p.getString(KEY_ATHLETE_NAME, null)
+        val rawId = p.getInt(KEY_ATHLETE_ID, -1)
+        val athleteId = if (rawId > 0) rawId else null
 
         return SavedTvSession(
             sessionId = sessionId,
             pinCode = pinCode,
             qrPayload = qrPayload,
             isPaired = isPaired,
-            athleteName = athleteName
+            athleteName = athleteName,
+            athleteId = athleteId
         )
     }
 

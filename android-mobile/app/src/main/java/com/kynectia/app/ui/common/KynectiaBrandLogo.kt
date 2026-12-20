@@ -43,7 +43,7 @@ fun KynectiaBrandLogo(
                         fontWeight = FontWeight.Black,
                         fontSize = (size.value * 0.52f).sp,
                         letterSpacing = 2.sp,
-                        color = Blanco,
+                        color = TextPrimary,
                         lineHeight = (size.value * 0.55f).sp
                     )
                     if (showTagline) {
@@ -73,7 +73,7 @@ fun KynectiaBrandLogo(
                     fontWeight = FontWeight.Black,
                     fontSize = (size.value * 0.45f).sp,
                     letterSpacing = 2.5.sp,
-                    color = Blanco,
+                    color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
                 if (showTagline) {

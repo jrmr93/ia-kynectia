@@ -1,45 +1,92 @@
 package com.kynectia.app.theme
 
+import android.app.Activity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 private val KynectiaDarkColorScheme = darkColorScheme(
-    primary = AzulElectrico,
+    primary = Color(0xFF2563EB),
     onPrimary = Blanco,
-    primaryContainer = Color(0xFF003875),
-    onPrimaryContainer = CianTech,
+    primaryContainer = Color(0xFF17305E),
+    onPrimaryContainer = Color(0xFF60A5FA),
 
-    secondary = CianTech,
-    onSecondary = NegroProfundo,
-    secondaryContainer = Color(0xFF003844),
-    onSecondaryContainer = CianTech,
+    secondary = Color(0xFF60A5FA),
+    onSecondary = Color(0xFF08142C),
+    secondaryContainer = Color(0xFF163366),
+    onSecondaryContainer = Color(0xFF93C5FD),
 
-    tertiary = Color(0xFF00B4D8),
+    tertiary = Color(0xFFF59E0B),
+    onTertiary = Color(0xFF08142C),
+
+    background = Color(0xFF08142C),
+    onBackground = Blanco,
+
+    surface = Color(0xFF102347),
+    onSurface = Blanco,
+    surfaceVariant = Color(0xFF17305E),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+
+    outline = Color(0xFF1E3A6E),
+    outlineVariant = Color(0xA660A5FA),
+
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+private val KynectiaLightColorScheme = lightColorScheme(
+    primary = Color(0xFF0062D6),
+    onPrimary = Blanco,
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF003B82),
+
+    secondary = Color(0xFF0082B3),
+    onSecondary = Blanco,
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF035373),
+
+    tertiary = Color(0xFF0284C7),
     onTertiary = Blanco,
 
-    background = NegroProfundo,
-    onBackground = TextPrimary,
+    background = Blanco,
+    onBackground = Color(0xFF0F172A),
 
-    surface = DarkSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = TextSecondary,
+    surface = Color(0xFFF4F7FB),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE7EFF8),
+    onSurfaceVariant = Color(0xFF475569),
 
-    outline = DarkBorder,
-    outlineVariant = DarkBorderActive,
+    outline = Color(0xFFCBD9E8),
+    outlineVariant = Color(0xFF93C5FD),
 
-    error = ErrorRed,
-    onError = Color.White
+    error = Color(0xFFDC2626),
+    onError = Blanco
 )
 
 @Composable
 fun KynectiaTheme(
+    darkTheme: Boolean = ThemeManager.isDarkTheme,
     content: @Composable () -> Unit
 ) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
     MaterialTheme(
-        colorScheme = KynectiaDarkColorScheme,
+        colorScheme = if (darkTheme) KynectiaDarkColorScheme else KynectiaLightColorScheme,
         typography = Typography,
         content = content
     )

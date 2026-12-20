@@ -103,6 +103,17 @@ export interface WorkoutRoutine {
   updated_at: string;
 }
 
+export interface PlanFeaturesConfig {
+  allowVideoPlayback: boolean;
+  allowInstructions: boolean;
+  allowSafetyRecommendations: boolean;
+  allowWorkoutHistory: boolean;
+  allowTvMonitor: boolean;
+  allowCustomRoutines: boolean;
+  maxCustomRoutines: number | null;
+  maxWeeklyWorkouts: number | null;
+}
+
 export interface Plan {
   id: number;
   name: string;
@@ -111,6 +122,7 @@ export interface Plan {
   price: number | string;
   currency: string;
   benefits: string[];
+  features_config?: PlanFeaturesConfig;
   is_active: boolean;
   discount_percent: number | string;
   promo_end_date?: string;

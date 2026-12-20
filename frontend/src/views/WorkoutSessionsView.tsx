@@ -20,7 +20,31 @@ import {
   TrendingUp,
   Trash2,
   AlertTriangle,
+  Calendar,
+  X,
 } from 'lucide-react';
+
+const MONTH_NAMES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+const WEEKDAYS_ES = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+function toLocalDateKey(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDateKeyReadable(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  return `${d} de ${MONTH_NAMES_ES[m - 1]} de ${y}`;
+}
 
 export const WorkoutSessionsView: React.FC = () => {
   const { showToast } = useToast();
@@ -34,10 +58,49 @@ export const WorkoutSessionsView: React.FC = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
+  // Estado del control gráfico de calendario
+  const nowDate = new Date();
+  const [calendarYear, setCalendarYear] = useState(nowDate.getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState(nowDate.getMonth()); // 0-11
+  const [selectedDate, setSelectedDate] = useState<string | null>(null); // YYYY-MM-DD
+  const [monthDayCounts, setMonthDayCounts] = useState<Record<string, number>>({});
+  const [showCalendar, setShowCalendar] = useState(true);
+
   // Modal de Detalle y Modal de Eliminación
   const [detailSession, setDetailSession] = useState<WorkoutSession | null>(null);
   const [sessionToDelete, setSessionToDelete] = useState<WorkoutSession | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const fetchMonthSummary = useCallback(async () => {
+    try {
+      const monthParam = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}`;
+      const params: Record<string, any> = {
+        page: 1,
+        limit: 500,
+        month: monthParam,
+      };
+      if (statusFilter !== 'all') params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+
+      const response = await apiRequest<any>('/workouts/admin/sessions', { params });
+      if (response?.success && response.data) {
+        let items: WorkoutSession[] = Array.isArray(response.data)
+          ? response.data
+          : response.data.sessions || [];
+        if (sourceFilter !== 'all') {
+          items = items.filter((s) => s.source === sourceFilter);
+        }
+        const counts: Record<string, number> = {};
+        for (const s of items) {
+          const key = toLocalDateKey(s.started_at || s.ended_at || (s as any).created_at);
+          if (key) counts[key] = (counts[key] || 0) + 1;
+        }
+        setMonthDayCounts(counts);
+      }
+    } catch {
+      // Silencioso para no bloquear la vista principal
+    }
+  }, [calendarYear, calendarMonth, statusFilter, search, sourceFilter]);
 
   const fetchSessions = useCallback(async () => {
     try {
@@ -48,31 +111,77 @@ export const WorkoutSessionsView: React.FC = () => {
       };
       if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
+      if (selectedDate) params.date = selectedDate;
 
-      const response = await apiRequest<{
-        sessions: WorkoutSession[];
-        pagination: { total: number; page: number; limit: number; totalPages: number };
-      }>('/workouts/admin/sessions', { params });
+      const response = await apiRequest<any>('/workouts/admin/sessions', { params });
 
       if (response?.success && response.data) {
-        let items = response.data.sessions || [];
+        let items: WorkoutSession[] = Array.isArray(response.data)
+          ? response.data
+          : response.data.sessions || [];
         if (sourceFilter !== 'all') {
           items = items.filter((s) => s.source === sourceFilter);
         }
+        const pag = response.pagination || response.data.pagination;
         setSessions(items);
-        setTotalPages(response.data.pagination?.totalPages || 1);
-        setTotalCount(response.data.pagination?.total || 0);
+        setTotalPages(pag?.totalPages || 1);
+        setTotalCount(pag?.total ?? items.length);
       }
     } catch (error: any) {
       showToast('error', error.message || 'Error al cargar historial de entrenamientos');
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, sourceFilter, showToast]);
+  }, [page, search, statusFilter, sourceFilter, selectedDate, showToast]);
 
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  useEffect(() => {
+    fetchMonthSummary();
+  }, [fetchMonthSummary]);
+
+  const handlePrevMonth = () => {
+    if (calendarMonth === 0) {
+      setCalendarYear((y) => y - 1);
+      setCalendarMonth(11);
+    } else {
+      setCalendarMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (calendarMonth === 11) {
+      setCalendarYear((y) => y + 1);
+      setCalendarMonth(0);
+    } else {
+      setCalendarMonth((m) => m + 1);
+    }
+  };
+
+  const handleJumpToday = () => {
+    const today = new Date();
+    setCalendarYear(today.getFullYear());
+    setCalendarMonth(today.getMonth());
+    const key = toLocalDateKey(today.toISOString());
+    setSelectedDate(key);
+    setPage(1);
+  };
+
+  const todayKey = toLocalDateKey(new Date().toISOString());
+  const firstDayOfMonth = new Date(calendarYear, calendarMonth, 1);
+  // Convertir 0=Dom..6=Sáb a 0=Lun..6=Dom
+  const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
+  const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+  const calendarCells: (number | null)[] = [
+    ...Array(startOffset).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  while (calendarCells.length % 7 !== 0) {
+    calendarCells.push(null);
+  }
+  const activeDaysInMonth = Object.keys(monthDayCounts).length;
 
   const handleDeleteSession = async () => {
     if (!sessionToDelete) return;
@@ -88,6 +197,7 @@ export const WorkoutSessionsView: React.FC = () => {
         }
         setSessionToDelete(null);
         fetchSessions();
+        fetchMonthSummary();
       } else {
         showToast('error', res?.message || 'No se pudo eliminar la sesión');
       }
@@ -109,10 +219,35 @@ export const WorkoutSessionsView: React.FC = () => {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')} min`;
   };
 
+  // Ordenar por fecha/hora descendente (más reciente primero) y numerar 1..N por cada día
+  const sortedSessions = [...sessions].sort((a, b) => {
+    const ta = new Date(a.ended_at || a.started_at || (a as any).created_at || 0).getTime();
+    const tb = new Date(b.ended_at || b.started_at || (b as any).created_at || 0).getTime();
+    return tb - ta || b.id - a.id;
+  });
+
+  const dailyOrderById: Record<number, { num: number; total: number }> = {};
+  const byDay: Record<string, WorkoutSession[]> = {};
+  for (const s of sortedSessions) {
+    const key = toLocalDateKey(s.started_at || s.ended_at || (s as any).created_at) || 'sin-fecha';
+    if (!byDay[key]) byDay[key] = [];
+    byDay[key].push(s);
+  }
+  Object.values(byDay).forEach((dayList) => {
+    const chronological = [...dayList].sort((a, b) => {
+      const ta = new Date(a.ended_at || a.started_at || (a as any).created_at || 0).getTime();
+      const tb = new Date(b.ended_at || b.started_at || (b as any).created_at || 0).getTime();
+      return ta - tb || a.id - b.id;
+    });
+    chronological.forEach((s, idx) => {
+      dailyOrderById[s.id] = { num: idx + 1, total: chronological.length };
+    });
+  });
+
   // Métricas acumuladas calculadas de la página o totales
-  const totalVolumeSum = sessions.reduce((sum, s) => sum + (Number(s.total_volume_kg) || 0), 0);
-  const completedCount = sessions.filter((s) => s.status === 'completed').length;
-  const uniqueAthletes = new Set(sessions.map((s) => s.user_id)).size;
+  const totalVolumeSum = sortedSessions.reduce((sum, s) => sum + (Number(s.total_volume_kg) || 0), 0);
+  const completedCount = sortedSessions.filter((s) => s.status === 'completed').length;
+  const uniqueAthletes = new Set(sortedSessions.map((s) => s.user_id)).size;
 
   return (
     <div className="view-container">
@@ -215,17 +350,251 @@ export const WorkoutSessionsView: React.FC = () => {
             </select>
           </div>
 
-          <button
-            className="btn btn-secondary"
-            onClick={() => fetchSessions()}
-            disabled={loading}
-            style={{ height: '40px', gap: '8px' }}
-          >
-            <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
-            Actualizar
-          </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => setShowCalendar((prev) => !prev)}
+              style={{
+                height: '40px',
+                gap: '8px',
+                borderColor: showCalendar ? 'var(--accent-cyan)' : undefined,
+                color: showCalendar ? 'var(--accent-cyan)' : undefined,
+              }}
+            >
+              <Calendar size={16} />
+              {showCalendar ? 'Ocultar Calendario' : 'Calendario'}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                fetchSessions();
+                fetchMonthSummary();
+              }}
+              disabled={loading}
+              style={{ height: '40px', gap: '8px' }}
+            >
+              <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
+              Actualizar
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Control Gráfico de Calendario para Buscar Entrenamientos por Fecha */}
+      {showCalendar && (
+        <div className="card" style={{ marginBottom: '20px', padding: '18px 20px' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+              marginBottom: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePrevMonth}
+                title="Mes anterior"
+                style={{ padding: '6px 10px' }}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div style={{ minWidth: '175px', textAlign: 'center' }}>
+                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+                  {MONTH_NAMES_ES[calendarMonth]} {calendarYear}
+                </span>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  {activeDaysInMonth} {activeDaysInMonth === 1 ? 'día con registros' : 'días con registros'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleNextMonth}
+                title="Mes siguiente"
+                style={{ padding: '6px 10px' }}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {selectedDate && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    background: 'rgba(0, 242, 254, 0.14)',
+                    border: '1px solid rgba(0, 242, 254, 0.45)',
+                    color: 'var(--accent-cyan)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  <Calendar size={13} />
+                  {formatDateKeyReadable(selectedDate)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(null);
+                      setPage(1);
+                    }}
+                    title="Mostrar todas las fechas"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      padding: 0,
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleJumpToday}
+                style={{ fontSize: '0.8rem' }}
+              >
+                Hoy
+              </button>
+
+              {selectedDate && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setSelectedDate(null);
+                    setPage(1);
+                  }}
+                  style={{ fontSize: '0.8rem' }}
+                >
+                  Ver todas las fechas
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Encabezado de días de la semana */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(7, 1fr)',
+              gap: '6px',
+              marginBottom: '6px',
+            }}
+          >
+            {WEEKDAYS_ES.map((wd) => (
+              <div
+                key={wd}
+                style={{
+                  textAlign: 'center',
+                  fontSize: '0.74rem',
+                  fontWeight: 700,
+                  color: 'var(--text-muted)',
+                  textTransform: 'uppercase',
+                  padding: '4px 0',
+                }}
+              >
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          {/* Cuadrícula de días */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(7, 1fr)',
+              gap: '6px',
+            }}
+          >
+            {calendarCells.map((dayNum, idx) => {
+              if (dayNum === null) {
+                return <div key={`empty-${idx}`} style={{ height: '46px' }} />;
+              }
+              const key = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+              const count = monthDayCounts[key] || 0;
+              const isSelected = selectedDate === key;
+              const isToday = todayKey === key;
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate((prev) => (prev === key ? null : key));
+                    setPage(1);
+                  }}
+                  style={{
+                    height: '46px',
+                    borderRadius: '10px',
+                    border: isSelected
+                      ? '1.5px solid var(--accent-cyan)'
+                      : isToday
+                        ? '1.5px solid rgba(159, 232, 0, 0.7)'
+                        : count > 0
+                          ? '1px solid rgba(0, 242, 254, 0.35)'
+                          : '1px solid var(--border-subtle)',
+                    background: isSelected
+                      ? 'rgba(0, 242, 254, 0.22)'
+                      : count > 0
+                        ? 'rgba(0, 242, 254, 0.08)'
+                        : 'rgba(255, 255, 255, 0.02)',
+                    color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '2px',
+                    transition: 'all 0.15s ease',
+                    position: 'relative',
+                  }}
+                  title={
+                    count > 0
+                      ? `${dayNum} ${MONTH_NAMES_ES[calendarMonth]}: ${count} entrenamiento(s)`
+                      : `${dayNum} ${MONTH_NAMES_ES[calendarMonth]}: sin registros`
+                  }
+                >
+                  <span style={{ fontWeight: isSelected || count > 0 ? 800 : 500, fontSize: '0.88rem' }}>
+                    {dayNum}
+                  </span>
+                  {count > 0 ? (
+                    <span
+                      style={{
+                        fontSize: '0.65rem',
+                        fontWeight: 800,
+                        padding: '0 6px',
+                        borderRadius: '999px',
+                        background: isSelected ? '#00f2fe' : '#9FE800',
+                        color: '#081018',
+                        lineHeight: '14px',
+                      }}
+                    >
+                      {count}
+                    </span>
+                  ) : (
+                    <span style={{ height: '14px' }} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Tabla de Sesiones */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -233,7 +602,7 @@ export const WorkoutSessionsView: React.FC = () => {
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: '60px' }}>ID</th>
+                <th style={{ width: '76px' }}>N° Día</th>
                 <th>Fecha / Hora</th>
                 <th>Atleta</th>
                 <th>Rutina</th>
@@ -260,9 +629,29 @@ export const WorkoutSessionsView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                sessions.map((session) => (
+                sortedSessions.map((session) => {
+                  const dayOrder = dailyOrderById[session.id];
+                  return (
                   <tr key={session.id}>
-                    <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>#{session.id}</td>
+                    <td>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '3px 9px',
+                          borderRadius: '8px',
+                          background: 'rgba(0, 242, 254, 0.14)',
+                          border: '1px solid rgba(0, 242, 254, 0.4)',
+                          color: 'var(--accent-cyan)',
+                          fontWeight: 800,
+                          fontSize: '0.82rem',
+                        }}
+                        title={`Registro #${dayOrder?.num || 1} de ${dayOrder?.total || 1} en este día (ID #${session.id})`}
+                      >
+                        #{dayOrder?.num || 1}
+                      </span>
+                    </td>
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column' }}>
                         <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -296,16 +685,19 @@ export const WorkoutSessionsView: React.FC = () => {
                               fontSize: '0.8rem',
                             }}
                           >
-                            {(session.first_name?.[0] || 'A').toUpperCase()}
+                            {((session as any).user_name?.[0] || session.first_name?.[0] || 'A').toUpperCase()}
                           </div>
                         )}
                         <div>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.88rem' }}>
-                            {session.first_name || session.last_name
-                              ? `${session.first_name || ''} ${session.last_name || ''}`.trim()
-                              : 'Atleta Kynectia'}
+                            {(session as any).user_name ||
+                              (session.first_name || session.last_name
+                                ? `${session.first_name || ''} ${session.last_name || ''}`.trim()
+                                : 'Atleta Kynectia')}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{session.email || `Usuario #${session.user_id}`}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {(session as any).user_email || session.email || `Usuario #${session.user_id}`}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -442,7 +834,8 @@ export const WorkoutSessionsView: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

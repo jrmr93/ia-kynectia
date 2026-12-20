@@ -7,24 +7,24 @@ import { validateRequest } from '../../middleware/validate';
 const router = Router();
 
 const routineExerciseItemSchema = z.object({
-  exerciseId: z.number().int().positive(),
-  sequenceOrder: z.number().int().positive(),
-  sets: z.number().int().positive(),
-  reps: z.number().int().positive(),
-  durationSeconds: z.number().int().nonnegative().optional(),
-  restSeconds: z.number().int().nonnegative(),
-  recommendedWeightKg: z.number().nonnegative().optional(),
-  specificInstructions: z.string().optional(),
+  exerciseId: z.coerce.number().int().positive(),
+  sequenceOrder: z.coerce.number().int().positive(),
+  sets: z.coerce.number().int().positive(),
+  reps: z.coerce.number().int().positive(),
+  durationSeconds: z.coerce.number().int().nonnegative().nullable().optional().transform((v) => v ?? 0),
+  restSeconds: z.coerce.number().int().nonnegative().nullable().optional().transform((v) => v ?? 60),
+  recommendedWeightKg: z.coerce.number().nonnegative().nullable().optional().transform((v) => v ?? 0),
+  specificInstructions: z.string().nullable().optional().transform((v) => v ?? ''),
 });
 
 const createWorkoutSchema = z.object({
-  name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
-  description: z.string().optional(),
-  coverImageUrl: z.string().url('URL inválida').optional().or(z.literal('')),
-  goal: z.string().min(2, 'El objetivo es obligatorio'),
+  name: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres'),
+  description: z.string().nullable().optional().transform((v) => v ?? ''),
+  coverImageUrl: z.string().trim().nullable().optional().transform((v) => v ?? ''),
+  goal: z.string().trim().min(2, 'El objetivo es obligatorio'),
   difficultyLevel: z.enum(['beginner', 'intermediate', 'advanced']),
-  category: z.string().min(2, 'La categoría es obligatoria'),
-  estimatedDurationMinutes: z.number().int().positive(),
+  category: z.string().trim().min(2, 'La categoría es obligatoria'),
+  estimatedDurationMinutes: z.coerce.number().int().positive(),
   publicationStatus: z.enum(['draft', 'published', 'archived']).optional(),
   isActive: z.boolean().optional(),
   exercises: z.array(routineExerciseItemSchema).default([]),

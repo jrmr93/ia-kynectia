@@ -38,9 +38,11 @@ import coil.compose.AsyncImage
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.Exercise
 import com.kynectia.app.data.model.WorkoutSummaryResult
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.tv.TvCastDialog
+import com.kynectia.app.utils.VideoThumbnailManager
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +68,7 @@ fun WorkoutPlayerScreen(
     var editingSetIndex by remember { mutableStateOf<Int?>(null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
+    var showExerciseGuideDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isWorkoutFinished, state.summaryResult) {
         if (state.isWorkoutFinished && state.summaryResult != null) {
@@ -200,10 +203,17 @@ fun WorkoutPlayerScreen(
                         .height(290.dp)
                         .background(Color.Black)
                 ) {
+                    val subscription by TrainingRepository.userSubscription.collectAsState()
+                    val allowVideo = subscription.features.allowVideoPlayback
                     val resolvedVideoUrl = ApiClient.resolveMediaUrl(context, currentExercise.demo_video_url)
-                    val resolvedImageUrl = ApiClient.resolveMediaUrl(context, currentExercise.demo_image_url)
+                    val capturedThumb = VideoThumbnailManager.capturedThumbnails[currentExercise.exercise_id]
+                    val resolvedImageUrl = VideoThumbnailManager.resolveEffectiveImageUrl(
+                        context = context,
+                        exerciseId = currentExercise.exercise_id,
+                        demoImageUrl = currentExercise.demo_image_url ?: capturedThumb
+                    )
 
-                    if (!resolvedVideoUrl.isNullOrBlank()) {
+                    if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
                         ExerciseVideoPlayer(
                             videoUrl = resolvedVideoUrl,
                             modifier = Modifier.fillMaxSize()
@@ -215,6 +225,30 @@ fun WorkoutPlayerScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
+                        if (!resolvedVideoUrl.isNullOrBlank() && !allowVideo) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(bottom = 12.dp, start = 12.dp, end = 165.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xD908142C)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = CalorieOrange, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = "Video bloqueado",
+                                        color = Blanco,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     } else {
                         // Placeholder visual elegante si no hay video ni imagen
                         Box(
@@ -244,6 +278,43 @@ fun WorkoutPlayerScreen(
                                 )
                             )
                     )
+
+                    // Capa clickeable sobre el panel de video para abrir instrucciones y recomendaciones
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { showExerciseGuideDialog = true }
+                    )
+
+                    // Indicador sutil para tocar el panel del video y ver instrucciones/tips
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 12.dp, bottom = 12.dp)
+                            .clickable { showExerciseGuideDialog = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xCC08142C),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.65f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Ver instrucciones y recomendaciones",
+                                tint = CianTech,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Instrucciones y tips",
+                                color = Blanco,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
 
                     // Botones de acción flotantes en la parte superior
                     Row(
@@ -621,6 +692,30 @@ fun WorkoutPlayerScreen(
     }
 
     // Diálogo de estadísticas del ejercicio actual
+    if (showExerciseGuideDialog) {
+        val subscription by TrainingRepository.userSubscription.collectAsState()
+        val features = subscription.features
+        val catalogMatch = state.availableExercisesCatalog.find {
+            it.id == currentExercise.exercise_id || it.name.equals(currentExercise.exercise_name ?: "", ignoreCase = true)
+        }
+        val instructionsRaw = currentExercise.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: catalogMatch?.execution_instructions?.takeIf { it.isNotBlank() }
+            ?: currentExercise.specific_instructions?.takeIf { it.isNotBlank() }
+        val safetyRaw = currentExercise.safety_recommendations?.takeIf { it.isNotBlank() }
+            ?: catalogMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+
+        WorkoutExerciseGuideDialog(
+            exerciseName = currentExercise.exercise_name ?: "Ejercicio",
+            instructions = instructionsRaw,
+            specificNote = currentExercise.specific_instructions?.takeIf { it.isNotBlank() && it != instructionsRaw },
+            safetyRecommendations = safetyRaw,
+            allowInstructions = features.allowInstructions,
+            allowSafety = features.allowSafetyRecommendations,
+            planName = subscription.planName,
+            onDismiss = { showExerciseGuideDialog = false }
+        )
+    }
+
     if (showStatsDialog) {
         ExerciseStatsDialog(
             exerciseName = currentExercise.exercise_name ?: "Ejercicio",
@@ -1392,7 +1487,6 @@ fun IntervalInfoDialog(onDismiss: () -> Unit) {
         containerColor = DarkSurface
     )
 }
-
 @Composable
 fun ExerciseStatsDialog(
     exerciseName: String,
@@ -1629,4 +1723,254 @@ fun AiCoachTipsDialog(
         },
         containerColor = DarkSurface
     )
+}
+
+@Composable
+private fun WorkoutExerciseGuideDialog(
+    exerciseName: String,
+    instructions: String?,
+    specificNote: String?,
+    safetyRecommendations: String?,
+    allowInstructions: Boolean,
+    allowSafety: Boolean,
+    planName: String,
+    onDismiss: () -> Unit
+) {
+    val parsedSteps = remember(instructions) {
+        (instructions ?: "")
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { it.replace(Regex("^\\d+[\\.\\)]\\s*"), "") }
+    }
+    val parsedSafetyTips = remember(safetyRecommendations) {
+        (safetyRecommendations ?: "")
+            .split("\n")
+            .map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotBlank() }
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .heightIn(max = 640.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = DarkSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "GUÍA DEL EJERCICIO",
+                            fontFamily = Exo2,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp,
+                            color = CianTech,
+                            letterSpacing = 0.8.sp
+                        )
+                        Text(
+                            text = exerciseName,
+                            fontFamily = Exo2,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Panel de Instrucciones Paso a Paso
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = DarkBackground,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(Icons.Default.FormatListNumbered, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "INSTRUCCIONES PASO A PASO",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = CianTech,
+                                    letterSpacing = 0.7.sp
+                                )
+                            }
+
+                            if (!allowInstructions) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = CalorieOrange, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Las instrucciones paso a paso no están habilitadas en $planName.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            } else if (parsedSteps.isNotEmpty()) {
+                                parsedSteps.forEachIndexed { idx, step ->
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = KynectiaLime,
+                                            modifier = Modifier.size(22.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "${idx + 1}",
+                                                    color = Blanco,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = step,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary,
+                                            lineHeight = 18.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                if (!specificNote.isNullOrBlank()) {
+                                    Text(
+                                        text = "Nota de la rutina: $specificNote",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CianTech,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Mantén una ejecución controlada respetando el rango de movimiento completo y la postura neutra.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    // Panel de Recomendaciones de Seguridad y Tips
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (allowSafety) Color(0x1CF59E0B) else DarkBackground,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (allowSafety) CalorieOrange.copy(alpha = 0.5f) else DarkBorder
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(Icons.Default.Shield, contentDescription = null, tint = CalorieOrange, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "RECOMENDACIONES DE SEGURIDAD Y TIPS",
+                                    fontFamily = Exo2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = CalorieOrange,
+                                    letterSpacing = 0.7.sp
+                                )
+                            }
+
+                            if (!allowSafety) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = CalorieOrange, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Las recomendaciones de seguridad están disponibles en planes superiores.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            } else if (parsedSafetyTips.isNotEmpty()) {
+                                parsedSafetyTips.forEach { tip ->
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = CalorieOrange,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(14.dp)
+                                        )
+                                        Text(
+                                            text = tip,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary,
+                                            lineHeight = 18.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "Mantén el abdomen contraído, controla la bajada y evita cargas que comprometan tu postura.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("CERRAR Y CONTINUAR", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }

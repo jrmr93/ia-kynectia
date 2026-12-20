@@ -76,4 +76,19 @@ export class PlansController {
       next(error);
     }
   }
+
+  static async assignUserPlan(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { userId, planId } = req.body;
+      const result = await PlansService.assignUserPlan(
+        Number(userId),
+        Number(planId),
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(res, result, `Suscripción actualizada a "${result.planName}".`);
+    } catch (error) {
+      next(error);
+    }
+  }
 }

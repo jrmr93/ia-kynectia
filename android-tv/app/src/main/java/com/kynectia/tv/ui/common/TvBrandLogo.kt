@@ -42,7 +42,7 @@ fun TvBrandLogo(
                         fontWeight = FontWeight.Black,
                         fontSize = (size.value * 0.52f).sp,
                         letterSpacing = 3.sp,
-                        color = Blanco,
+                        color = TextPrimary,
                         lineHeight = (size.value * 0.55f).sp
                     )
                     if (subtitle != null) {
@@ -72,7 +72,7 @@ fun TvBrandLogo(
                     fontWeight = FontWeight.Black,
                     fontSize = (size.value * 0.48f).sp,
                     letterSpacing = 3.5.sp,
-                    color = Blanco,
+                    color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
                 if (subtitle != null) {

@@ -415,6 +415,79 @@ export class ExercisesService {
     await pool.query('UPDATE exercises SET demo_video_url = NULL WHERE demo_video_url = $1', [videoUrl]);
     return { deleted, message: 'Archivo de video eliminado permanentemente del servidor.' };
   }
+
+  /**
+   * Guarda una captura de fotograma del video como imagen demostrativa del ejercicio
+   * únicamente si el ejercicio aún no tiene `demo_image_url`.
+   */
+  static async saveThumbnailFromBase64(id: number, imageBase64: string) {
+    const existingRes = await pool.query(
+      'SELECT id, demo_image_url, demo_video_url FROM exercises WHERE id = $1 AND deleted_at IS NULL;',
+      [id]
+    );
+    if (existingRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'Ejercicio no encontrado.' };
+    }
+
+    const existing = existingRes.rows[0];
+    if (existing.demo_image_url && String(existing.demo_image_url).trim().length > 0) {
+      return {
+        exerciseId: id,
+        demoImageUrl: String(existing.demo_image_url).trim(),
+        saved: false,
+      };
+    }
+
+    const cleaned = imageBase64.replace(/^data:image\/(jpeg|jpg|png|webp);base64,/i, '').trim();
+    if (!cleaned) {
+      throw { statusCode: 400, message: 'La imagen en base64 está vacía.' };
+    }
+
+    const buffer = Buffer.from(cleaned, 'base64');
+    if (buffer.length < 512) {
+      throw { statusCode: 400, message: 'La captura recibida no es una imagen válida.' };
+    }
+    if (buffer.length > 5 * 1024 * 1024) {
+      throw { statusCode: 400, message: 'La captura excede el tamaño máximo permitido (5 MB).' };
+    }
+
+    const imagesDir = path.resolve(__dirname, '../../../uploads/images');
+    if (!fs.existsSync(imagesDir)) {
+      fs.mkdirSync(imagesDir, { recursive: true });
+    }
+
+    const filename = `exercise-thumb-${id}.jpg`;
+    const filePath = path.join(imagesDir, filename);
+    fs.writeFileSync(filePath, buffer);
+
+    const demoImageUrl = `/uploads/images/${filename}`;
+    const updateRes = await pool.query(
+      `UPDATE exercises
+       SET demo_image_url = $1, updated_at = NOW()
+       WHERE id = $2 AND deleted_at IS NULL AND (demo_image_url IS NULL OR TRIM(demo_image_url) = '')
+       RETURNING id, demo_image_url;`,
+      [demoImageUrl, id]
+    );
+
+    if (updateRes.rows.length === 0) {
+      // Otro cliente ya guardó una imagen demostrativa justo antes
+      const currentRes = await pool.query('SELECT demo_image_url FROM exercises WHERE id = $1;', [id]);
+      return {
+        exerciseId: id,
+        demoImageUrl: currentRes.rows[0]?.demo_image_url || demoImageUrl,
+        saved: false,
+      };
+    }
+
+    syncManager.bumpExercises();
+    syncManager.bumpRoutines();
+
+    return {
+      exerciseId: id,
+      demoImageUrl,
+      saved: true,
+    };
+  }
 }
 
 export const deletePhysicalVideoFile = async (fileUrlOrPath?: string | null): Promise<boolean> => {

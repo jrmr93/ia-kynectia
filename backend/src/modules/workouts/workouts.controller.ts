@@ -66,8 +66,10 @@ export class WorkoutsController {
     try {
       const userId = resolveUserId(req);
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
-      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
-      const result = await WorkoutsService.getUserHistory(userId, page, limit);
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 200;
+      const date = req.query.date as string | undefined;
+      const month = req.query.month as string | undefined;
+      const result = await WorkoutsService.getUserHistory(userId, page, limit, date, month);
       sendSuccess(res, result.data, 'Historial de entrenamientos obtenido.', 200, result.pagination);
     } catch (error) {
       next(error);
@@ -76,13 +78,15 @@ export class WorkoutsController {
 
   static async getAllSessionsAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { page, limit, userId, status, search } = req.query;
+      const { page, limit, userId, status, search, date, month } = req.query;
       const result = await WorkoutsService.getAllSessionsAdmin({
         page: page ? parseInt(page as string, 10) : 1,
         limit: limit ? parseInt(limit as string, 10) : 20,
         userId: userId ? parseInt(userId as string, 10) : undefined,
         status: status as string,
         search: search as string,
+        date: date as string | undefined,
+        month: month as string | undefined,
       });
       sendSuccess(res, result.data, 'Listado administrativo de sesiones de entrenamiento.', 200, result.pagination);
     } catch (error) {

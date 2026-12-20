@@ -4,44 +4,44 @@
   --font-main: 'Exo 2', system-ui, -apple-system, sans-serif;
   --font-heading: 'Exo 2', system-ui, -apple-system, sans-serif;
 
-  /* Colores Base Kynectia - Negro Profundo #0B0F14 */
-  --bg-primary: #0B0F14;
-  --bg-secondary: #101620;
-  --bg-card: rgba(16, 22, 32, 0.90);
-  --bg-card-hover: rgba(22, 32, 48, 0.96);
-  --bg-glass: rgba(16, 22, 32, 0.78);
+  /* Colores Base Kynectia - Modo Oscuro Azul Marino Real y Cobalto + Ámbar */
+  --bg-primary: #08142C;
+  --bg-secondary: #102347;
+  --bg-card: rgba(16, 35, 71, 0.92);
+  --bg-card-hover: rgba(23, 48, 94, 0.98);
+  --bg-glass: rgba(16, 35, 71, 0.82);
 
-  /* Acentos de Marca Oficiales */
-  --accent-blue: #007BFF; /* Azul Eléctrico */
-  --accent-cyan: #00E0FF; /* Cian Tech */
+  /* Acentos Oficiales (Cobalto + Celeste + Ámbar) */
+  --accent-blue: #2563EB; /* Azul Cobalto Real */
+  --accent-cyan: #60A5FA; /* Celeste Cobalto */
   --accent-white: #FFFFFF; /* Blanco */
-  --accent-green: #00E5A3;
+  --accent-green: #10B981;
   --accent-emerald: #059669;
-  --accent-orange: #FF5722; /* Calorías / Fuego */
+  --accent-orange: #F59E0B; /* Ámbar Deportivo */
   --accent-red: #EF4444;
-  --accent-purple: #7C3AED;
+  --accent-purple: #818CF8;
 
-  /* Gradientes de Impacto Oficial */
-  --grad-primary: linear-gradient(135deg, #00E0FF 0%, #007BFF 100%);
-  --grad-brand: linear-gradient(135deg, #00E0FF 0%, #007BFF 100%);
-  --grad-energy: linear-gradient(135deg, #00E0FF 0%, #007BFF 100%);
-  --grad-card: linear-gradient(180deg, rgba(22, 32, 48, 0.55) 0%, rgba(11, 15, 20, 0.92) 100%);
-  --grad-sidebar: linear-gradient(180deg, #0E131A 0%, #080B0F 100%);
+  /* Gradientes de Impacto */
+  --grad-primary: linear-gradient(135deg, #60A5FA 0%, #2563EB 100%);
+  --grad-brand: linear-gradient(135deg, #60A5FA 0%, #2563EB 100%);
+  --grad-energy: linear-gradient(135deg, #F59E0B 0%, #2563EB 100%);
+  --grad-card: linear-gradient(180deg, rgba(23, 48, 94, 0.65) 0%, rgba(8, 20, 44, 0.94) 100%);
+  --grad-sidebar: linear-gradient(180deg, #0C1C3A 0%, #060F22 100%);
 
   /* Textos */
   --text-primary: #FFFFFF;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
-  --text-highlight: #00E0FF;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-highlight: #60A5FA;
 
   /* Bordes y Sombras */
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-active: rgba(0, 224, 255, 0.45);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.6);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.7);
-  --shadow-glow: 0 0 20px rgba(0, 224, 255, 0.3);
-  --shadow-glow-blue: 0 0 20px rgba(0, 123, 255, 0.35);
+  --border-subtle: #1E3A6E;
+  --border-active: rgba(96, 165, 250, 0.55);
+  --shadow-sm: 0 2px 8px rgba(4, 10, 24, 0.55);
+  --shadow-md: 0 8px 24px rgba(4, 10, 24, 0.65);
+  --shadow-lg: 0 16px 40px rgba(4, 10, 24, 0.75);
+  --shadow-glow: 0 0 20px rgba(96, 165, 250, 0.32);
+  --shadow-glow-blue: 0 0 20px rgba(37, 99, 235, 0.4);
 
   /* Transiciones */
   --transition-fast: 0.15s ease;
@@ -72,7 +72,7 @@ body {
   background: var(--bg-primary);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #1E3A6E;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -94,7 +94,7 @@ body {
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
-  background: radial-gradient(circle at top right, rgba(0, 242, 254, 0.03) 0%, transparent 60%);
+  background: radial-gradient(circle at top right, rgba(96, 165, 250, 0.06) 0%, transparent 60%);
 }
 
 .page-container {

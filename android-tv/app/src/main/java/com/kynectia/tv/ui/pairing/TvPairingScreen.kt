@@ -13,7 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Tv
@@ -48,6 +50,7 @@ fun TvPairingScreen(
     onRefreshCode: () -> Unit,
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleTheme: () -> Unit = {},
     onOpenCatalog: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -100,6 +103,12 @@ fun TvPairingScreen(
                         label = "Girar",
                         compact = true,
                         onClick = onRotateScreen
+                    )
+                    TvRemoteActionButton(
+                        icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                        compact = true,
+                        onClick = onToggleTheme
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
@@ -261,6 +270,11 @@ fun TvPairingScreen(
                         onClick = onRotateScreen
                     )
                     TvRemoteActionButton(
+                        icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                        onClick = onToggleTheme
+                    )
+                    TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         label = if (isSoundEnabled) "Audio" else "Mute",
                         onClick = onToggleSound
@@ -318,7 +332,7 @@ fun TvPairingScreen(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFF0E2947))
+                                            .background(IconBadgeBg)
                                             .border(1.dp, CianTech.copy(alpha = 0.6f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {

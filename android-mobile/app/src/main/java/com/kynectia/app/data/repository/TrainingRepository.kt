@@ -9,6 +9,7 @@ import com.kynectia.app.data.local.ActiveSessionInfo
 import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.*
+import com.kynectia.app.utils.VideoThumbnailManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,16 @@ class TrainingRepository(private val context: Context) {
         private val _isUserDeactivated = MutableStateFlow<Boolean>(false)
         val isUserDeactivated: StateFlow<Boolean> = _isUserDeactivated.asStateFlow()
 
+        // Suscripción y permisos configurables del plan en tiempo real
+        private val _userSubscription = MutableStateFlow(UserSubscriptionEntitlements())
+        val userSubscription: StateFlow<UserSubscriptionEntitlements> = _userSubscription.asStateFlow()
+
+        fun updateUserSubscription(sub: UserSubscriptionEntitlements?) {
+            if (sub != null) {
+                _userSubscription.value = sub
+            }
+        }
+
         fun setOfflineMode(offline: Boolean) {
             _isOfflineOrFallback.value = offline
         }
@@ -79,6 +90,9 @@ class TrainingRepository(private val context: Context) {
                         val data = res.data
                         _isUserDeactivated.value = !data.isUserActive
                         _isOfflineOrFallback.value = false
+                        if (data.subscription != null) {
+                            _userSubscription.value = data.subscription
+                        }
 
                         if (data.routinesVersion > 0L) {
                             if (lastRoutinesVersion != 0L && data.routinesVersion > lastRoutinesVersion) {
@@ -167,6 +181,19 @@ class TrainingRepository(private val context: Context) {
             if (response?.success == true && !response.data.isNullOrEmpty()) {
                 cachedExercises.value = response.data
                 _isOfflineOrFallback.value = false
+                // Capturar en segundo plano miniatura del video para ejercicios sin imagen demostrativa
+                response.data
+                    .filter { it.demo_image_url.isNullOrBlank() && !it.demo_video_url.isNullOrBlank() }
+                    .forEach { ex ->
+                        repositoryScope.launch {
+                            VideoThumbnailManager.ensureThumbnailFromVideo(
+                                context = context,
+                                exerciseId = ex.id,
+                                demoImageUrl = ex.demo_image_url,
+                                demoVideoUrl = ex.demo_video_url
+                            )
+                        }
+                    }
             } else if (response == null) {
                 _isOfflineOrFallback.value = true
             }
@@ -209,6 +236,7 @@ class TrainingRepository(private val context: Context) {
                 sessionManager.authToken = response.data.token
                 val profile = response.data.user ?: response.data.admin ?: UserProfile(email = email)
                 sessionManager.saveUserProfile(profile)
+                profile.subscription?.let { _userSubscription.value = it }
 
                 _isOfflineOrFallback.value = false
 
@@ -386,7 +414,7 @@ class TrainingRepository(private val context: Context) {
     suspend fun getWorkoutHistory(): List<WorkoutHistoryItem> = withContext(Dispatchers.IO) {
         try {
             val user = sessionManager.getUserProfile()
-            val res = api.getWorkoutHistory(userId = user?.id, page = 1, limit = 50)
+            val res = api.getWorkoutHistory(userId = user?.id, page = 1, limit = 200)
             if (res.success && res.data != null) {
                 return@withContext res.data
             }

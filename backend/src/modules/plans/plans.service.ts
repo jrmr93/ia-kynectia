@@ -1,5 +1,60 @@
 import { pool } from '../../database/pool';
 import { recordAuditLog } from '../../utils/logger';
+import { syncManager } from '../../utils/syncManager';
+
+export interface PlanFeaturesConfig {
+  allowVideoPlayback: boolean;
+  allowInstructions: boolean;
+  allowSafetyRecommendations: boolean;
+  allowWorkoutHistory: boolean;
+  allowTvMonitor: boolean;
+  allowCustomRoutines: boolean;
+  maxCustomRoutines: number | null;
+  maxWeeklyWorkouts: number | null;
+}
+
+export const DEFAULT_PLAN_FEATURES: PlanFeaturesConfig = {
+  allowVideoPlayback: true,
+  allowInstructions: true,
+  allowSafetyRecommendations: true,
+  allowWorkoutHistory: true,
+  allowTvMonitor: true,
+  allowCustomRoutines: true,
+  maxCustomRoutines: null,
+  maxWeeklyWorkouts: null,
+};
+
+export function normalizePlanFeaturesConfig(raw: any): PlanFeaturesConfig {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const toNullablePositiveInt = (val: any): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.floor(n);
+  };
+  return {
+    allowVideoPlayback: obj.allowVideoPlayback !== undefined ? Boolean(obj.allowVideoPlayback) : true,
+    allowInstructions: obj.allowInstructions !== undefined ? Boolean(obj.allowInstructions) : true,
+    allowSafetyRecommendations: obj.allowSafetyRecommendations !== undefined ? Boolean(obj.allowSafetyRecommendations) : true,
+    allowWorkoutHistory: obj.allowWorkoutHistory !== undefined ? Boolean(obj.allowWorkoutHistory) : true,
+    allowTvMonitor: obj.allowTvMonitor !== undefined ? Boolean(obj.allowTvMonitor) : true,
+    allowCustomRoutines: obj.allowCustomRoutines !== undefined ? Boolean(obj.allowCustomRoutines) : true,
+    maxCustomRoutines: toNullablePositiveInt(obj.maxCustomRoutines),
+    maxWeeklyWorkouts: toNullablePositiveInt(obj.maxWeeklyWorkouts),
+  };
+}
+
+export function resolvePlanBadgeTier(planName: string, billingCycle?: string): 'free' | 'pro' | 'vip' {
+  const n = (planName || '').toLowerCase();
+  const c = (billingCycle || '').toLowerCase();
+  if (c === 'annual' || n.includes('vip') || n.includes('elite') || n.includes('élite') || n.includes('anual')) {
+    return 'vip';
+  }
+  if (c === 'free' || n.includes('gratuito') || n.includes('starter') || n.includes('básico') || n.includes('basico')) {
+    return 'free';
+  }
+  return 'pro';
+}
 
 export interface PlanDto {
   name: string;
@@ -8,6 +63,7 @@ export interface PlanDto {
   price: number;
   currency?: string;
   benefits?: string[];
+  featuresConfig?: Partial<PlanFeaturesConfig>;
   isActive?: boolean;
   discountPercent?: number;
   promoEndDate?: string;
@@ -26,7 +82,7 @@ export class PlansService {
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
     const query = `
       SELECT p.id, p.name, p.description, p.billing_cycle, p.price, p.currency,
-             p.benefits, p.is_active, p.discount_percent, p.promo_end_date,
+             p.benefits, p.features_config, p.is_active, p.discount_percent, p.promo_end_date,
              p.created_at, p.updated_at,
              (SELECT COUNT(*)::int FROM user_subscriptions s WHERE s.plan_id = p.id AND s.status = 'active') as active_subscriptions_count
       FROM plans p
@@ -35,7 +91,10 @@ export class PlansService {
     `;
 
     const { rows } = await pool.query(query, params);
-    return rows;
+    return rows.map((row: any) => ({
+      ...row,
+      features_config: normalizePlanFeaturesConfig(row.features_config),
+    }));
   }
 
   static async getById(id: number) {
@@ -69,10 +128,11 @@ export class PlansService {
   }
 
   static async create(dto: PlanDto, adminId?: number, adminEmail?: string) {
+    const normalizedFeatures = normalizePlanFeaturesConfig(dto.featuresConfig);
     const query = `
       INSERT INTO plans (
-        name, description, billing_cycle, price, currency, benefits, is_active, discount_percent, promo_end_date
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        name, description, billing_cycle, price, currency, benefits, features_config, is_active, discount_percent, promo_end_date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       RETURNING *;
     `;
     const values = [
@@ -82,6 +142,7 @@ export class PlansService {
       dto.price,
       dto.currency || 'USD',
       JSON.stringify(dto.benefits || []),
+      JSON.stringify(normalizedFeatures),
       dto.isActive !== undefined ? dto.isActive : true,
       dto.discountPercent || 0.0,
       dto.promoEndDate || null,
@@ -99,11 +160,21 @@ export class PlansService {
       newValues: created,
     });
 
-    return created;
+    syncManager.bumpUsers();
+    return {
+      ...created,
+      features_config: normalizePlanFeaturesConfig(created.features_config),
+    };
   }
 
   static async update(id: number, dto: Partial<PlanDto>, adminId?: number, adminEmail?: string) {
     const existing = await this.getById(id);
+    const mergedFeatures = dto.featuresConfig
+      ? normalizePlanFeaturesConfig({
+          ...normalizePlanFeaturesConfig(existing.features_config),
+          ...dto.featuresConfig,
+        })
+      : null;
 
     const query = `
       UPDATE plans
@@ -113,10 +184,11 @@ export class PlansService {
           price = COALESCE($4, price),
           currency = COALESCE($5, currency),
           benefits = COALESCE($6, benefits),
-          is_active = COALESCE($7, is_active),
-          discount_percent = COALESCE($8, discount_percent),
-          promo_end_date = COALESCE($9, promo_end_date)
-      WHERE id = $10 AND deleted_at IS NULL
+          features_config = COALESCE($7, features_config),
+          is_active = COALESCE($8, is_active),
+          discount_percent = COALESCE($9, discount_percent),
+          promo_end_date = COALESCE($10, promo_end_date)
+      WHERE id = $11 AND deleted_at IS NULL
       RETURNING *;
     `;
     const values = [
@@ -126,6 +198,7 @@ export class PlansService {
       dto.price,
       dto.currency,
       dto.benefits ? JSON.stringify(dto.benefits) : null,
+      mergedFeatures ? JSON.stringify(mergedFeatures) : null,
       dto.isActive,
       dto.discountPercent,
       dto.promoEndDate,
@@ -145,7 +218,11 @@ export class PlansService {
       newValues: updated,
     });
 
-    return updated;
+    syncManager.bumpUsers();
+    return {
+      ...updated,
+      features_config: normalizePlanFeaturesConfig(updated.features_config),
+    };
   }
 
   static async toggleActive(id: number, isActive: boolean, adminId?: number, adminEmail?: string) {
@@ -234,6 +311,106 @@ export class PlansService {
         limit,
         total,
         totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  static async assignUserPlan(userId: number, planId: number, adminId?: number, adminEmail?: string) {
+    const planRes = await pool.query(
+      'SELECT id, name, billing_cycle, price, currency FROM plans WHERE id = $1 AND deleted_at IS NULL;',
+      [planId]
+    );
+    if (planRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'Plan comercial no encontrado.' };
+    }
+    const plan = planRes.rows[0];
+
+    const userRes = await pool.query('SELECT id, full_name FROM users WHERE id = $1 AND deleted_at IS NULL;', [userId]);
+    if (userRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'Usuario no encontrado.' };
+    }
+
+    // Marcar suscripciones activas anteriores como reemplazadas para que el usuario tenga una única suscripción activa clara
+    await pool.query(
+      `UPDATE user_subscriptions SET status = 'expired', updated_at = NOW() WHERE user_id = $1 AND status = 'active';`,
+      [userId]
+    );
+
+    const daysDuration =
+      plan.billing_cycle === 'annual' ? 365 : plan.billing_cycle === 'biannual' ? 180 : plan.billing_cycle === 'quarterly' ? 90 : 30;
+
+    const insertRes = await pool.query(
+      `INSERT INTO user_subscriptions (user_id, plan_id, status, start_date, end_date, auto_renew, price_paid, currency, notes)
+       VALUES ($1, $2, 'active', NOW(), NOW() + ($3 || ' days')::interval, FALSE, $4, $5, 'Asignado desde Panel Web Admin')
+       RETURNING *;`,
+      [userId, planId, String(daysDuration), plan.price, plan.currency || 'USD']
+    );
+
+    await recordAuditLog({
+      adminId,
+      adminEmail,
+      action: 'UPDATE',
+      entityType: 'user_subscriptions',
+      entityId: userId,
+      newValues: { userId, planId, planName: plan.name },
+    });
+
+    syncManager.bumpUsers();
+    return {
+      subscription: insertRes.rows[0],
+      planName: plan.name,
+    };
+  }
+
+  static async getUserSubscriptionEntitlements(userId: number) {
+    // 1. Buscar la suscripción activa más reciente del usuario
+    const subRes = await pool.query(
+      `SELECT p.id as plan_id, p.name as plan_name, p.billing_cycle, p.features_config
+       FROM user_subscriptions s
+       JOIN plans p ON s.plan_id = p.id
+       WHERE s.user_id = $1 AND s.status = 'active' AND p.deleted_at IS NULL
+       ORDER BY s.created_at DESC, s.id DESC
+       LIMIT 1;`,
+      [userId]
+    );
+
+    let planRow = subRes.rows[0];
+    if (!planRow) {
+      // Fallback al plan gratuito si el usuario no tiene suscripción activa
+      const freeRes = await pool.query(
+        `SELECT id as plan_id, name as plan_name, billing_cycle, features_config
+         FROM plans
+         WHERE deleted_at IS NULL AND billing_cycle = 'free'
+         ORDER BY id ASC LIMIT 1;`
+      );
+      planRow = freeRes.rows[0];
+    }
+
+    const planName: string = planRow?.plan_name || 'Plan Gratuito Starter';
+    const billingCycle: string = planRow?.billing_cycle || 'free';
+    const features = normalizePlanFeaturesConfig(planRow?.features_config);
+    const badgeTier = resolvePlanBadgeTier(planName, billingCycle);
+
+    // 2. Contar entrenamientos registrados en la semana actual (Lunes a Domingo en zona horaria America/Guayaquil)
+    const weeklyRes = await pool.query(
+      `SELECT COUNT(*)::int as total
+       FROM workout_sessions
+       WHERE user_id = $1
+         AND status IN ('completed', 'active')
+         AND (COALESCE(ended_at, started_at, created_at) AT TIME ZONE 'America/Guayaquil')
+             >= date_trunc('week', NOW() AT TIME ZONE 'America/Guayaquil');`,
+      [userId]
+    );
+    const weeklyWorkoutsUsed = weeklyRes.rows[0]?.total || 0;
+
+    return {
+      planId: planRow?.plan_id || null,
+      planName,
+      billingCycle,
+      badgeTier,
+      features,
+      usage: {
+        weeklyWorkoutsUsed,
       },
     };
   }

@@ -3,6 +3,7 @@ package com.kynectia.tv.data
 import android.content.Context
 import com.kynectia.tv.BuildConfig
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -32,14 +33,23 @@ interface TvApiService {
     suspend fun getWorkouts(
         @Query("search") search: String? = null,
         @Query("difficulty_level") difficultyLevel: String? = null,
-        @Query("category") category: String? = null
+        @Query("category") category: String? = null,
+        @Query("limit") limit: Int = 100
     ): ApiResponse<List<WorkoutRoutine>>
 
     @GET("workouts/{id}")
     suspend fun getWorkoutById(@Path("id") id: Int): ApiResponse<WorkoutRoutine>
 
     @GET("exercises")
-    suspend fun getExercises(): ApiResponse<List<Exercise>>
+    suspend fun getExercises(
+        @Query("limit") limit: Int = 200
+    ): ApiResponse<List<Exercise>>
+
+    @POST("exercises/{id}/thumbnail")
+    suspend fun saveExerciseThumbnail(
+        @Path("id") id: Int,
+        @Body body: TvSaveExerciseThumbnailRequest
+    ): ApiResponse<TvSaveExerciseThumbnailResponse>
 
     @POST("workouts/sessions/finish")
     suspend fun finishWorkoutSession(@Body body: TvFinishWorkoutSessionRequest): ApiResponse<Unit>
@@ -51,14 +61,14 @@ interface TvApiService {
     suspend fun getWorkoutHistory(
         @Query("userId") userId: Int? = null,
         @Query("page") page: Int = 1,
-        @Query("limit") limit: Int = 30
+        @Query("limit") limit: Int = 200
     ): ApiResponse<List<TvWorkoutHistoryItem>>
 
     @DELETE("workouts/sessions/{id}")
     suspend fun deleteWorkoutSession(
         @Path("id") id: Int,
         @Query("userId") userId: Int? = null
-    ): ApiResponse<Map<String, Any>>
+    ): ApiResponse<JsonElement?>
 }
 
 object TvApiClient {
@@ -104,8 +114,9 @@ object TvApiClient {
         return retrofit.create(TvApiService::class.java)
     }
 
-    fun resolveMediaUrl(urlOrPath: String?): String? {
+    fun resolveRemoteMediaUrl(urlOrPath: String?): String? {
         if (urlOrPath.isNullOrBlank()) return null
+        if (urlOrPath.startsWith("file://")) return urlOrPath
         if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
             if (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2") || urlOrPath.contains("://192.168.0.24")) {
                 return urlOrPath
@@ -128,5 +139,21 @@ object TvApiClient {
         }
         val cleanPath = if (urlOrPath.startsWith("/")) urlOrPath else "/$urlOrPath"
         return "$root$cleanPath"
+    }
+
+    /**
+     * Resuelve la URL de video o imagen priorizando siempre el archivo guardado localmente
+     * en la TV (`file://...`) para reproducir al instante incluso sin red ni servidor.
+     */
+    fun resolveMediaUrl(urlOrPath: String?): String? {
+        if (urlOrPath.isNullOrBlank()) return null
+        val localUri = TvLocalMediaCache.getLocalUri(urlOrPath)
+        if (!localUri.isNullOrBlank()) {
+            return localUri
+        }
+        if (TvTrainingRepository.isLocalOnlyMode.value) {
+            return null
+        }
+        return resolveRemoteMediaUrl(urlOrPath)
     }
 }

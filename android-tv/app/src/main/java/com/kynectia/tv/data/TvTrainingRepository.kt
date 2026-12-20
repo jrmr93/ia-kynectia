@@ -2,6 +2,7 @@ package com.kynectia.tv.data
 
 import android.content.Context
 import android.util.Log
+import com.kynectia.tv.utils.TvVideoThumbnailManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ class TvTrainingRepository(private val context: Context) {
 
     init {
         TvOfflineCacheStorage.init(context)
+        TvLocalMediaCache.init(context)
         val persistedRoutines = TvOfflineCacheStorage.getCachedRoutines() ?: emptyList()
         _cachedWorkouts = MutableStateFlow(persistedRoutines)
         cachedWorkouts = _cachedWorkouts.asStateFlow()
@@ -36,8 +38,31 @@ class TvTrainingRepository(private val context: Context) {
         private val _isOffline = MutableStateFlow(false)
         val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
+        /**
+         * Cuando es true (Modo Local puro sin teléfono ni servidor), NINGÚN método
+         * intenta acceder a la red ni a la base de datos: todo se lee y guarda localmente en la TV.
+         */
+        private val _isLocalOnlyMode = MutableStateFlow(false)
+        val isLocalOnlyMode: StateFlow<Boolean> = _isLocalOnlyMode.asStateFlow()
+
+        private val _userSubscription = MutableStateFlow(TvUserSubscriptionEntitlements())
+        val userSubscription: StateFlow<TvUserSubscriptionEntitlements> = _userSubscription.asStateFlow()
+
+        fun updateUserSubscription(sub: TvUserSubscriptionEntitlements?) {
+            if (sub != null) {
+                _userSubscription.value = sub
+            }
+        }
+
         fun setOfflineMode(offline: Boolean) {
             _isOffline.value = offline
+        }
+
+        fun setLocalOnlyMode(localOnly: Boolean) {
+            _isLocalOnlyMode.value = localOnly
+            if (localOnly) {
+                _isOffline.value = true
+            }
         }
     }
 
@@ -57,34 +82,182 @@ class TvTrainingRepository(private val context: Context) {
         Log.d(TAG, "Limpiadas rutinas personalizadas del usuario anterior en TV")
     }
 
+    /**
+     * Sincroniza y guarda en la TV la instantánea completa más reciente (rutinas, ejercicios,
+     * videos, imágenes, historial y últimos pesos/reps) cada vez que se vincula un teléfono
+     * o se actualiza el catálogo en tiempo real.
+     */
+    suspend fun syncFullOfflineSnapshot(
+        athleteId: Int? = null,
+        userCustomRoutines: List<WorkoutRoutine>? = null
+    ) = withContext(Dispatchers.IO) {
+        if (_isLocalOnlyMode.value) return@withContext
+
+        try {
+            // 1. Descargar rutinas universales más recientes
+            val workoutsRes = withTimeoutOrNull(5000L) { api.getWorkouts(limit = 100) }
+            val backendRoutinesRaw = if (workoutsRes?.success == true && workoutsRes.data != null) {
+                _isOffline.value = false
+                workoutsRes.data
+            } else {
+                _cachedWorkouts.value.filter { !it.is_custom }
+            }
+
+            // Asegurar que cada rutina guarde su lista completa de ejercicios (incluyendo demo_video_url)
+            val fullBackendRoutines = backendRoutinesRaw.map { routine ->
+                if (routine.exercises.isEmpty()) {
+                    try {
+                        val detailRes = withTimeoutOrNull(3000L) { api.getWorkoutById(routine.id) }
+                        if (detailRes?.success == true && detailRes.data != null) detailRes.data else routine
+                    } catch (_: Exception) {
+                        routine
+                    }
+                } else {
+                    routine
+                }
+            }
+
+            // 2. Incorporar rutinas personalizadas del teléfono vinculado (reemplazando las anteriores si llegaron)
+            val customRoutines = if (userCustomRoutines != null) {
+                userCustomRoutines.map { it.copy(is_custom = true) }
+            } else {
+                _cachedWorkouts.value.filter { it.is_custom }
+            }
+
+            val combinedRoutines = customRoutines + fullBackendRoutines.filter { b ->
+                customRoutines.none { c -> c.id == b.id }
+            }
+
+            if (combinedRoutines.isNotEmpty() || workoutsRes?.success == true) {
+                _cachedWorkouts.value = combinedRoutines
+                TvOfflineCacheStorage.saveCachedRoutines(combinedRoutines)
+            }
+
+            // 3. Descargar catálogo completo de ejercicios
+            val exRes = withTimeoutOrNull(5000L) { api.getExercises(limit = 200) }
+            val exercises = if (exRes?.success == true && exRes.data != null) {
+                _cachedExercises.value = exRes.data
+                TvOfflineCacheStorage.saveCachedExercises(exRes.data)
+                exRes.data
+            } else {
+                _cachedExercises.value
+            }
+
+            // 4. Sincronizar últimos pesos/reps y el historial del usuario vinculado para tener progreso local
+            try {
+                val logsRes = withTimeoutOrNull(4000L) { api.getLastExerciseLogs(userId = athleteId) }
+                if (logsRes?.success == true && logsRes.data != null) {
+                    TvOfflineCacheStorage.saveLastExerciseLogs(logsRes.data.associateBy { it.exercise_name })
+                }
+            } catch (_: Exception) {}
+
+            try {
+                val histRes = withTimeoutOrNull(4000L) { api.getWorkoutHistory(userId = athleteId, limit = 200) }
+                if (histRes?.success == true && histRes.data != null) {
+                    TvOfflineCacheStorage.saveCachedHistory(histRes.data)
+                }
+            } catch (_: Exception) {}
+
+            // 5. Descargar localmente todos los videos e imágenes y purgar obsoletos
+            TvLocalMediaCache.syncAllMedia(combinedRoutines, exercises)
+
+            // 6. Si algún ejercicio tiene video asignado pero no imagen demostrativa,
+            // capturar un fotograma del video, guardarlo en el servidor y actualizar la caché local
+            val capturedMap = mutableMapOf<Int, String>()
+            val pendingTargets = LinkedHashMap<Int, String>()
+            combinedRoutines.forEach { r ->
+                r.exercises.forEach { ex ->
+                    if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                        pendingTargets[ex.exercise_id] = ex.demo_video_url
+                    }
+                }
+            }
+            exercises.forEach { ex ->
+                if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                    pendingTargets[ex.id] = ex.demo_video_url
+                }
+            }
+            for ((exId, videoUrl) in pendingTargets) {
+                val captured = TvVideoThumbnailManager.ensureThumbnailFromVideo(
+                    context = context,
+                    exerciseId = exId,
+                    demoImageUrl = null,
+                    demoVideoUrl = videoUrl
+                )
+                if (!captured.isNullOrBlank()) {
+                    capturedMap[exId] = captured
+                }
+            }
+
+            if (capturedMap.isNotEmpty()) {
+                val updatedRoutines = combinedRoutines.map { r ->
+                    r.copy(
+                        exercises = r.exercises.map { ex ->
+                            val newImg = capturedMap[ex.exercise_id]
+                            if (ex.demo_image_url.isNullOrBlank() && !newImg.isNullOrBlank()) {
+                                ex.copy(demo_image_url = newImg)
+                            } else ex
+                        }
+                    )
+                }
+                val updatedExercises = exercises.map { ex ->
+                    val newImg = capturedMap[ex.id]
+                    if (ex.demo_image_url.isNullOrBlank() && !newImg.isNullOrBlank()) {
+                        ex.copy(demo_image_url = newImg)
+                    } else ex
+                }
+                _cachedWorkouts.value = updatedRoutines
+                _cachedExercises.value = updatedExercises
+                TvOfflineCacheStorage.saveCachedRoutines(updatedRoutines)
+                TvOfflineCacheStorage.saveCachedExercises(updatedExercises)
+            }
+
+            Log.i(
+                TAG,
+                "Instantánea offline sincronizada: ${combinedRoutines.size} rutinas, ${exercises.size} ejercicios, ${TvLocalMediaCache.getLocalMediaCount()} archivos multimedia locales."
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Sincronización offline parcial o interrumpida: ${e.message}")
+        }
+    }
+
     suspend fun getWorkouts(
         search: String? = null,
         difficultyLevel: String? = null,
-        category: String? = null
+        category: String? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
     ): List<WorkoutRoutine> = withContext(Dispatchers.IO) {
-        try {
-            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
-                api.getWorkouts(search = search, difficultyLevel = difficultyLevel, category = category)
-            }
-            if (response?.success == true && response.data != null) {
-                val customOnly = _cachedWorkouts.value.filter { it.is_custom }
-                val combined = customOnly + response.data.filter { b -> customOnly.none { c -> c.id == b.id } }
-                _cachedWorkouts.value = combined
-                TvOfflineCacheStorage.saveCachedRoutines(combined)
-                _isOffline.value = false
-            } else if (response == null) {
+        if (localOnly) {
+            val persisted = TvOfflineCacheStorage.getCachedRoutines() ?: emptyList()
+            _cachedWorkouts.value = persisted
+        } else {
+            try {
+                val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                    api.getWorkouts(search = search, difficultyLevel = difficultyLevel, category = category)
+                }
+                if (response?.success == true && response.data != null) {
+                    val customOnly = _cachedWorkouts.value.filter { it.is_custom }
+                    val combined = customOnly + response.data.filter { b -> customOnly.none { c -> c.id == b.id } }
+                    _cachedWorkouts.value = combined
+                    // Solo sobreescribir el almacenamiento completo si no había filtro activo
+                    if (search.isNullOrBlank() && difficultyLevel.isNullOrBlank() && category.isNullOrBlank()) {
+                        TvOfflineCacheStorage.saveCachedRoutines(combined)
+                    }
+                    _isOffline.value = false
+                } else if (response == null) {
+                    _isOffline.value = true
+                    val persisted = TvOfflineCacheStorage.getCachedRoutines()
+                    if (persisted != null) {
+                        _cachedWorkouts.value = persisted
+                    }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Servidor no alcanzable para getWorkouts (${e.message}), usando almacenamiento local")
                 _isOffline.value = true
                 val persisted = TvOfflineCacheStorage.getCachedRoutines()
-                if (!persisted.isNullOrEmpty()) {
+                if (persisted != null) {
                     _cachedWorkouts.value = persisted
                 }
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "Servidor no alcanzable para getWorkouts (${e.message}), activando modo sin conexión")
-            _isOffline.value = true
-            val persisted = TvOfflineCacheStorage.getCachedRoutines()
-            if (!persisted.isNullOrEmpty()) {
-                _cachedWorkouts.value = persisted
             }
         }
 
@@ -111,7 +284,13 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext list
     }
 
-    suspend fun getExercises(): List<Exercise> = withContext(Dispatchers.IO) {
+    suspend fun getExercises(localOnly: Boolean = _isLocalOnlyMode.value): List<Exercise> = withContext(Dispatchers.IO) {
+        if (localOnly) {
+            val persisted = TvOfflineCacheStorage.getCachedExercises() ?: emptyList()
+            _cachedExercises.value = persisted
+            return@withContext persisted
+        }
+
         try {
             val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
                 api.getExercises()
@@ -128,9 +307,9 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext _cachedExercises.value
     }
 
-    suspend fun getWorkoutDetail(id: Int): WorkoutRoutine? = withContext(Dispatchers.IO) {
+    suspend fun getWorkoutDetail(id: Int, localOnly: Boolean = _isLocalOnlyMode.value): WorkoutRoutine? = withContext(Dispatchers.IO) {
         val existing = _cachedWorkouts.value.find { it.id == id }
-        if (existing != null && existing.exercises.isNotEmpty()) {
+        if (localOnly || (existing != null && existing.exercises.isNotEmpty())) {
             return@withContext existing
         }
 
@@ -153,49 +332,139 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext existing
     }
 
-    suspend fun getLastExerciseLogs(): Map<String, TvLastExercisePerformance> = withContext(Dispatchers.IO) {
-        try {
-            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
-                api.getLastExerciseLogs()
-            }
-            if (response?.success == true && response.data != null) {
-                return@withContext response.data.associateBy { it.exercise_name }
-            }
-        } catch (_: Exception) {}
-        return@withContext emptyMap()
+    suspend fun getLastExerciseLogs(
+        userId: Int? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): Map<String, TvLastExercisePerformance> = withContext(Dispatchers.IO) {
+        if (!localOnly) {
+            try {
+                val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                    api.getLastExerciseLogs(userId = userId)
+                }
+                if (response?.success == true && response.data != null) {
+                    val map = response.data.associateBy { it.exercise_name }
+                    TvOfflineCacheStorage.saveLastExerciseLogs(map)
+                    return@withContext map
+                }
+            } catch (_: Exception) {}
+        }
+        return@withContext TvOfflineCacheStorage.getLastExerciseLogs()
     }
 
-    suspend fun finishWorkoutSession(request: TvFinishWorkoutSessionRequest): Boolean = withContext(Dispatchers.IO) {
+    suspend fun finishWorkoutSession(
+        request: TvFinishWorkoutSessionRequest,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): Boolean = withContext(Dispatchers.IO) {
+        val isoNow = java.time.Instant.now().toString()
+        // Actualizar siempre el progreso local (últimos pesos/reps/descansos) en la TV
+        TvOfflineCacheStorage.updateLocalLastPerformanceFromSets(request.sets, isoNow)
+
+        // Construir copia local para el historial offline en caso de Modo Local o fallo de red
+        val localSessionId = -(System.currentTimeMillis() % Int.MAX_VALUE).toInt().coerceAtLeast(1)
+        val groupedExercises = request.sets.groupBy { it.exerciseName }.map { (exName, list) ->
+            val first = list.first()
+            TvWorkoutHistoryExerciseGroup(
+                exerciseId = first.exerciseId,
+                exerciseName = exName,
+                exerciseImageUrl = first.exerciseImageUrl,
+                setsCount = list.size,
+                sets = list.mapIndexed { idx, s ->
+                    TvWorkoutSessionSetDetail(
+                        id = idx + 1,
+                        session_id = localSessionId,
+                        exercise_id = s.exerciseId,
+                        exercise_name = s.exerciseName,
+                        exercise_image_url = s.exerciseImageUrl,
+                        set_number = s.setNumber,
+                        reps = s.reps,
+                        weight_kg = s.weightKg,
+                        rest_seconds = s.restSeconds,
+                        is_completed = s.isCompleted
+                    )
+                }
+            )
+        }
+        val localHistoryItem = TvWorkoutHistoryItem(
+            id = localSessionId,
+            user_id = request.userId ?: 0,
+            routine_id = request.routineId,
+            routine_name = request.routineName,
+            cover_image_url = request.coverImageUrl,
+            total_exercises_completed = groupedExercises.size,
+            status = "completed",
+            started_at = isoNow,
+            ended_at = isoNow,
+            duration_seconds = request.durationSeconds,
+            total_volume_kg = request.totalVolumeKg,
+            total_sets_completed = request.totalSetsCompleted,
+            source = "tv",
+            notes = request.notes,
+            created_at = isoNow,
+            exercises = groupedExercises,
+            sets = groupedExercises.flatMap { it.sets }
+        )
+
+        if (localOnly) {
+            TvOfflineCacheStorage.appendLocalHistorySession(localHistoryItem)
+            return@withContext true
+        }
+
         try {
             val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
                 api.finishWorkoutSession(request)
             }
-            return@withContext response?.success == true
-        } catch (_: Exception) {
-            return@withContext false
-        }
-    }
-
-    suspend fun getUserWorkoutHistory(userId: Int? = null): List<TvWorkoutHistoryItem> = withContext(Dispatchers.IO) {
-        try {
-            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
-                api.getWorkoutHistory(userId = userId)
-            }
-            if (response?.success == true && response.data != null) {
-                return@withContext response.data
+            if (response?.success == true) {
+                // Refrescar historial local con la sesión recién guardada
+                TvOfflineCacheStorage.appendLocalHistorySession(localHistoryItem)
+                return@withContext true
             }
         } catch (_: Exception) {}
-        return@withContext emptyList()
+
+        // Respaldo offline automático si no hubo conexión al finalizar
+        TvOfflineCacheStorage.appendLocalHistorySession(localHistoryItem)
+        return@withContext false
     }
 
-    suspend fun deleteWorkoutSession(id: Int, userId: Int? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun getUserWorkoutHistory(
+        userId: Int? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): List<TvWorkoutHistoryItem> = withContext(Dispatchers.IO) {
+        if (!localOnly) {
+            try {
+                val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                    api.getWorkoutHistory(userId = userId)
+                }
+                if (response?.success == true && response.data != null) {
+                    // Combinar historial remoto con sesiones creadas localmente aún no sincronizadas (id < 0)
+                    val localOnlyItems = TvOfflineCacheStorage.getCachedHistory().filter { it.id < 0 }
+                    val merged = localOnlyItems + response.data
+                    TvOfflineCacheStorage.saveCachedHistory(merged)
+                    return@withContext merged
+                }
+            } catch (_: Exception) {}
+        }
+        return@withContext TvOfflineCacheStorage.getCachedHistory()
+    }
+
+    suspend fun deleteWorkoutSession(
+        id: Int,
+        userId: Int? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (localOnly || id < 0) {
+            TvOfflineCacheStorage.deleteLocalHistorySession(id)
+            return@withContext true
+        }
         try {
             val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
                 api.deleteWorkoutSession(id = id, userId = userId)
             }
-            return@withContext response?.success == true
-        } catch (_: Exception) {
-            return@withContext false
-        }
+            if (response?.success == true) {
+                TvOfflineCacheStorage.deleteLocalHistorySession(id)
+                return@withContext true
+            }
+        } catch (_: Exception) {}
+        TvOfflineCacheStorage.deleteLocalHistorySession(id)
+        return@withContext true
     }
 }

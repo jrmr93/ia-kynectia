@@ -4,6 +4,7 @@ import { validateRequest } from '../../middleware/validate';
 import { sendSuccess, sendError } from '../../utils/response';
 import { pool } from '../../database/pool';
 import { syncManager } from '../../utils/syncManager';
+import { PlansService } from '../plans/plans.service';
 import fs from 'fs';
 import path from 'path';
 
@@ -12,6 +13,8 @@ interface TvWorkoutState {
   exerciseName: string;
   demoImageUrl?: string | null;
   demoVideoUrl?: string | null;
+  executionInstructions?: string | null;
+  safetyRecommendations?: string | null;
   currentExerciseIndex: number;
   totalExercises: number;
   currentSetNumber: number;
@@ -56,6 +59,7 @@ interface TvSession {
   pendingCommands?: TvRemoteCommand[];
   rotateCount?: number;
   orientation?: string;
+  themeMode?: 'light' | 'dark';
   unpairedByMobile?: boolean;
 }
 
@@ -200,7 +204,8 @@ export class TvService {
     athleteName?: string,
     athleteEmail?: string,
     athleteId?: number,
-    userRoutines?: any[]
+    userRoutines?: any[],
+    themeMode?: 'light' | 'dark'
   ): TvSession | null {
     const sessionId = pinIndex.get(pinCode.trim());
     if (!sessionId) return null;
@@ -213,6 +218,9 @@ export class TvService {
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
+    if (themeMode === 'light' || themeMode === 'dark') {
+      session.themeMode = themeMode;
+    }
     if (userRoutines && Array.isArray(userRoutines)) {
       session.userRoutines = userRoutines;
     }
@@ -225,6 +233,7 @@ export class TvService {
       pairedAthleteName: session.pairedAthleteName,
       pairedAthleteEmail: session.pairedAthleteEmail,
       pairedAthleteId: session.pairedAthleteId,
+      themeMode: session.themeMode || null,
       serverNow: Date.now(),
     });
 
@@ -236,7 +245,8 @@ export class TvService {
     athleteName?: string,
     athleteEmail?: string,
     athleteId?: number,
-    userRoutines?: any[]
+    userRoutines?: any[],
+    themeMode?: 'light' | 'dark'
   ): TvSession | null {
     let session = tvSessions.get(sessionId);
     if (!session) {
@@ -255,6 +265,7 @@ export class TvService {
         pairedAthleteEmail: athleteEmail,
         pairedAthleteId: athleteId,
         userRoutines: userRoutines || [],
+        themeMode: themeMode === 'light' || themeMode === 'dark' ? themeMode : undefined,
       };
       tvSessions.set(sessionId, session);
       if (session.pinCode) pinIndex.set(session.pinCode, sessionId);
@@ -265,6 +276,7 @@ export class TvService {
         pairedAthleteName: session.pairedAthleteName,
         pairedAthleteEmail: session.pairedAthleteEmail,
         pairedAthleteId: session.pairedAthleteId,
+        themeMode: session.themeMode || null,
         serverNow: Date.now(),
       });
       return session;
@@ -275,6 +287,9 @@ export class TvService {
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
+    if (themeMode === 'light' || themeMode === 'dark') {
+      session.themeMode = themeMode;
+    }
     if (userRoutines && Array.isArray(userRoutines)) {
       session.userRoutines = userRoutines;
     }
@@ -287,6 +302,7 @@ export class TvService {
       pairedAthleteName: session.pairedAthleteName,
       pairedAthleteEmail: session.pairedAthleteEmail,
       pairedAthleteId: session.pairedAthleteId,
+      themeMode: session.themeMode || null,
       serverNow: Date.now(),
     });
 
@@ -501,6 +517,21 @@ export class TvService {
       orientation: session.orientation,
     };
   }
+
+  static setThemeMode(sessionId: string, themeMode: 'light' | 'dark'): { themeMode: 'light' | 'dark' } | null {
+    const session = this.getSession(sessionId);
+    if (!session || session.expiresAt < Date.now()) return null;
+
+    session.themeMode = themeMode;
+    saveSessionsToDisk(true);
+
+    broadcastSse(tvStreamClients, sessionId, 'theme', {
+      themeMode,
+      serverNow: Date.now(),
+    });
+
+    return { themeMode };
+  }
 }
 
 // Router
@@ -534,6 +565,7 @@ router.get('/stream/:sessionId', (req: Request, res: Response) => {
       state: session.currentState || null,
       rotateCount: session.rotateCount || 0,
       orientation: session.orientation || null,
+      themeMode: session.themeMode || null,
       serverNow: now,
     };
     res.write(`event: init\ndata: ${JSON.stringify(initPayload)}\n\n`);
@@ -625,12 +657,13 @@ const pairSchema = z.object({
   athleteEmail: z.string().optional(),
   athleteId: z.number().optional(),
   userRoutines: z.array(z.any()).optional(),
+  themeMode: z.enum(['light', 'dark']).optional(),
 }).refine(data => data.pinCode || data.sessionId, {
   message: 'Debes proporcionar pinCode o sessionId para vincular.',
 });
 
 router.post('/pair', validateRequest({ body: pairSchema as any }), async (req: Request, res: Response) => {
-  const { pinCode, sessionId, athleteName, athleteEmail, athleteId, userRoutines } = req.body;
+  const { pinCode, sessionId, athleteName, athleteEmail, athleteId, userRoutines, themeMode } = req.body;
 
   if (athleteId) {
     const { rows: uRows } = await pool.query(
@@ -646,9 +679,9 @@ router.post('/pair', validateRequest({ body: pairSchema as any }), async (req: R
   let session: TvSession | null = null;
 
   if (pinCode) {
-    session = TvService.pairWithPin(pinCode, athleteName, athleteEmail, athleteId, userRoutines);
+    session = TvService.pairWithPin(pinCode, athleteName, athleteEmail, athleteId, userRoutines, themeMode);
   } else if (sessionId) {
-    session = TvService.pairWithSessionId(sessionId, athleteName, athleteEmail, athleteId, userRoutines);
+    session = TvService.pairWithSessionId(sessionId, athleteName, athleteEmail, athleteId, userRoutines, themeMode);
   }
 
   if (!session) {
@@ -688,6 +721,8 @@ const updateStateSchema = z.object({
   exerciseName: z.string(),
   demoImageUrl: z.string().nullable().optional(),
   demoVideoUrl: z.string().nullable().optional(),
+  executionInstructions: z.string().nullable().optional(),
+  safetyRecommendations: z.string().nullable().optional(),
   currentExerciseIndex: z.number().int(),
   totalExercises: z.number().int(),
   currentSetNumber: z.number().int(),
@@ -731,6 +766,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   }
 
   let isPairedUserActive = true;
+  let subscription: any = null;
   if (session.pairedAthleteId) {
     const { rows: uRows } = await pool.query(
       'SELECT id, is_active FROM users WHERE id = $1 AND deleted_at IS NULL;',
@@ -738,6 +774,11 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     );
     if (uRows.length === 0 || uRows[0].is_active === false) {
       isPairedUserActive = false;
+    }
+    try {
+      subscription = await PlansService.getUserSubscriptionEntitlements(session.pairedAthleteId);
+    } catch (_e) {
+      subscription = null;
     }
   }
 
@@ -753,6 +794,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     pairedAthleteEmail: session.pairedAthleteEmail,
     pairedAthleteId: session.pairedAthleteId,
     isPairedUserActive,
+    subscription,
     routinesVersion: versions.routinesVersion,
     exercisesVersion: versions.exercisesVersion,
     userRoutines: session.userRoutines || [],
@@ -760,6 +802,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     pendingCommands: session.pendingCommands || [],
     rotateCount: session.rotateCount || 0,
     orientation: session.orientation || null,
+    themeMode: session.themeMode || null,
     serverNow: Date.now(),
   }, 'Estado actual de la sesión de TV obtenido.');
 });
@@ -796,6 +839,22 @@ router.post('/rotate/:sessionId', (req: Request, res: Response) => {
     return;
   }
   sendSuccess(res, result, 'Solicitud de giro de pantalla enviada a la TV.');
+});
+
+// 7B. Sincronizar tema (claro / oscuro) de la app móvil hacia la TV en tiempo real
+router.post('/theme/:sessionId', (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId as string;
+  const themeMode = req.body?.themeMode;
+  if (themeMode !== 'light' && themeMode !== 'dark') {
+    sendError(res, 'Tema inválido. Usa "light" o "dark".', 400);
+    return;
+  }
+  const result = TvService.setThemeMode(sessionId, themeMode);
+  if (!result) {
+    sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
+    return;
+  }
+  sendSuccess(res, result, 'Tema sincronizado con la pantalla TV.');
 });
 
 // 8. Desconectar / cerrar sesión definitivamente en la pantalla TV

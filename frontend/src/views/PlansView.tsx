@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
-import type { Plan } from '../types';
+import type { Plan, PlanFeaturesConfig } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -12,9 +12,28 @@ import {
   Power,
   RefreshCw,
   CheckCircle,
+  XCircle,
   Users,
   Percent,
+  Sliders,
+  Film,
+  BookOpen,
+  ShieldCheck,
+  Tv,
+  Calendar,
+  Layers,
 } from 'lucide-react';
+
+const DEFAULT_FEATURES: PlanFeaturesConfig = {
+  allowVideoPlayback: true,
+  allowInstructions: true,
+  allowSafetyRecommendations: true,
+  allowWorkoutHistory: true,
+  allowTvMonitor: true,
+  allowCustomRoutines: true,
+  maxCustomRoutines: null,
+  maxWeeklyWorkouts: null,
+};
 
 export const PlansView: React.FC = () => {
   const { showToast } = useToast();
@@ -40,7 +59,9 @@ export const PlansView: React.FC = () => {
     benefitsText: 'Acceso a catálogo completo\nRutinas ilimitadas\nSoporte prioritario',
     discountPercent: 0,
     isActive: true,
+    featuresConfig: { ...DEFAULT_FEATURES } as PlanFeaturesConfig,
   });
+  const [assigningUserId, setAssigningUserId] = useState<number | null>(null);
 
   const fetchPlans = async () => {
     setLoading(true);
@@ -57,12 +78,32 @@ export const PlansView: React.FC = () => {
   const fetchSubscriptions = async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<any[]>('/plans/subscriptions');
-      setSubscriptions(res.data);
+      const [subsRes, plansRes] = await Promise.all([
+        apiRequest<any[]>('/plans/subscriptions', { params: { limit: 50 } }),
+        apiRequest<Plan[]>('/plans'),
+      ]);
+      setSubscriptions(subsRes.data);
+      setPlans(plansRes.data);
     } catch (err: any) {
       showToast('error', err.message || 'Error al obtener suscripciones de usuarios.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAssignUserPlan = async (userId: number, planId: number) => {
+    setAssigningUserId(userId);
+    try {
+      const res = await apiRequest('/plans/subscriptions/assign', {
+        method: 'POST',
+        body: { userId, planId },
+      });
+      showToast('success', res.message || 'Plan actualizado para el atleta.');
+      fetchSubscriptions();
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al cambiar el plan del atleta.');
+    } finally {
+      setAssigningUserId(null);
     }
   };
 
@@ -85,6 +126,7 @@ export const PlansView: React.FC = () => {
       benefitsText: 'Catálogo ilimitado de ejercicios\nRutinas personalizadas\nSoporte por chat',
       discountPercent: 0,
       isActive: true,
+      featuresConfig: { ...DEFAULT_FEATURES },
     });
     setIsFormOpen(true);
   };
@@ -92,6 +134,7 @@ export const PlansView: React.FC = () => {
   const handleOpenEdit = (plan: Plan) => {
     setEditingPlan(plan);
     const benefitsList = Array.isArray(plan.benefits) ? plan.benefits : [];
+    const fc = plan.features_config ? { ...DEFAULT_FEATURES, ...plan.features_config } : { ...DEFAULT_FEATURES };
     setFormData({
       name: plan.name,
       description: plan.description || '',
@@ -101,6 +144,7 @@ export const PlansView: React.FC = () => {
       benefitsText: benefitsList.join('\n'),
       discountPercent: parseFloat(String(plan.discount_percent || 0)),
       isActive: plan.is_active,
+      featuresConfig: fc,
     });
     setIsFormOpen(true);
   };
@@ -121,6 +165,7 @@ export const PlansView: React.FC = () => {
         price: formData.price,
         currency: formData.currency,
         benefits,
+        featuresConfig: formData.featuresConfig,
         discountPercent: formData.discountPercent,
         isActive: formData.isActive,
       };
@@ -284,18 +329,62 @@ export const PlansView: React.FC = () => {
                       </span>
                     </div>
 
-                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '16px', marginBottom: '20px' }}>
-                      <p style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '10px' }}>
-                        Beneficios Incluidos:
+                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px', marginBottom: '16px' }}>
+                      <p style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Sliders size={13} /> Características y Límites Activos:
                       </p>
-                      <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {benefitsList.map((b, i) => (
-                          <li key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                            <CheckCircle size={15} color="var(--accent-green)" />
-                            <span>{b}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      {(() => {
+                        const fc = { ...DEFAULT_FEATURES, ...(p.features_config || {}) };
+                        const flags = [
+                          { label: 'Videos demostrativos', on: fc.allowVideoPlayback },
+                          { label: 'Instrucciones paso a paso', on: fc.allowInstructions },
+                          { label: 'Recomendaciones y seguridad', on: fc.allowSafetyRecommendations },
+                          { label: 'Historial de sesiones', on: fc.allowWorkoutHistory },
+                          { label: 'Modo Monitor Android TV', on: fc.allowTvMonitor },
+                          {
+                            label: fc.allowCustomRoutines
+                              ? `Rutinas propias: ${fc.maxCustomRoutines ? `máx. ${fc.maxCustomRoutines}` : 'Ilimitadas'}`
+                              : 'Sin rutinas personalizadas',
+                            on: fc.allowCustomRoutines,
+                          },
+                          {
+                            label: `Entrenamientos/semana: ${fc.maxWeeklyWorkouts ? `máx. ${fc.maxWeeklyWorkouts}` : 'Ilimitados'}`,
+                            on: true,
+                          },
+                        ];
+                        return (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px', marginBottom: '12px' }}>
+                            {flags.map((item, idx) => (
+                              <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: item.on ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
+                                {item.on ? (
+                                  <CheckCircle size={14} color="var(--accent-green)" style={{ flexShrink: 0 }} />
+                                ) : (
+                                  <XCircle size={14} color="#ef4444" style={{ flexShrink: 0 }} />
+                                )}
+                                <span style={{ textDecoration: item.on ? 'none' : 'line-through', opacity: item.on ? 1 : 0.7 }}>
+                                  {item.label}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {benefitsList.length > 0 && (
+                        <>
+                          <p style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px', marginTop: '10px' }}>
+                            Beneficios Comerciales:
+                          </p>
+                          <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            {benefitsList.map((b, i) => (
+                              <li key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                <CheckCircle size={13} color="var(--accent-cyan)" />
+                                <span>{b}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -368,12 +457,13 @@ export const PlansView: React.FC = () => {
                 <th>Monto</th>
                 <th>Vigencia</th>
                 <th>Estado</th>
+                <th>Cambiar Plan</th>
               </tr>
             </thead>
             <tbody>
               {subscriptions.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                     No hay registros de suscripciones actualmente.
                   </td>
                 </tr>
@@ -401,6 +491,21 @@ export const PlansView: React.FC = () => {
                         {s.status === 'active' ? 'Activa' : s.status === 'canceled' ? 'Cancelada' : s.status === 'expired' ? 'Expirada' : s.status}
                       </span>
                     </td>
+                    <td>
+                      <select
+                        className="form-select"
+                        style={{ minWidth: '175px', padding: '6px 10px', fontSize: '0.8rem' }}
+                        value={s.plan_id}
+                        disabled={assigningUserId === s.user_id}
+                        onChange={(e) => handleAssignUserPlan(s.user_id, parseInt(e.target.value, 10))}
+                      >
+                        {plans.map((pl) => (
+                          <option key={pl.id} value={pl.id}>
+                            {pl.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                   </tr>
                 ))
               )}
@@ -414,6 +519,7 @@ export const PlansView: React.FC = () => {
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         title={editingPlan ? `Editar Plan: ${editingPlan.name}` : 'Crear Plan Comercial'}
+        size="large"
       >
         <form onSubmit={handleSave}>
           <div className="form-group">
@@ -492,6 +598,125 @@ export const PlansView: React.FC = () => {
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               placeholder="Breve reseña del público objetivo o ahorro..."
             />
+          </div>
+
+          {/* Panel de Permisos y Límites Configurables por Plan */}
+          <div
+            style={{
+              padding: '16px',
+              borderRadius: '12px',
+              background: 'rgba(8, 20, 44, 0.55)',
+              border: '1px solid var(--border-subtle)',
+              marginBottom: '18px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+              <Sliders size={16} color="var(--accent-cyan)" />
+              <h4 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#ffffff', margin: 0 }}>
+                Características y Límites del Plan (Aplicación en Tiempo Real)
+              </h4>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+              {[
+                { key: 'allowVideoPlayback' as const, label: 'Reproducción de videos', desc: 'Videos demostrativos en ejercicios y entrenamiento', icon: <Film size={15} color="var(--accent-cyan)" /> },
+                { key: 'allowInstructions' as const, label: 'Instrucciones paso a paso', desc: 'Guía detallada de ejecución en ficha y rutina', icon: <BookOpen size={15} color="var(--accent-cyan)" /> },
+                { key: 'allowSafetyRecommendations' as const, label: 'Recomendaciones y tips', desc: 'Consejos posturales y seguridad por ejercicio', icon: <ShieldCheck size={15} color="var(--accent-orange)" /> },
+                { key: 'allowWorkoutHistory' as const, label: 'Historial y calendario', desc: 'Consulta de sesiones pasadas y volumen total', icon: <Calendar size={15} color="var(--accent-cyan)" /> },
+                { key: 'allowTvMonitor' as const, label: 'Modo Monitor Android TV', desc: 'Vincular y controlar pantalla Android TV', icon: <Tv size={15} color="var(--accent-cyan)" /> },
+                { key: 'allowCustomRoutines' as const, label: 'Crear rutinas propias', desc: 'Permitir al usuario diseñar sus propias rutinas', icon: <Layers size={15} color="var(--accent-cyan)" /> },
+              ].map((item) => {
+                const checked = formData.featuresConfig[item.key];
+                return (
+                  <label
+                    key={item.key}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      cursor: 'pointer',
+                      background: checked ? 'rgba(37, 99, 235, 0.14)' : 'rgba(255, 255, 255, 0.03)',
+                      border: checked ? '1px solid rgba(96, 165, 250, 0.45)' : '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      {item.icon}
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#ffffff' }}>{item.label}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.desc}</div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          featuresConfig: {
+                            ...formData.featuresConfig,
+                            [item.key]: e.target.checked,
+                          },
+                        })
+                      }
+                      style={{ width: '18px', height: '18px', accentColor: '#2563EB', cursor: 'pointer', flexShrink: 0 }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                  Límite semanal de entrenamientos (vacío = ilimitado)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  value={formData.featuresConfig.maxWeeklyWorkouts ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxWeeklyWorkouts: val === '' ? null : Math.max(1, parseInt(val, 10) || 1),
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                  Máximo de rutinas personalizadas (vacío = ilimitado)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="200"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  disabled={!formData.featuresConfig.allowCustomRoutines}
+                  value={formData.featuresConfig.maxCustomRoutines ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxCustomRoutines: val === '' ? null : Math.max(1, parseInt(val, 10) || 1),
+                      },
+                    });
+                  }}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="form-group">

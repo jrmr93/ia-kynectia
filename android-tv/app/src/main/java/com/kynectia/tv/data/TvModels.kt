@@ -19,6 +19,33 @@ data class TvSessionData(
 )
 
 @Serializable
+data class TvPlanFeaturesConfig(
+    val allowVideoPlayback: Boolean = true,
+    val allowInstructions: Boolean = true,
+    val allowSafetyRecommendations: Boolean = true,
+    val allowWorkoutHistory: Boolean = true,
+    val allowTvMonitor: Boolean = true,
+    val allowCustomRoutines: Boolean = true,
+    val maxCustomRoutines: Int? = null,
+    val maxWeeklyWorkouts: Int? = null
+)
+
+@Serializable
+data class TvSubscriptionUsage(
+    val weeklyWorkoutsUsed: Int = 0
+)
+
+@Serializable
+data class TvUserSubscriptionEntitlements(
+    val planId: Int? = null,
+    val planName: String = "Plan Mensual Pro",
+    val billingCycle: String = "monthly",
+    val badgeTier: String = "pro",
+    val features: TvPlanFeaturesConfig = TvPlanFeaturesConfig(),
+    val usage: TvSubscriptionUsage = TvSubscriptionUsage()
+)
+
+@Serializable
 data class TvSessionStatus(
     val sessionId: String,
     val pinCode: String,
@@ -29,12 +56,14 @@ data class TvSessionStatus(
     val pairedAthleteEmail: String? = null,
     val pairedAthleteId: Int? = null,
     val isPairedUserActive: Boolean = true,
+    val subscription: TvUserSubscriptionEntitlements? = null,
     val routinesVersion: Long = 0L,
     val exercisesVersion: Long = 0L,
     val userRoutines: List<WorkoutRoutine>? = null,
     val state: TvLiveWorkoutState? = null,
     val rotateCount: Int = 0,
     val orientation: String? = null,
+    val themeMode: String? = null,
     val serverNow: Long = 0L
 )
 
@@ -44,6 +73,8 @@ data class TvLiveWorkoutState(
     val exerciseName: String,
     val demoImageUrl: String? = null,
     val demoVideoUrl: String? = null,
+    val executionInstructions: String? = null,
+    val safetyRecommendations: String? = null,
     val currentExerciseIndex: Int = 0,
     val totalExercises: Int = 1,
     val currentSetNumber: Int = 1,
@@ -114,7 +145,9 @@ data class RoutineExerciseDetail(
     val difficulty_level: String? = null,
     val exercise_type: String? = null,
     val demo_image_url: String? = null,
-    val demo_video_url: String? = null
+    val demo_video_url: String? = null,
+    val execution_instructions: String? = null,
+    val safety_recommendations: String? = null
 )
 
 @Serializable
@@ -235,6 +268,18 @@ data class TvWorkoutHistoryExerciseGroup(
     val exerciseImageUrl: String? = null,
     val setsCount: Int = 0,
     val sets: List<TvWorkoutSessionSetDetail> = emptyList()
+)
+
+@Serializable
+data class TvSaveExerciseThumbnailRequest(
+    val imageBase64: String
+)
+
+@Serializable
+data class TvSaveExerciseThumbnailResponse(
+    val exerciseId: Int,
+    val demoImageUrl: String,
+    val saved: Boolean = true
 )
 
 @Serializable

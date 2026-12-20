@@ -1,6 +1,7 @@
 package com.kynectia.app.data.api
 
 import com.kynectia.app.data.model.*
+import kotlinx.serialization.json.JsonElement
 import retrofit2.http.*
 
 interface KynectiaApiService {
@@ -33,6 +34,12 @@ interface KynectiaApiService {
     @GET("exercises/{id}")
     suspend fun getExerciseById(@Path("id") id: Int): ApiResponse<Exercise>
 
+    @POST("exercises/{id}/thumbnail")
+    suspend fun saveExerciseThumbnail(
+        @Path("id") id: Int,
+        @Body body: SaveExerciseThumbnailRequest
+    ): ApiResponse<SaveExerciseThumbnailResponse>
+
     @GET("muscles")
     suspend fun getMuscles(): ApiResponse<List<MuscleGroup>>
 
@@ -63,6 +70,12 @@ interface KynectiaApiService {
         @Body body: TvRotateRequest = TvRotateRequest()
     ): ApiResponse<TvRotateResponse>
 
+    @POST("tv/theme/{sessionId}")
+    suspend fun syncTvTheme(
+        @Path("sessionId") sessionId: String,
+        @Body body: TvThemeRequest
+    ): ApiResponse<TvThemeResponse>
+
     @GET("sync/status")
     suspend fun getSyncStatus(
         @Query("userId") userId: Int? = null,
@@ -79,13 +92,13 @@ interface KynectiaApiService {
     suspend fun finishWorkoutSession(@Body body: FinishWorkoutSessionRequest): ApiResponse<ActiveWorkoutSessionData>
 
     @POST("workouts/sessions/cancel")
-    suspend fun cancelWorkoutSession(@Body body: CancelWorkoutSessionRequest = CancelWorkoutSessionRequest()): ApiResponse<Map<String, Boolean>>
+    suspend fun cancelWorkoutSession(@Body body: CancelWorkoutSessionRequest = CancelWorkoutSessionRequest()): ApiResponse<JsonElement?>
 
     @DELETE("workouts/sessions/{id}")
     suspend fun deleteWorkoutSession(
         @Path("id") sessionId: Int,
         @Query("userId") userId: Int? = null
-    ): ApiResponse<Map<String, Any>>
+    ): ApiResponse<JsonElement?>
 
     @GET("workouts/user/last-performance")
     suspend fun getLastExerciseLogs(@Query("userId") userId: Int? = null): ApiResponse<List<LastExercisePerformance>>
@@ -94,7 +107,7 @@ interface KynectiaApiService {
     suspend fun getWorkoutHistory(
         @Query("userId") userId: Int? = null,
         @Query("page") page: Int = 1,
-        @Query("limit") limit: Int = 30
+        @Query("limit") limit: Int = 200
     ): ApiResponse<List<WorkoutHistoryItem>>
 }
 
