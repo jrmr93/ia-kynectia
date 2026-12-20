@@ -24,6 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -68,6 +70,19 @@ fun TvPairingScreen(
         generateRealQrBitmap(qrPayload, 512)
     }
 
+    val rotateFocusRequester = remember { FocusRequester() }
+    var keepRotateFocusTick by remember { mutableIntStateOf(0) }
+    val handleRotateClick: () -> Unit = {
+        keepRotateFocusTick++
+        onRotateScreen()
+    }
+    LaunchedEffect(orientationMode, keepRotateFocusTick) {
+        if (keepRotateFocusTick > 0) {
+            kotlinx.coroutines.delay(90)
+            try { rotateFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
     if (orientationMode.isVerticalLayout) {
         // DISEÑO VERTICAL PARA VINCULACIÓN
         Column(
@@ -102,7 +117,8 @@ fun TvPairingScreen(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
                         compact = true,
-                        onClick = onRotateScreen
+                        onClick = handleRotateClick,
+                        modifier = Modifier.focusRequester(rotateFocusRequester)
                     )
                     TvRemoteActionButton(
                         icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -267,7 +283,8 @@ fun TvPairingScreen(
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
-                        onClick = onRotateScreen
+                        onClick = handleRotateClick,
+                        modifier = Modifier.focusRequester(rotateFocusRequester)
                     )
                     TvRemoteActionButton(
                         icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,

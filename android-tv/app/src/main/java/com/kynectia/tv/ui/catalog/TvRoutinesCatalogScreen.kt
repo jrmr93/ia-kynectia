@@ -118,12 +118,27 @@ fun TvRoutinesCatalogScreen(
     }
 
     val firstCardFocusRequester = remember { FocusRequester() }
+    val rotateFocusRequester = remember { FocusRequester() }
+    var keepRotateFocusTick by remember { mutableIntStateOf(0) }
+    val handleRotateClick: () -> Unit = {
+        keepRotateFocusTick++
+        onRotateScreen()
+    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(350)
-        try {
-            firstCardFocusRequester.requestFocus()
-        } catch (_: Exception) {}
+        if (keepRotateFocusTick == 0) {
+            try {
+                firstCardFocusRequester.requestFocus()
+            } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(orientationMode, keepRotateFocusTick) {
+        if (keepRotateFocusTick > 0) {
+            kotlinx.coroutines.delay(90)
+            try { rotateFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -139,6 +154,7 @@ fun TvRoutinesCatalogScreen(
                 activeSessionRoutine = activeSessionRoutine,
                 filterOptions = filterOptions,
                 firstCardFocusRequester = firstCardFocusRequester,
+                rotateFocusRequester = rotateFocusRequester,
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
@@ -146,7 +162,7 @@ fun TvRoutinesCatalogScreen(
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
-                onRotateScreen = onRotateScreen,
+                onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
                 onToggleTheme = onToggleTheme,
                 onPromptSignOut = onPromptSignOut,
@@ -164,6 +180,7 @@ fun TvRoutinesCatalogScreen(
                 activeSessionRoutine = activeSessionRoutine,
                 filterOptions = filterOptions,
                 firstCardFocusRequester = firstCardFocusRequester,
+                rotateFocusRequester = rotateFocusRequester,
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
@@ -171,7 +188,7 @@ fun TvRoutinesCatalogScreen(
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
-                onRotateScreen = onRotateScreen,
+                onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
                 onToggleTheme = onToggleTheme,
                 onPromptSignOut = onPromptSignOut,
@@ -416,6 +433,7 @@ private fun TvRoutinesCatalogVerticalContent(
     activeSessionRoutine: WorkoutRoutine? = null,
     filterOptions: List<Pair<String, Pair<String?, String?>>>,
     firstCardFocusRequester: FocusRequester,
+    rotateFocusRequester: FocusRequester = remember { FocusRequester() },
     onFilterChange: (String?, String?) -> Unit,
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
@@ -529,7 +547,9 @@ private fun TvRoutinesCatalogVerticalContent(
                 label = "Girar",
                 onClick = onRotateScreen,
                 compact = true,
-                modifier = Modifier.weight(0.8f)
+                modifier = Modifier
+                    .weight(0.8f)
+                    .focusRequester(rotateFocusRequester)
             )
 
             TvRemoteActionButton(
@@ -863,6 +883,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     activeSessionRoutine: WorkoutRoutine? = null,
     filterOptions: List<Pair<String, Pair<String?, String?>>>,
     firstCardFocusRequester: FocusRequester,
+    rotateFocusRequester: FocusRequester = remember { FocusRequester() },
     onFilterChange: (String?, String?) -> Unit,
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
@@ -1010,7 +1031,8 @@ private fun TvRoutinesCatalogHorizontalContent(
                     icon = Icons.Default.ScreenRotation,
                     label = "Girar",
                     compact = true,
-                    onClick = onRotateScreen
+                    onClick = onRotateScreen,
+                    modifier = Modifier.focusRequester(rotateFocusRequester)
                 )
 
                 TvRemoteActionButton(

@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -82,11 +83,18 @@ class MainActivity : ComponentActivity() {
                         LocalTvOrientation provides orientationMode,
                         LocalTvModalController provides modalOverlayController
                     ) {
+                    val hasOpenModal = modalOverlayController.hasOpenModals || isUserDeactivated
                     Box(modifier = contentModifier) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(DarkBackground)
+                                .focusProperties {
+                                    canFocus = !hasOpenModal
+                                    onEnter = {
+                                        if (hasOpenModal) cancelFocusChange()
+                                    }
+                                }
                         ) {
                             // Indicador discreto en la parte superior con la orientación actual de la pantalla TV
                             Row(
@@ -233,7 +241,10 @@ class MainActivity : ComponentActivity() {
                                         onIncreaseWeight = { viewModel.modifyWeight(2.5) },
                                         onDecreaseWeight = { viewModel.modifyWeight(-2.5) },
                                         onIncreaseReps = { viewModel.modifyReps(1) },
-                                        onDecreaseReps = { viewModel.modifyReps(-1) }
+                                        onDecreaseReps = { viewModel.modifyReps(-1) },
+                                        onIncreaseRest = { viewModel.modifyRestSeconds(15) },
+                                        onDecreaseRest = { viewModel.modifyRestSeconds(-15) },
+                                        onSelectSet = { setNum -> viewModel.selectSetNumber(setNum) }
                                     )
                                 }
                                 is TvUiState.Summary -> {
@@ -262,7 +273,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                             if (uiState !is TvUiState.Loading) {
-                                TvPersistentMusicBar(isCompact = orientationMode.isVerticalLayout)
+                                val isTallPortrait = orientationMode == TvDisplayOrientation.VERTICAL_90 ||
+                                    orientationMode == TvDisplayOrientation.VERTICAL_270
+                                TvPersistentMusicBar(isCompact = isTallPortrait)
                             }
                         }
 

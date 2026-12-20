@@ -10,12 +10,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +59,19 @@ fun TvConnectedScreen(
         label = "badge_alpha"
     )
 
+    val rotateFocusRequester = remember { FocusRequester() }
+    var keepRotateFocusTick by remember { mutableIntStateOf(0) }
+    val handleRotateClick: () -> Unit = {
+        keepRotateFocusTick++
+        onRotateScreen()
+    }
+    LaunchedEffect(orientationMode, keepRotateFocusTick) {
+        if (keepRotateFocusTick > 0) {
+            kotlinx.coroutines.delay(90)
+            try { rotateFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
     if (orientationMode.isVerticalLayout) {
         // DISEÑO EN MODO VERTICAL
         Column(
@@ -92,7 +106,8 @@ fun TvConnectedScreen(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
                         compact = true,
-                        onClick = onRotateScreen
+                        onClick = handleRotateClick,
+                        modifier = Modifier.focusRequester(rotateFocusRequester)
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
@@ -308,7 +323,8 @@ fun TvConnectedScreen(
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
-                        onClick = onRotateScreen
+                        onClick = handleRotateClick,
+                        modifier = Modifier.focusRequester(rotateFocusRequester)
                     )
                     TvRemoteActionButton(
                         icon = if (isSoundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,

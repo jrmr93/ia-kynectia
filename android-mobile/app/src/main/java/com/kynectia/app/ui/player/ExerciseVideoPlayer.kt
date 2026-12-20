@@ -1,6 +1,7 @@
 package com.kynectia.app.ui.player
 
 import android.net.Uri
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +27,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.kynectia.app.R
 
+/**
+ * Reproductor de video de ejercicio sin parpadeo en Jetpack Compose:
+ * - Usa `TextureView` (desde `view_exercise_texture_player.xml`) en lugar de `SurfaceView`
+ *   para evitar parpadeos al recomponer cada segundo el cronómetro, al hacer scroll o al deslizar.
+ * - Reutiliza una única instancia de ExoPlayer y solo actualiza el MediaItem si cambia `videoUrl`.
+ * - No solicita AudioFocus para no pausar Spotify, Apple Music ni YouTube Music.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun ExerciseVideoPlayer(
@@ -34,29 +44,32 @@ fun ExerciseVideoPlayer(
 ) {
     val context = LocalContext.current
 
-    val exoPlayer = remember(videoUrl) {
+    val exoPlayer = remember {
         ExoPlayer.Builder(context.applicationContext)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
             .build().apply {
-            val mediaItem = MediaItem.fromUri(Uri.parse(videoUrl))
-            setMediaItem(mediaItem)
-            repeatMode = Player.REPEAT_MODE_ALL
-            volume = 0f
-            playWhenReady = true
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    android.util.Log.e("ExerciseVideoPlayer", "❌ Error reproduciendo video ($videoUrl): ${error.message}", error)
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    android.util.Log.d("ExerciseVideoPlayer", "▶️ Estado del video ($videoUrl): $state")
-                }
-            })
-            prepare()
+                repeatMode = Player.REPEAT_MODE_ALL
+                volume = 0f
+                playWhenReady = true
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        android.util.Log.e("ExerciseVideoPlayer", "❌ Error reproduciendo video: ${error.message}", error)
+                    }
+                })
+            }
+    }
+
+    LaunchedEffect(videoUrl) {
+        val currentUri = exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentUri != videoUrl) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
         }
     }
 
-    DisposableEffect(videoUrl) {
+    DisposableEffect(Unit) {
         onDispose {
             try {
                 exoPlayer.stop()
@@ -76,11 +89,17 @@ fun ExerciseVideoPlayer(
     ) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                val view = LayoutInflater.from(ctx).inflate(
+                    R.layout.view_exercise_texture_player,
+                    null,
+                    false
+                ) as PlayerView
+                view.apply {
                     player = exoPlayer
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    setKeepContentOnPlayerReset(true)
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -88,7 +107,9 @@ fun ExerciseVideoPlayer(
                 }
             },
             update = { playerView ->
-                playerView.player = exoPlayer
+                if (playerView.player !== exoPlayer) {
+                    playerView.player = exoPlayer
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
