@@ -91,6 +91,18 @@ fun TvLiveWorkoutScreen(
 ) {
     var showExerciseGuideDialog by remember(state.exerciseName) { mutableStateOf(false) }
     var showMusicDialog by remember { mutableStateOf(false) }
+    val rotateFocusRequester = remember { FocusRequester() }
+    var keepRotateFocusTick by remember { mutableIntStateOf(0) }
+    val handleRotateClick: () -> Unit = {
+        keepRotateFocusTick++
+        onRotateScreen()
+    }
+    LaunchedEffect(orientationMode, keepRotateFocusTick) {
+        if (keepRotateFocusTick > 0) {
+            kotlinx.coroutines.delay(90)
+            try { rotateFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (orientationMode.isVerticalLayout) {
@@ -100,7 +112,8 @@ fun TvLiveWorkoutScreen(
                 orientationMode = orientationMode,
                 isSoundEnabled = isSoundEnabled,
                 isStandalone = isStandalone,
-                onRotateScreen = onRotateScreen,
+                onRotateScreen = handleRotateClick,
+                rotateFocusRequester = rotateFocusRequester,
                 onToggleSound = onToggleSound,
                 onTogglePause = onTogglePause,
                 onSkipRest = onSkipRest,
@@ -124,7 +137,8 @@ fun TvLiveWorkoutScreen(
                 orientationMode = orientationMode,
                 isSoundEnabled = isSoundEnabled,
                 isStandalone = isStandalone,
-                onRotateScreen = onRotateScreen,
+                onRotateScreen = handleRotateClick,
+                rotateFocusRequester = rotateFocusRequester,
                 onToggleSound = onToggleSound,
                 onTogglePause = onTogglePause,
                 onSkipRest = onSkipRest,
@@ -187,6 +201,7 @@ private fun TvLiveWorkoutHorizontalContent(
     isSoundEnabled: Boolean,
     isStandalone: Boolean = false,
     onRotateScreen: () -> Unit,
+    rotateFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
     onSkipRest: () -> Unit,
@@ -600,6 +615,7 @@ private fun TvLiveWorkoutHorizontalContent(
             onNextExercise = onNextExercise,
             onPrevExercise = onPrevExercise,
             onRotateScreen = onRotateScreen,
+            rotateFocusRequester = rotateFocusRequester,
             onToggleSound = onToggleSound,
             onDisconnect = onDisconnect,
             onFinishWorkout = onFinishWorkout,
@@ -621,6 +637,7 @@ private fun TvLiveWorkoutVerticalContent(
     isSoundEnabled: Boolean,
     isStandalone: Boolean = false,
     onRotateScreen: () -> Unit,
+    rotateFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
     onSkipRest: () -> Unit,
@@ -927,11 +944,11 @@ private fun TvLiveWorkoutVerticalContent(
                     }
                 }
             } else {
-                // Modo Vertical Completa sobre pantalla 16:9 (960x540dp): video 16:9 completo a la izquierda + info del ejercicio a la derecha
+                // Modo Vertical Completa sobre pantalla 16:9 (960x540dp): equilibrado para mostrar video + series/reps/peso amplios
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(3.1f),
+                        .weight(1.35f),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = DarkSurface),
                     border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
@@ -1100,7 +1117,7 @@ private fun TvLiveWorkoutVerticalContent(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(if (isTallPortrait) 1f else 2.0f),
+                    .weight(if (isTallPortrait) 1f else 1.35f),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (state.isResting) RestCardBg else DarkSurface
@@ -1134,7 +1151,7 @@ private fun TvLiveWorkoutVerticalContent(
                 }
             }
 
-            // 4. BARRA DE CONTROL REMOTO COMPACTA
+            // 4. BARRA DE CONTROL REMOTO (2 filas en vertical alto, 1 fila elegante en Vertical Completa 16:9)
             TvRemoteControlBar(
                 isPaused = state.isPaused,
                 isResting = state.isResting,
@@ -1146,13 +1163,14 @@ private fun TvLiveWorkoutVerticalContent(
                 onNextExercise = onNextExercise,
                 onPrevExercise = onPrevExercise,
                 onRotateScreen = onRotateScreen,
+                rotateFocusRequester = rotateFocusRequester,
                 onToggleSound = onToggleSound,
                 onDisconnect = onDisconnect,
                 onFinishWorkout = onFinishWorkout,
                 onLogSet = onLogSet,
                 onAddSet = onAddSet,
                 onOpenMusicControl = onOpenMusicControl,
-                isCompact = true
+                isCompact = isTallPortrait
             )
         }
     }
@@ -2030,6 +2048,7 @@ private fun TvRemoteControlBar(
     onNextExercise: () -> Unit,
     onPrevExercise: () -> Unit,
     onRotateScreen: () -> Unit,
+    rotateFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onDisconnect: () -> Unit,
     onFinishWorkout: () -> Unit = {},
@@ -2117,7 +2136,9 @@ private fun TvRemoteControlBar(
                         label = "Girar",
                         onClick = onRotateScreen,
                         compact = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(rotateFocusRequester)
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.MusicNote,
@@ -2222,7 +2243,8 @@ private fun TvRemoteControlBar(
                     TvRemoteActionButton(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
-                        onClick = onRotateScreen
+                        onClick = onRotateScreen,
+                        modifier = Modifier.focusRequester(rotateFocusRequester)
                     )
 
                     TvRemoteActionButton(
@@ -2422,15 +2444,15 @@ private fun TvExerciseGuideDialog(
                     )
                 }
 
-                if (isVertical) {
+                if (effectiveVertical) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        TvGuideInstructionsPanel(parsedSteps, allowInstructions, planName, Modifier.fillMaxWidth())
-                        TvGuideSafetyPanel(parsedSafetyTips, allowSafety, planName, Modifier.fillMaxWidth())
+                        TvGuideInstructionsPanel(parsedSteps, allowInstructions, planName, Modifier.fillMaxWidth(), scrollable = false)
+                        TvGuideSafetyPanel(parsedSafetyTips, allowSafety, planName, Modifier.fillMaxWidth(), scrollable = false)
                     }
                 } else {
                     Row(
@@ -2465,7 +2487,8 @@ private fun TvGuideInstructionsPanel(
     steps: List<String>,
     allowed: Boolean,
     planName: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true
 ) {
     Surface(
         modifier = modifier,
@@ -2474,9 +2497,7 @@ private fun TvGuideInstructionsPanel(
         border = BorderStroke(1.dp, DarkBorder)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+            modifier = (if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -2547,7 +2568,8 @@ private fun TvGuideSafetyPanel(
     tips: List<String>,
     allowed: Boolean,
     planName: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true
 ) {
     Surface(
         modifier = modifier,
@@ -2556,9 +2578,7 @@ private fun TvGuideSafetyPanel(
         border = BorderStroke(1.dp, if (allowed) KynectiaOrange.copy(alpha = 0.55f) else DarkBorder)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+            modifier = (if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {

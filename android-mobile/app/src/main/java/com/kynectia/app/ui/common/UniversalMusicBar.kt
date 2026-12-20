@@ -1,9 +1,13 @@
 package com.kynectia.app.ui.common
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,14 +22,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.app.data.tv.TvCastManager
+import com.kynectia.app.music.BluetoothAudioManager
 import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.*
 import kotlinx.coroutines.delay
@@ -35,21 +42,54 @@ import kotlinx.coroutines.delay
  * Muestra carátula, título, artista y dispositivo de origen (Celular o TV) sincronizados
  * en tiempo real sin importar dónde esté sonando la música.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UniversalMusicBar(
     modifier: Modifier = Modifier,
     docked: Boolean = false
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val musicState by MusicControlManager.state.collectAsState()
+    val btState by BluetoothAudioManager.state.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
     var showMusicSheet by remember { mutableStateOf(false) }
+    var showBluetoothDialog by remember { mutableStateOf(false) }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        BluetoothAudioManager.refreshState(context)
+        if (BluetoothAudioManager.hasPermissions(context)) {
+            if (!BluetoothAudioManager.forceConnectDefault(context)) {
+                showBluetoothDialog = true
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
+        BluetoothAudioManager.refreshState(context)
         while (true) {
             MusicControlManager.refreshState(context, publishToRemote = TvCastManager.isTvConnected.value)
+            BluetoothAudioManager.refreshState(context)
             delay(2000)
         }
+    }
+
+    val handleBluetoothShortTap: () -> Unit = {
+        if (!BluetoothAudioManager.hasPermissions(context)) {
+            btPermissionLauncher.launch(BluetoothAudioManager.requiredPermissions())
+        } else {
+            val handled = BluetoothAudioManager.forceConnectDefault(context)
+            if (!handled) {
+                showBluetoothDialog = true
+            }
+        }
+    }
+
+    val handleBluetoothLongPress: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        showBluetoothDialog = true
     }
 
     val isRemoteTvActive = musicState.activeOrigin == "tv" && isTvConnected
@@ -168,29 +208,33 @@ fun UniversalMusicBar(
                         }
                     }
                     Text(
-                        text = subtitle,
+                        text = btState.statusMessage ?: subtitle,
                         fontSize = 10.sp,
-                        color = if (musicState.isPlaying) CianTech else TextSecondary,
+                        color = when {
+                            !btState.statusMessage.isNullOrBlank() -> SuccessGreen
+                            musicState.isPlaying -> CianTech
+                            else -> TextSecondary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Controles multimedia universales: Anterior, Play/Pausa, Siguiente, Apps
+            // Controles multimedia universales: Anterior, Play/Pausa, Siguiente, Bluetooth (toque=conectar, mantener=panel), Apps
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 IconButton(
                     onClick = { MusicControlManager.skipPrevious(context) },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
                         contentDescription = "Canción anterior",
                         tint = TextPrimary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -212,14 +256,57 @@ fun UniversalMusicBar(
 
                 IconButton(
                     onClick = { MusicControlManager.skipNext(context) },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = "Siguiente canción",
                         tint = TextPrimary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
+                }
+
+                // Botón Bluetooth: toque corto = forzar conexión al predeterminado; mantener pulsado = escanear/vincular/predeterminado
+                val btConnected = btState.connectedDeviceName != null
+                Surface(
+                    shape = CircleShape,
+                    color = when {
+                        btConnected -> SuccessGreen.copy(alpha = 0.18f)
+                        btState.isConnecting -> CalorieOrange.copy(alpha = 0.18f)
+                        else -> CianTech.copy(alpha = 0.12f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            btConnected -> SuccessGreen.copy(alpha = 0.65f)
+                            btState.isConnecting -> CalorieOrange.copy(alpha = 0.65f)
+                            else -> CianTech.copy(alpha = 0.4f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = handleBluetoothShortTap,
+                            onLongClick = handleBluetoothLongPress
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (btState.isConnecting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = CalorieOrange
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (btConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                                contentDescription = "Audio Bluetooth (mantener para configurar)",
+                                tint = if (btConnected) SuccessGreen else CianTech,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
 
                 IconButton(
@@ -235,6 +322,10 @@ fun UniversalMusicBar(
                 }
             }
         }
+    }
+
+    if (showBluetoothDialog) {
+        MobileBluetoothAudioDialog(onDismiss = { showBluetoothDialog = false })
     }
 
     if (showMusicSheet) {
@@ -360,6 +451,65 @@ fun UniversalMusicBar(
                             Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Vol +", color = TextPrimary, fontSize = 12.sp)
+                        }
+                    }
+
+                    // Acceso directo al gestor de audio Bluetooth
+                    Surface(
+                        onClick = {
+                            showMusicSheet = false
+                            showBluetoothDialog = true
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (btState.connectedDeviceName != null) SuccessGreen.copy(alpha = 0.14f) else DarkSurfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (btState.connectedDeviceName != null) SuccessGreen.copy(alpha = 0.55f) else CianTech.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (btState.connectedDeviceName != null) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                                    contentDescription = null,
+                                    tint = if (btState.connectedDeviceName != null) SuccessGreen else CianTech,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Audio Bluetooth",
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = btState.connectedDeviceName
+                                            ?: btState.defaultDeviceName?.let { "Predet.: $it" }
+                                            ?: "Escanear, vincular y elegir predeterminado",
+                                        color = TextSecondary,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Gestionar",
+                                color = CianTech,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
