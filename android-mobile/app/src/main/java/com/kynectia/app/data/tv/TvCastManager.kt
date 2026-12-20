@@ -6,11 +6,13 @@ import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.TvLiveWorkoutPayload
+import com.kynectia.app.data.model.TvMediaControlRequest
+import com.kynectia.app.data.model.TvMediaNowPlayingPayload
 import com.kynectia.app.data.model.TvPairRequest
 import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
-import com.kynectia.app.data.model.TvMediaControlRequest
 import com.kynectia.app.data.model.TvThemeRequest
+import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.ThemeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +75,9 @@ object TvCastManager {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var mediaSyncJob: kotlinx.coroutines.Job? = null
+
     private val _isTvConnected = MutableStateFlow(false)
     val isTvConnected: StateFlow<Boolean> = _isTvConnected.asStateFlow()
 
@@ -95,6 +100,45 @@ object TvCastManager {
         if (appContext == null) {
             appContext = context.applicationContext
             restoreSavedTvSession(context.applicationContext)
+            ensureGlobalMediaSyncStarted(context.applicationContext)
+        }
+    }
+
+    private fun ensureGlobalMediaSyncStarted(context: Context) {
+        if (mediaSyncJob?.isActive == true) return
+        mediaSyncJob = scope.launch {
+            var lastPollMs = 0L
+            while (isActive) {
+                try {
+                    MusicControlManager.refreshState(context, publishToRemote = _isTvConnected.value)
+                    val sessionId = _pairedSessionId.value
+                    val now = System.currentTimeMillis()
+                    if (_isTvConnected.value && !sessionId.isNullOrBlank() && now - lastPollMs >= 2500L) {
+                        lastPollMs = now
+                        val api = ApiClient.getService(context)
+                        val status = api.getTvSessionStatus(sessionId)
+                        if (status.success && status.data != null) {
+                            status.data.mediaState?.let { remoteMedia ->
+                                MusicControlManager.applyRemoteMediaState(remoteMedia)
+                            }
+                        }
+                        // Consumir comandos musicales remotos enviados desde la TV (ej. Play/Pausa/Sig/Ant en barra de TV)
+                        val cmds = api.consumeTvCommands(sessionId)
+                        if (cmds.success && cmds.data != null) {
+                            cmds.data.commands.forEach { cmd ->
+                                when (cmd.command.uppercase()) {
+                                    "MEDIA_PLAY_PAUSE" -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
+                                    "MEDIA_NEXT" -> MusicControlManager.executeLocalAction(context, "NEXT")
+                                    "MEDIA_PREVIOUS" -> MusicControlManager.executeLocalAction(context, "PREVIOUS")
+                                    "MEDIA_VOLUME_UP" -> MusicControlManager.executeLocalAction(context, "VOLUME_UP")
+                                    "MEDIA_VOLUME_DOWN" -> MusicControlManager.executeLocalAction(context, "VOLUME_DOWN")
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                delay(1500)
+            }
         }
     }
 
@@ -435,12 +479,33 @@ object TvCastManager {
                                             command = json.optString("command", ""),
                                             timestamp = json.optLong("timestamp", 0L)
                                         )
-                                        if (cmd.command.isNotBlank()) {
+                                        if (cmd.command.startsWith("MEDIA_", ignoreCase = true)) {
+                                            MusicControlManager.executeLocalAction(
+                                                ctx,
+                                                cmd.command.removePrefix("MEDIA_")
+                                            )
+                                        } else if (cmd.command.isNotBlank()) {
                                             onCommand(cmd)
                                         }
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Error parseando comando SSE: ${e.message}")
                                     }
+                                } else if (eventName == "media_state" && dataBuilder.isNotEmpty()) {
+                                    try {
+                                        val json = JSONObject(dataBuilder.toString())
+                                        MusicControlManager.applyRemoteMediaState(
+                                            TvMediaNowPlayingPayload(
+                                                origin = json.optString("origin", "tv"),
+                                                isPlaying = json.optBoolean("isPlaying", false),
+                                                title = json.optString("title", "").ifBlank { null },
+                                                artist = json.optString("artist", "").ifBlank { null },
+                                                sourceAppName = json.optString("sourceAppName", "").ifBlank { null },
+                                                artworkBase64 = json.optString("artworkBase64", "").ifBlank { null },
+                                                artworkUrl = json.optString("artworkUrl", "").ifBlank { null },
+                                                updatedAt = json.optLong("updatedAt", System.currentTimeMillis())
+                                            )
+                                        )
+                                    } catch (_: Exception) {}
                                 }
                                 eventName = ""
                                 dataBuilder.setLength(0)
@@ -505,6 +570,26 @@ object TvCastManager {
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Error enviando control musical a TV ($action): ${e.message}")
+            }
+        }
+    }
+
+    fun publishMediaState(context: Context? = null, payload: TvMediaNowPlayingPayload) {
+        val targetContext = context?.applicationContext ?: appContext ?: return
+        val sessionId = _pairedSessionId.value ?: return
+        if (!_isTvConnected.value) return
+
+        scope.launch {
+            try {
+                val res = ApiClient.getService(targetContext).publishMediaState(
+                    sessionId = sessionId,
+                    body = payload
+                )
+                if (res.success && res.data != null) {
+                    MusicControlManager.applyRemoteMediaState(res.data)
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Error sincronizando estado musical hacia TV: ${e.message}")
             }
         }
     }

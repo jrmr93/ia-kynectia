@@ -1,8 +1,11 @@
 package com.kynectia.app.ui.main
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.DateRange
@@ -17,6 +20,7 @@ import com.kynectia.app.CreateEditRoutine
 import com.kynectia.app.Player
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.UniversalMusicBar
 import com.kynectia.app.ui.exercises.ExercisesScreen
 import com.kynectia.app.ui.exercises.ExercisesViewModel
 import com.kynectia.app.ui.history.WorkoutHistoryScreen
@@ -48,10 +52,16 @@ fun MainScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = DarkBackground,
         bottomBar = {
-            NavigationBar(
-                containerColor = DarkSurface,
-                contentColor = TextPrimary
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Reproductor musical universal siempre visible en todas las pantallas
+                UniversalMusicBar(
+                    docked = true,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                NavigationBar(
+                    containerColor = DarkSurface,
+                    contentColor = TextPrimary
+                ) {
                 NavigationBarItem(
                     selected = selectedTab == MainTab.WORKOUTS,
                     onClick = { selectedTab = MainTab.WORKOUTS },
@@ -107,6 +117,7 @@ fun MainScreen(
                         unselectedTextColor = TextSecondary
                     )
                 )
+            }
             }
         }
     ) { paddingValues ->

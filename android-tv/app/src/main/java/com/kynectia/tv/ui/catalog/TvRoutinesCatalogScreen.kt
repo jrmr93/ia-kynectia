@@ -38,9 +38,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.ui.common.TvOrientedDialog
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
@@ -187,15 +187,14 @@ fun TvRoutinesCatalogScreen(
                 kotlinx.coroutines.delay(100)
                 try { confirmFocusRequester.requestFocus() } catch (_: Exception) {}
             }
-            Dialog(
-                onDismissRequest = { pendingRoutineToStart = null },
-                properties = DialogProperties(usePlatformDefaultWidth = false)
-            ) {
+            TvOrientedDialog(onDismissRequest = { pendingRoutineToStart = null }) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = DarkSurface,
                     border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f)),
-                    modifier = Modifier.widthIn(min = 380.dp, max = 500.dp)
+                    modifier = Modifier
+                        .fillMaxWidth(if (orientationMode.isVerticalLayout) 0.92f else 0.52f)
+                        .widthIn(max = 520.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -266,15 +265,14 @@ fun TvRoutinesCatalogScreen(
                 kotlinx.coroutines.delay(100)
                 try { okFocusRequester.requestFocus() } catch (_: Exception) {}
             }
-            Dialog(
-                onDismissRequest = { planLimitNotice = null },
-                properties = DialogProperties(usePlatformDefaultWidth = false)
-            ) {
+            TvOrientedDialog(onDismissRequest = { planLimitNotice = null }) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = DarkSurface,
                     border = BorderStroke(1.5.dp, KynectiaOrange.copy(alpha = 0.75f)),
-                    modifier = Modifier.widthIn(min = 380.dp, max = 500.dp)
+                    modifier = Modifier
+                        .fillMaxWidth(if (orientationMode.isVerticalLayout) 0.92f else 0.52f)
+                        .widthIn(max = 520.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -2074,25 +2072,19 @@ fun TvWorkoutHistoryDialog(
         try { closeFocusRequester.requestFocus() } catch (_: Exception) {}
     }
 
-    Dialog(
+    TvOrientedDialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false
-        )
+        dismissOnClickOutside = false
     ) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xEE000000)),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.92f)
-                .padding(10.dp),
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.93f)
+                .padding(8.dp),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = BorderStroke(1.5.dp, CianTech)
@@ -2164,7 +2156,7 @@ fun TvWorkoutHistoryDialog(
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    val isVerticalLayout = maxHeight > maxWidth
+                    val isVerticalLayout = LocalTvOrientation.current.isVerticalLayout || maxHeight > maxWidth
 
                     if (isVerticalLayout) {
                         Column(
@@ -2249,6 +2241,7 @@ fun TvWorkoutHistoryDialog(
                 try { confirmFocusRequester.requestFocus() } catch (_: Exception) {}
             }
 
+            val isVerticalDelete = LocalTvOrientation.current.isVerticalLayout
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2257,7 +2250,7 @@ fun TvWorkoutHistoryDialog(
             ) {
                 Card(
                     modifier = Modifier
-                        .fillMaxWidth(0.55f)
+                        .fillMaxWidth(if (isVerticalDelete) 0.88f else 0.55f)
                         .padding(16.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = DarkSurface),

@@ -32,11 +32,17 @@ import com.kynectia.tv.ui.connected.TvConnectedScreen
 import com.kynectia.tv.ui.pairing.TvPairingScreen
 import com.kynectia.tv.ui.summary.TvSummaryScreen
 import com.kynectia.tv.ui.workout.TvLiveWorkoutScreen
+import com.kynectia.tv.ui.common.LocalTvModalController
+import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.ui.common.TvModalOverlayController
+import com.kynectia.tv.ui.common.TvModalOverlayHost
+import com.kynectia.tv.ui.common.TvPersistentMusicBar
 import com.kynectia.tv.ui.common.TvUserDeactivatedScreen
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: TvViewModel by viewModels()
+    private val modalOverlayController = TvModalOverlayController()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +78,10 @@ class MainActivity : ComponentActivity() {
                         else -> Modifier.fillMaxSize()
                     }
 
+                    CompositionLocalProvider(
+                        LocalTvOrientation provides orientationMode,
+                        LocalTvModalController provides modalOverlayController
+                    ) {
                     Box(modifier = contentModifier) {
                         Column(
                             modifier = Modifier
@@ -251,22 +261,29 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                            if (uiState !is TvUiState.Loading) {
+                                TvPersistentMusicBar(isCompact = orientationMode.isVerticalLayout)
+                            }
+                        }
+
+                        // MODALES Y PANELES ORIENTADOS (Historial, Música, Instrucciones, Confirmaciones)
+                        TvModalOverlayHost(controller = modalOverlayController)
+
+                        // PANTALLA DE BLOQUEO EN TIEMPO REAL SI EL USUARIO ESTÁ DESACTIVADO (TAMBIÉN ROTADA)
+                        if (isUserDeactivated) {
+                            val athleteName = when (val s = uiState) {
+                                is TvUiState.RoutinesCatalog -> s.lastConnectedAccount ?: "Atleta"
+                                is TvUiState.Connected -> s.athleteName
+                                is TvUiState.LiveWorkout -> s.athleteName
+                                is TvUiState.Summary -> s.athleteName
+                                else -> "Atleta Kynectia"
+                            }
+                            TvUserDeactivatedScreen(
+                                athleteName = athleteName,
+                                onSignOut = { viewModel.signOut() }
+                            )
                         }
                     }
-
-                    // PANTALLA DE BLOQUEO EN TIEMPO REAL SI EL USUARIO ESTÁ DESACTIVADO
-                    if (isUserDeactivated) {
-                        val athleteName = when (val s = uiState) {
-                            is TvUiState.RoutinesCatalog -> s.lastConnectedAccount ?: "Atleta"
-                            is TvUiState.Connected -> s.athleteName
-                            is TvUiState.LiveWorkout -> s.athleteName
-                            is TvUiState.Summary -> s.athleteName
-                            else -> "Atleta Kynectia"
-                        }
-                        TvUserDeactivatedScreen(
-                            athleteName = athleteName,
-                            onSignOut = { viewModel.signOut() }
-                        )
                     }
                 }
             }
@@ -332,8 +349,11 @@ class MainActivity : ComponentActivity() {
         if (effectiveEvent.action == KeyEvent.ACTION_DOWN) {
             val current = viewModel.uiState.value
 
-            // 1. Manejo del botón ATRÁS en cualquier pantalla
+            // 1. Manejo del botón ATRÁS en cualquier pantalla (primero cierra el modal orientado superior si hay uno)
             if (effectiveEvent.keyCode == KeyEvent.KEYCODE_BACK || effectiveEvent.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (modalOverlayController.dismissTop()) {
+                    return true
+                }
                 if (current is TvUiState.RoutinesCatalog) {
                     if (current.showHistory) {
                         viewModel.closeWorkoutHistory()

@@ -29,6 +29,12 @@ interface TvApiService {
     @POST("tv/command")
     suspend fun sendRemoteCommand(@Body body: TvCommandRequest): ApiResponse<TvCommandResponse>
 
+    @POST("tv/media-state/{sessionId}")
+    suspend fun publishMediaState(
+        @Path("sessionId") sessionId: String,
+        @Body body: TvMediaNowPlayingPayload
+    ): ApiResponse<TvMediaNowPlayingPayload>
+
     @GET("workouts")
     suspend fun getWorkouts(
         @Query("search") search: String? = null,

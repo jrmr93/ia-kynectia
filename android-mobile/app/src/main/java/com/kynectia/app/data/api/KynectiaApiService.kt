@@ -82,6 +82,12 @@ interface KynectiaApiService {
         @Body body: TvMediaControlRequest
     ): ApiResponse<TvMediaControlResponse>
 
+    @POST("tv/media-state/{sessionId}")
+    suspend fun publishMediaState(
+        @Path("sessionId") sessionId: String,
+        @Body body: TvMediaNowPlayingPayload
+    ): ApiResponse<TvMediaNowPlayingPayload>
+
     @GET("sync/status")
     suspend fun getSyncStatus(
         @Query("userId") userId: Int? = null,

@@ -166,7 +166,8 @@ data class TvPairResponse(
     val isPaired: Boolean,
     val pairedAthleteName: String? = null,
     val pairedAthleteEmail: String? = null,
-    val userRoutinesCount: Int? = 0
+    val userRoutinesCount: Int? = 0,
+    val mediaState: TvMediaNowPlayingPayload? = null
 )
 
 @Serializable
@@ -244,6 +245,18 @@ data class TvMediaControlRequest(
 data class TvMediaControlResponse(
     val action: String,
     val sent: Boolean = true
+)
+
+@Serializable
+data class TvMediaNowPlayingPayload(
+    val origin: String = "mobile",
+    val isPlaying: Boolean = false,
+    val title: String? = null,
+    val artist: String? = null,
+    val sourceAppName: String? = null,
+    val artworkBase64: String? = null,
+    val artworkUrl: String? = null,
+    val updatedAt: Long = 0L
 )
 
 @Serializable

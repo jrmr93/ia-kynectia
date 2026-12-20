@@ -1103,6 +1103,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         if (!obj.isNull("themeMode")) {
                             TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
                         }
+                        val initMediaObj = obj.optJSONObject("mediaState")
+                        if (initMediaObj != null) {
+                            val mediaPayload = sseJson.decodeFromString<TvMediaNowPlayingPayload>(initMediaObj.toString())
+                            TvMusicControlManager.applyRemoteMediaState(mediaPayload)
+                        }
                     }
 
                     val stateObj = obj.optJSONObject("state")
@@ -1136,6 +1141,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     if (action.isNotBlank()) {
                         TvMusicControlManager.executeAction(getApplication(), action)
                     }
+                }
+                "media_state" -> {
+                    val mediaPayload = sseJson.decodeFromString<TvMediaNowPlayingPayload>(dataJson)
+                    TvMusicControlManager.applyRemoteMediaState(mediaPayload)
                 }
                 "paired" -> {
                     val athlete = obj.optString("pairedAthleteName", "").ifBlank { "Atleta Kynectia" }
@@ -1352,6 +1361,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         if (status.isPaired && !status.themeMode.isNullOrBlank()) {
                             TvThemeManager.applyThemeModeKey(getApplication(), status.themeMode)
                         }
+                        status.mediaState?.let { TvMusicControlManager.applyRemoteMediaState(it) }
 
                         if (status.isPaired) {
                             TvTrainingRepository.setLocalOnlyMode(false)

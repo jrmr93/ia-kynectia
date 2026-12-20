@@ -6,7 +6,74 @@ import { pool } from '../../database/pool';
 import { syncManager } from '../../utils/syncManager';
 import { PlansService } from '../plans/plans.service';
 import fs from 'fs';
+import https from 'https';
 import path from 'path';
+
+export interface TvMediaNowPlaying {
+  origin: 'mobile' | 'tv';
+  isPlaying: boolean;
+  title?: string | null;
+  artist?: string | null;
+  sourceAppName?: string | null;
+  artworkBase64?: string | null;
+  artworkUrl?: string | null;
+  updatedAt: number;
+}
+
+const artworkUrlCache = new Map<string, string | null>();
+
+function lookupItunesArtworkUrlIpv4(title?: string | null, artist?: string | null): Promise<string | null> {
+  const cleanTitle = (title || '').trim();
+  const cleanArtist = (artist || '').trim();
+  if (!cleanTitle) return Promise.resolve(null);
+
+  const cacheKey = `${cleanTitle.toLowerCase()}|${cleanArtist.toLowerCase()}`;
+  if (artworkUrlCache.has(cacheKey)) {
+    return Promise.resolve(artworkUrlCache.get(cacheKey) || null);
+  }
+
+  const term = cleanArtist ? `${cleanTitle} ${cleanArtist}` : cleanTitle;
+  const queryPath = `/search?term=${encodeURIComponent(term)}&entity=song&limit=1`;
+
+  return new Promise((resolve) => {
+    const req = https.request(
+      {
+        hostname: 'itunes.apple.com',
+        port: 443,
+        path: queryPath,
+        method: 'GET',
+        family: 4,
+        headers: {
+          'User-Agent': 'KynectiaMusic/1.0',
+          Accept: 'application/json',
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+        res.on('end', () => {
+          try {
+            const json: any = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            const first = json?.results?.[0];
+            const rawUrl: string | undefined = first?.artworkUrl100 || first?.artworkUrl60;
+            const hdUrl = rawUrl ? rawUrl.replace(/100x100bb|60x60bb/i, '300x300bb') : null;
+            artworkUrlCache.set(cacheKey, hdUrl);
+            resolve(hdUrl);
+          } catch {
+            artworkUrlCache.set(cacheKey, null);
+            resolve(null);
+          }
+        });
+      }
+    );
+    req.setTimeout(3000, () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
 
 interface TvWorkoutState {
   routineName: string;
@@ -61,6 +128,9 @@ interface TvSession {
   orientation?: string;
   themeMode?: 'light' | 'dark';
   unpairedByMobile?: boolean;
+  mobileMedia?: TvMediaNowPlaying;
+  tvMedia?: TvMediaNowPlaying;
+  activeMedia?: TvMediaNowPlaying;
 }
 
 // Almacén de sesiones de TV activas
@@ -547,6 +617,70 @@ export class TvService {
 
     return { action, sent: true };
   }
+
+  static async updateMediaState(
+    sessionId: string,
+    payload: {
+      origin: 'mobile' | 'tv';
+      isPlaying: boolean;
+      title?: string | null;
+      artist?: string | null;
+      sourceAppName?: string | null;
+      artworkBase64?: string | null;
+      artworkUrl?: string | null;
+    }
+  ): Promise<TvMediaNowPlaying | null> {
+    const session = this.getSession(sessionId);
+    if (!session || session.expiresAt < Date.now()) return null;
+
+    let resolvedArtworkUrl = payload.artworkUrl?.trim() || null;
+    const cleanBase64 = payload.artworkBase64?.trim() || null;
+    if (!cleanBase64 && !resolvedArtworkUrl && payload.title?.trim()) {
+      resolvedArtworkUrl = await lookupItunesArtworkUrlIpv4(payload.title, payload.artist);
+    }
+
+    const entry: TvMediaNowPlaying = {
+      origin: payload.origin,
+      isPlaying: Boolean(payload.isPlaying),
+      title: payload.title?.trim() || null,
+      artist: payload.artist?.trim() || null,
+      sourceAppName: payload.sourceAppName?.trim() || null,
+      artworkBase64: cleanBase64,
+      artworkUrl: resolvedArtworkUrl,
+      updatedAt: Date.now(),
+    };
+
+    if (payload.origin === 'mobile') {
+      session.mobileMedia = entry;
+    } else {
+      session.tvMedia = entry;
+    }
+
+    // Elegir la pista activa: priorizar el dispositivo que está reproduciendo ahora; si ambos o ninguno, la más reciente con título
+    const m = session.mobileMedia;
+    const t = session.tvMedia;
+    const active: TvMediaNowPlaying = (() => {
+      if (m?.isPlaying && !t?.isPlaying) return m;
+      if (t?.isPlaying && !m?.isPlaying) return t;
+      if (m && t) {
+        if (m.isPlaying && t.isPlaying) return m.updatedAt >= t.updatedAt ? m : t;
+        const mHasTitle = Boolean(m.title);
+        const tHasTitle = Boolean(t.title);
+        if (mHasTitle && !tHasTitle) return m;
+        if (tHasTitle && !mHasTitle) return t;
+        return m.updatedAt >= t.updatedAt ? m : t;
+      }
+      return entry;
+    })();
+
+    session.activeMedia = active;
+
+    // Difundir en tiempo real tanto a la TV como al móvil vinculado
+    broadcastSse(tvStreamClients, sessionId, 'media_state', active);
+    broadcastSse(mobileCommandClients, sessionId, 'media_state', active);
+
+    return active;
+  }
 }
 
 // Router
@@ -581,6 +715,7 @@ router.get('/stream/:sessionId', (req: Request, res: Response) => {
       rotateCount: session.rotateCount || 0,
       orientation: session.orientation || null,
       themeMode: session.themeMode || null,
+      mediaState: session.activeMedia || null,
       serverNow: now,
     };
     res.write(`event: init\ndata: ${JSON.stringify(initPayload)}\n\n`);
@@ -626,6 +761,11 @@ router.get('/commands/stream/:sessionId', (req: Request, res: Response) => {
   set.add(res);
 
   res.write(`event: ready\ndata: ${JSON.stringify({ sessionId, serverNow: Date.now() })}\n\n`);
+
+  const existingSession = TvService.getSession(sessionId);
+  if (existingSession?.activeMedia) {
+    res.write(`event: media_state\ndata: ${JSON.stringify(existingSession.activeMedia)}\n\n`);
+  }
 
   // Entregar inmediatamente cualquier comando que estuviera en cola
   const pending = TvService.popPendingCommands(sessionId);
@@ -818,6 +958,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     rotateCount: session.rotateCount || 0,
     orientation: session.orientation || null,
     themeMode: session.themeMode || null,
+    mediaState: session.activeMedia || null,
     serverNow: Date.now(),
   }, 'Estado actual de la sesión de TV obtenido.');
 });
@@ -887,6 +1028,26 @@ router.post('/media/:sessionId', (req: Request, res: Response) => {
     return;
   }
   sendSuccess(res, result, 'Comando musical enviado a la TV.');
+});
+
+// 7D. Publicar estado musical actual (título, artista, carátula y origen mobile/tv) para sincronizarlo en ambos equipos
+router.post('/media-state/:sessionId', async (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId as string;
+  const origin = req.body?.origin === 'tv' ? 'tv' : 'mobile';
+  const active = await TvService.updateMediaState(sessionId, {
+    origin,
+    isPlaying: Boolean(req.body?.isPlaying),
+    title: typeof req.body?.title === 'string' ? req.body.title : null,
+    artist: typeof req.body?.artist === 'string' ? req.body.artist : null,
+    sourceAppName: typeof req.body?.sourceAppName === 'string' ? req.body.sourceAppName : null,
+    artworkBase64: typeof req.body?.artworkBase64 === 'string' ? req.body.artworkBase64 : null,
+    artworkUrl: typeof req.body?.artworkUrl === 'string' ? req.body.artworkUrl : null,
+  });
+  if (!active) {
+    sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
+    return;
+  }
+  sendSuccess(res, active, 'Estado musical sincronizado.');
 });
 
 // 8. Desconectar / cerrar sesión definitivamente en la pantalla TV

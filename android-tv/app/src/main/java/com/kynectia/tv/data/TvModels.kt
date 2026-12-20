@@ -46,6 +46,18 @@ data class TvUserSubscriptionEntitlements(
 )
 
 @Serializable
+data class TvMediaNowPlayingPayload(
+    val origin: String = "mobile",
+    val isPlaying: Boolean = false,
+    val title: String? = null,
+    val artist: String? = null,
+    val sourceAppName: String? = null,
+    val artworkBase64: String? = null,
+    val artworkUrl: String? = null,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
 data class TvSessionStatus(
     val sessionId: String,
     val pinCode: String,
@@ -64,6 +76,7 @@ data class TvSessionStatus(
     val rotateCount: Int = 0,
     val orientation: String? = null,
     val themeMode: String? = null,
+    val mediaState: TvMediaNowPlayingPayload? = null,
     val serverNow: Long = 0L
 )
 
