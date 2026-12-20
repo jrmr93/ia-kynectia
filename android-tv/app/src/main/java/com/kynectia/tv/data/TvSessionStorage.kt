@@ -20,6 +20,11 @@ object TvSessionStorage {
     private const val KEY_IS_PAIRED = "saved_is_paired"
     private const val KEY_ATHLETE_NAME = "saved_athlete_name"
     private const val KEY_ATHLETE_ID = "saved_athlete_id"
+    private const val KEY_DISPLAY_MODE = "saved_display_mode"
+
+    const val MODE_CATALOG = "catalog"
+    const val MODE_MONITOR = "monitor"
+    const val MODE_LOCAL = "local"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -87,8 +92,16 @@ object TvSessionStorage {
         )
     }
 
+    fun saveDisplayMode(mode: String) {
+        prefs?.edit()?.putString(KEY_DISPLAY_MODE, mode)?.commit()
+    }
+
+    fun getDisplayMode(): String {
+        return prefs?.getString(KEY_DISPLAY_MODE, MODE_CATALOG) ?: MODE_CATALOG
+    }
+
     fun clearSession() {
-        prefs?.edit()?.clear()?.apply()
+        prefs?.edit()?.clear()?.commit()
     }
 
     fun hasSavedSession(): Boolean {

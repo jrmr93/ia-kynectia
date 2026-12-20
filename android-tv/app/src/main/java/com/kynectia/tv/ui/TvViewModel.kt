@@ -220,7 +220,22 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         localTickerJob?.cancel()
         isSseConnected = false
         TvTrainingRepository.setLocalOnlyMode(true)
+        TvSessionStorage.saveDisplayMode(TvSessionStorage.MODE_LOCAL)
         openRoutinesCatalog(offlineWarning = offlineWarning)
+    }
+
+    /**
+     * Restaura la pantalla principal según el último modo utilizado por el usuario cuando está vinculado:
+     * - Modo Monitor (`TvUiState.Connected`) si estaba en modo monitor.
+     * - Modo Catálogo TV (`TvUiState.RoutinesCatalog`) si estaba en catálogo.
+     */
+    private fun openPreferredPairedHome() {
+        val lastMode = TvSessionStorage.getDisplayMode()
+        if (lastMode == TvSessionStorage.MODE_MONITOR) {
+            openConnectedScreen()
+        } else {
+            openRoutinesCatalog()
+        }
     }
 
     /**
@@ -238,6 +253,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val isLocalOnly = !isPaired || TvTrainingRepository.isLocalOnlyMode.value
 
         if (isPaired && saved != null && !saved.sessionId.isBlank() && !TvTrainingRepository.isLocalOnlyMode.value) {
+            TvSessionStorage.saveDisplayMode(TvSessionStorage.MODE_CATALOG)
             ensureSessionSyncActive(saved.sessionId)
             if (!hasSyncedOfflineSnapshotForSession) {
                 hasSyncedOfflineSnapshotForSession = true
@@ -279,7 +295,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun openConnectedScreen() {
         val saved = TvSessionStorage.getSession()
         if (saved != null && saved.isPaired) {
+            TvTrainingRepository.setLocalOnlyMode(false)
+            TvSessionStorage.saveDisplayMode(TvSessionStorage.MODE_MONITOR)
             ensureSessionSyncActive(saved.sessionId)
+            if (!hasSyncedOfflineSnapshotForSession) {
+                hasSyncedOfflineSnapshotForSession = true
+                viewModelScope.launch {
+                    repository.syncFullOfflineSnapshot(athleteId = saved.athleteId)
+                }
+            }
             val athlete = saved.athleteName ?: TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta"
             _uiState.value = TvUiState.Connected(
                 sessionId = saved.sessionId,
@@ -1093,7 +1117,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     if ((current is TvUiState.LiveWorkout && !current.isStandalone) ||
                         (current is TvUiState.Summary && !current.isStandalone)
                     ) {
-                        openRoutinesCatalog()
+                        openPreferredPairedHome()
                     }
                 }
                 "rotate" -> {
@@ -1181,10 +1205,19 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         if (saved != null && saved.isPaired && !saved.sessionId.isBlank()) {
             currentSessionId = saved.sessionId
             hasCelebratedConnection = true
+            TvTrainingRepository.setLocalOnlyMode(false)
             startSseStream(saved.sessionId)
             startPolling(saved.sessionId)
             startLocalTicker()
-            openRoutinesCatalog()
+            openPreferredPairedHome()
+            return
+        }
+
+        if (saved == null &&
+            TvSessionStorage.getDisplayMode() == TvSessionStorage.MODE_LOCAL &&
+            TvOfflineCacheStorage.hasOfflineData()
+        ) {
+            openLocalMode()
             return
         }
 
@@ -1205,7 +1238,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             startSseStream(status.sessionId)
                             startPolling(status.sessionId)
                             startLocalTicker()
-                            openRoutinesCatalog()
+                            openPreferredPairedHome()
                         } else {
                             // Conservar el catálogo/videos locales para Modo Local; solo limpiar la sesión no vinculada
                             TvSessionStorage.clearSession()
@@ -1366,15 +1399,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             if (!hasCelebratedConnection) {
                                 hasCelebratedConnection = true
                                 TvSoundManager.playConnectedSound()
-                                openRoutinesCatalog()
+                                openPreferredPairedHome()
                             } else {
                                 val current = _uiState.value
                                 if (current is TvUiState.Pairing) {
-                                    openRoutinesCatalog()
+                                    openPreferredPairedHome()
                                 } else if (current is TvUiState.LiveWorkout && !current.isStandalone) {
-                                    openRoutinesCatalog()
+                                    openPreferredPairedHome()
                                 } else if (current is TvUiState.Summary && !current.isStandalone) {
-                                    openRoutinesCatalog()
+                                    openPreferredPairedHome()
                                 } else if (current is TvUiState.RoutinesCatalog) {
                                     if (!current.isPaired || current.lastConnectedAccount != athlete) {
                                         _uiState.value = current.copy(
@@ -1576,7 +1609,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: Exception) {}
             }
         }
-        openRoutinesCatalog()
+        openPreferredPairedHome()
     }
 
     fun disconnect() {
