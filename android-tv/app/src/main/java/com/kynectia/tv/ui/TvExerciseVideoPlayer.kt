@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -35,7 +36,8 @@ fun TvExerciseVideoPlayer(
     videoUrl: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 10.dp,
-    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+    onVideoAspectRatioChanged: ((Float) -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -53,6 +55,14 @@ fun TvExerciseVideoPlayer(
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     android.util.Log.d("TvExerciseVideoPlayer", "▶️ Estado del video en TV ($videoUrl): $state")
+                }
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                        if (ratio.isFinite() && ratio > 0.2f) {
+                            onVideoAspectRatioChanged?.invoke(ratio)
+                        }
+                    }
                 }
             })
             prepare()

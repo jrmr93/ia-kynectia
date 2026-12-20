@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,11 +73,44 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Box(modifier = contentModifier) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = DarkBackground
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(DarkBackground)
                         ) {
-                            when (val state = uiState) {
+                            // Indicador discreto en la parte superior con la orientación actual de la pantalla TV
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF0A1018))
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ScreenRotation,
+                                    contentDescription = null,
+                                    tint = CianTech.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Orientación: ${orientationMode.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextSecondary.copy(alpha = 0.9f),
+                                    maxLines = 1
+                                )
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                color = DarkBackground
+                            ) {
+                                when (val state = uiState) {
                                 is TvUiState.Loading -> {
                                     TvLoadingScreen()
                                 }
@@ -214,6 +248,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
                         }
                     }
 

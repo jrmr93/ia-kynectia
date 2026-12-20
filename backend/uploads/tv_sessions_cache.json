@@ -90,29 +90,6 @@
     "pendingCommands": []
   },
   {
-    "sessionId": "tv_1795576721581_7a7x64s",
-    "pinCode": "742696",
-    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795576721581_7a7x64s&pin=742696",
-    "createdAt": 1795576721581,
-    "expiresAt": 1797715620202,
-    "isPaired": false,
-    "unpairedByMobile": true,
-    "userRoutines": [],
-    "pendingCommands": [],
-    "rotateCount": 2
-  },
-  {
-    "sessionId": "tv_1795585456249_7rbysvv",
-    "pinCode": "296369",
-    "qrPayload": "kynectia://tv-pair?sessionId=tv_1795585456249_7rbysvv&pin=296369",
-    "createdAt": 1795585456249,
-    "expiresAt": 1797715648243,
-    "isPaired": false,
-    "unpairedByMobile": true,
-    "userRoutines": [],
-    "pendingCommands": []
-  },
-  {
     "sessionId": "tv_1797708448329_de599f4",
     "pinCode": "160276",
     "qrPayload": "{\"app\":\"kynectia\",\"type\":\"tv_pairing\",\"sessionId\":\"tv_1797708448329_de599f4\",\"pinCode\":\"160276\"}",

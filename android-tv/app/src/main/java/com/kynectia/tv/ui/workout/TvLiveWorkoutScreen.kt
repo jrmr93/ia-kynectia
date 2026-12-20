@@ -533,295 +533,440 @@ private fun TvLiveWorkoutVerticalContent(
         calculateOneRm(state.weightKg, state.reps)
     }
 
-    Column(
+    // Relación de aspecto del video actual (por defecto 16:9) para mostrar el ancho completo sin recortar lados ni añadir franjas negras
+    var videoAspectRatio by remember(state.demoVideoUrl) { mutableFloatStateOf(16f / 9f) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. HEADER VERTICAL (100% ANCHO)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        val isTallPortrait = maxHeight > maxWidth
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isTallPortrait) 8.dp else 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 1. HEADER VERTICAL (100% ANCHO)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF0C2036),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(36.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.FitnessCenter,
-                            contentDescription = null,
-                            tint = CianTech,
-                            modifier = Modifier.size(18.dp)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0C2036),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.FitnessCenter,
+                                contentDescription = null,
+                                tint = CianTech,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = state.routineName.ifBlank { "RUTINA EN VIVO" }.uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "ATLETA: ${athleteName.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = KynectiaLime,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = state.routineName.ifBlank { "RUTINA EN VIVO" }.uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "ATLETA: ${athleteName.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = KynectiaLime,
-                        fontSize = 10.sp
-                    )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (calculatedOneRm > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF101B2B),
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            Text(
+                                text = "1RM: $calculatedOneRm kg",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KynectiaBlueLight,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = DarkSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.isPaused) KynectiaOrange else KynectiaLime.copy(alpha = pulseAlpha))
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (state.isPaused) "PAUSA" else "VIVO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = if (state.isPaused) KynectiaOrange else KynectiaLime,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = DarkSurfaceVariant
+                    ) {
+                        val mins = state.elapsedWorkoutSeconds / 60
+                        val secs = state.elapsedWorkoutSeconds % 60
+                        Text(
+                            text = String.format(Locale.US, "%02d:%02d", mins, secs),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (calculatedOneRm > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF101B2B),
-                        modifier = Modifier.padding(end = 6.dp)
+            val resolvedVideoUrl = TvApiClient.resolveMediaUrl(state.demoVideoUrl)
+            val resolvedImageUrl = TvApiClient.resolveMediaUrl(state.demoImageUrl)
+            val clampedRatio = videoAspectRatio.coerceIn(1.25f, 2.0f)
+
+            // 2. TARJETA PRINCIPAL DEL EJERCICIO CON VIDEO SIN RECORTE LATERAL NI FRANJAS NEGRAS
+            if (isTallPortrait) {
+                // Modos Vertical 90° / 270° (pantalla alta 540x960dp): el video ocupa todo el ancho respetando su proporción 16:9
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = DarkSurfaceVariant
+                            ) {
+                                Text(
+                                    text = "EJERCICIO ${state.currentExerciseIndex + 1} DE ${state.totalExercises.coerceAtLeast(1)}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = TextSecondary,
+                                    fontSize = 9.sp
+                                )
+                            }
+
+                            Text(
+                                text = "SERIES: ${state.totalSets}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMuted,
+                                fontSize = 9.sp
+                            )
+                        }
+
                         Text(
-                            text = "1RM: $calculatedOneRm kg",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = KynectiaBlueLight,
-                            fontSize = 9.sp
+                            text = state.exerciseName.ifBlank { "Preparando ejercicio..." },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        // Contenedor de video con relación exacta (16:9) -> 100% del ancho visible sin franjas negras
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(clampedRatio)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DarkSurfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!resolvedVideoUrl.isNullOrBlank()) {
+                                TvExerciseVideoPlayer(
+                                    videoUrl = resolvedVideoUrl,
+                                    modifier = Modifier.fillMaxSize(),
+                                    cornerRadius = 10.dp,
+                                    onVideoAspectRatioChanged = { ratio -> videoAspectRatio = ratio }
+                                )
+                            } else if (!resolvedImageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = resolvedImageUrl,
+                                    contentDescription = state.exerciseName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.FitnessCenter,
+                                        contentDescription = null,
+                                        tint = KynectiaLime.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(50.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Demostración del Ejercicio",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        TvExerciseSegmentsIndicator(
+                            totalExercises = state.totalExercises,
+                            currentIndex = state.currentExerciseIndex
                         )
                     }
                 }
-
-                Surface(
+            } else {
+                // Modo Vertical Completa sobre pantalla 16:9 (960x540dp): video 16:9 completo a la izquierda + info del ejercicio a la derecha
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(3.1f),
                     shape = RoundedCornerShape(14.dp),
-                    color = DarkSurface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
-                    modifier = Modifier.padding(end = 6.dp)
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (state.isPaused) KynectiaOrange else KynectiaLime.copy(alpha = pulseAlpha))
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (state.isPaused) "PAUSA" else "VIVO",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = if (state.isPaused) KynectiaOrange else KynectiaLime,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = DarkSurfaceVariant
-                ) {
-                    val mins = state.elapsedWorkoutSeconds / 60
-                    val secs = state.elapsedWorkoutSeconds % 60
-                    Text(
-                        text = String.format(Locale.US, "%02d:%02d", mins, secs),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // 2. TARJETA PRINCIPAL DEL EJERCICIO CON INDICADOR DE SEGMENTOS
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(3.4f),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = DarkSurfaceVariant
-                    ) {
-                        Text(
-                            text = "EJERCICIO ${state.currentExerciseIndex + 1} DE ${state.totalExercises.coerceAtLeast(1)}",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = TextSecondary,
-                            fontSize = 9.sp
-                        )
-                    }
-
-                    Text(
-                        text = "SERIES: ${state.totalSets}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMuted,
-                        fontSize = 9.sp
-                    )
-                }
-
-                Text(
-                    text = state.exerciseName.ifBlank { "Preparando ejercicio..." },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Black,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                // IMAGEN / VIDEO DEL EJERCICIO
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val resolvedVideoUrl = TvApiClient.resolveMediaUrl(state.demoVideoUrl)
-                    val resolvedImageUrl = TvApiClient.resolveMediaUrl(state.demoImageUrl)
-
-                    if (!resolvedVideoUrl.isNullOrBlank()) {
-                        TvExerciseVideoPlayer(
-                            videoUrl = resolvedVideoUrl,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 8.dp
-                        )
-                    } else if (!resolvedImageUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = resolvedImageUrl,
-                            contentDescription = state.exerciseName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                                .fillMaxHeight()
+                                .aspectRatio(clampedRatio)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DarkSurfaceVariant),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Default.FitnessCenter,
-                                contentDescription = null,
-                                tint = KynectiaLime.copy(alpha = 0.6f),
-                                modifier = Modifier.size(50.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Demostración del Ejercicio",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextMuted
-                            )
+                            if (!resolvedVideoUrl.isNullOrBlank()) {
+                                TvExerciseVideoPlayer(
+                                    videoUrl = resolvedVideoUrl,
+                                    modifier = Modifier.fillMaxSize(),
+                                    cornerRadius = 10.dp,
+                                    onVideoAspectRatioChanged = { ratio -> videoAspectRatio = ratio }
+                                )
+                            } else if (!resolvedImageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = resolvedImageUrl,
+                                    contentDescription = state.exerciseName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.FitnessCenter,
+                                    contentDescription = null,
+                                    tint = KynectiaLime.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = DarkSurfaceVariant
+                                    ) {
+                                        Text(
+                                            text = "EJERCICIO ${state.currentExerciseIndex + 1} DE ${state.totalExercises.coerceAtLeast(1)}",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = TextSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFF102438)
+                                    ) {
+                                        Text(
+                                            text = "SERIES: ${state.totalSets}",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = CianTech,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = state.exerciseName.ifBlank { "Preparando ejercicio..." },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF131D27),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Timelapse,
+                                            contentDescription = null,
+                                            tint = KynectiaBlueLight,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Cadencia 3-1-1-0: bajada controlada • pausa • empuje",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                TvExerciseSegmentsIndicator(
+                                    totalExercises = state.totalExercises,
+                                    currentIndex = state.currentExerciseIndex
+                                )
+                            }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Segmentos de progreso de rutina
-                TvExerciseSegmentsIndicator(
-                    totalExercises = state.totalExercises,
-                    currentIndex = state.currentExerciseIndex
-                )
             }
-        }
 
-        Spacer(modifier = Modifier.height(4.dp))
+            // 3. TARJETA DE DESCANSO O MÉTRICAS ACTIVAS
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(if (isTallPortrait) 1f else 2.0f),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.5.dp,
+                    if (state.isResting) CianTech.copy(alpha = 0.65f) else DarkBorder
+                )
+            ) {
+                if (state.isResting) {
+                    TvRestModeVerticalContent(
+                        restRemaining = state.restSecondsRemaining,
+                        restTotal = state.restSecondsTotal,
+                        nextSet = state.currentSetNumber,
+                        totalSets = state.totalSets,
+                        completedSetsCount = state.completedSetsCount
+                    )
+                } else {
+                    TvActiveSetVerticalContent(
+                        currentSet = state.currentSetNumber,
+                        totalSets = state.totalSets,
+                        completedSetsCount = state.completedSetsCount,
+                        reps = state.reps,
+                        weightKg = state.weightKg,
+                        oneRm = calculatedOneRm,
+                        onIncreaseWeight = onIncreaseWeight,
+                        onDecreaseWeight = onDecreaseWeight,
+                        onIncreaseReps = onIncreaseReps,
+                        onDecreaseReps = onDecreaseReps
+                    )
+                }
+            }
 
-        // 3. TARJETA COMPACTA DE DESCANSO O MÉTRICAS ACTIVAS
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(2.0f),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (state.isResting) Color(0xFF0A1929) else DarkSurface
-            ),
-            border = androidx.compose.foundation.BorderStroke(
-                1.5.dp,
-                if (state.isResting) CianTech.copy(alpha = 0.65f) else DarkBorder
+            // 4. BARRA DE CONTROL REMOTO COMPACTA
+            TvRemoteControlBar(
+                isPaused = state.isPaused,
+                isResting = state.isResting,
+                isSoundEnabled = isSoundEnabled,
+                orientationLabel = orientationMode.label,
+                isStandalone = isStandalone,
+                onTogglePause = onTogglePause,
+                onSkipRest = onSkipRest,
+                onNextExercise = onNextExercise,
+                onPrevExercise = onPrevExercise,
+                onRotateScreen = onRotateScreen,
+                onToggleSound = onToggleSound,
+                onDisconnect = onDisconnect,
+                onFinishWorkout = onFinishWorkout,
+                onLogSet = onLogSet,
+                onAddSet = onAddSet,
+                isCompact = true
             )
-        ) {
-            if (state.isResting) {
-                TvRestModeVerticalContent(
-                    restRemaining = state.restSecondsRemaining,
-                    restTotal = state.restSecondsTotal,
-                    nextSet = state.currentSetNumber,
-                    totalSets = state.totalSets,
-                    completedSetsCount = state.completedSetsCount
-                )
-            } else {
-                TvActiveSetVerticalContent(
-                    currentSet = state.currentSetNumber,
-                    totalSets = state.totalSets,
-                    completedSetsCount = state.completedSetsCount,
-                    reps = state.reps,
-                    weightKg = state.weightKg,
-                    oneRm = calculatedOneRm,
-                    onIncreaseWeight = onIncreaseWeight,
-                    onDecreaseWeight = onDecreaseWeight,
-                    onIncreaseReps = onIncreaseReps,
-                    onDecreaseReps = onDecreaseReps
-                )
-            }
         }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // 4. BARRA DE CONTROL REMOTO COMPACTA
-        TvRemoteControlBar(
-            isPaused = state.isPaused,
-            isResting = state.isResting,
-            isSoundEnabled = isSoundEnabled,
-            orientationLabel = orientationMode.label,
-            isStandalone = isStandalone,
-            onTogglePause = onTogglePause,
-            onSkipRest = onSkipRest,
-            onNextExercise = onNextExercise,
-            onPrevExercise = onPrevExercise,
-            onRotateScreen = onRotateScreen,
-            onToggleSound = onToggleSound,
-            onDisconnect = onDisconnect,
-            onFinishWorkout = onFinishWorkout,
-            onLogSet = onLogSet,
-            onAddSet = onAddSet,
-            isCompact = true
-        )
     }
 }
 
@@ -1368,7 +1513,7 @@ private fun TvActiveSetVerticalContent(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "CARGA",
+                        text = "CARGA (KG)",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
@@ -1379,14 +1524,16 @@ private fun TvActiveSetVerticalContent(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         TvAdjustButton(text = "-", onClick = onDecreaseWeight, modifier = Modifier.size(26.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (weightKg > 0) "${weightKg.toInt()}k" else "0k",
+                            text = if (weightKg > 0) String.format(Locale.US, "%.1f", weightKg) else "0.0",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
-                            color = KynectiaOrange
+                            color = KynectiaOrange,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         TvAdjustButton(text = "+", onClick = onIncreaseWeight, modifier = Modifier.size(26.dp))
                     }
                 }
