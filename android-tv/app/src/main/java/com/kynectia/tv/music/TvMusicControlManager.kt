@@ -316,6 +316,7 @@ object TvMusicControlManager {
         }
 
         // Mezclar pista local de TV vs pista sincronizada desde el servidor/celular
+        // Evitar alternar con estados remotos obsoletos cuando se pausa la pista local de TV
         val remote = remoteMobileMedia
         val remoteHasTrack = remote != null && (remote.isPlaying || !remote.title.isNullOrBlank())
         val forceTv = _controlTarget.value == TvMusicControlTarget.TV

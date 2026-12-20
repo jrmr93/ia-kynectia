@@ -2,6 +2,10 @@ package com.kynectia.app.ui.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -163,17 +172,25 @@ fun WorkoutPlayerScreen(
         }
     )
 
+    val selectedSetItem = currentSets.getOrNull(state.selectedSetIndex)
+    val isSelectedCompleted = selectedSetItem?.isCompleted == true
+    val allSetsCompleted = currentSets.isNotEmpty() && currentSets.all { it.isCompleted }
+
     Scaffold(
         containerColor = DarkBackground,
         bottomBar = {
-            // Barra inferior con Nota, AI Coach y botón grande azul Log Set
+            // Barra inferior con Nota, AI Coach y botón grande azul Registrar / Repetir / Siguiente
             WorkoutBottomControlBar(
-                isAllSetsCompleted = currentSets.isNotEmpty() && currentSets.all { it.isCompleted },
+                isAllSetsCompleted = allSetsCompleted,
                 isLastExercise = state.currentExerciseIndex == routine.exercises.size - 1,
+                selectedSetNumber = selectedSetItem?.setNumber ?: state.currentSetNumber,
+                isSelectedCompleted = isSelectedCompleted,
                 onNoteClick = { showNotesDialog = true },
                 onAiCoachClick = { showAiCoachDialog = true },
                 onLogSetClick = {
-                    if (currentSets.isNotEmpty() && currentSets.all { it.isCompleted }) {
+                    if (isSelectedCompleted) {
+                        viewModel.logActiveSet()
+                    } else if (allSetsCompleted) {
                         if (state.currentExerciseIndex < routine.exercises.size - 1) {
                             viewModel.nextExercise()
                         } else {
@@ -602,54 +619,69 @@ fun WorkoutPlayerScreen(
                     // BARRA UNIVERSAL DE CONTROL MUSICAL (Spotify, Apple Music, YouTube Music, etc.)
                     UniversalMusicBar()
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // 3. TABLA DE SERIES (Set | Kg | Reps (i) | Check)
+                    // ANILLO VISUAL DE CUENTA ATRÁS DE DESCANSO CON CONTROLES EN VIVO (-15s / +15s / Saltar)
+                    AnimatedVisibility(
+                        visible = state.isResting,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column {
+                            RestingRingCard(
+                                secondsRemaining = state.restSecondsRemaining,
+                                secondsTotal = state.restSecondsTotal,
+                                nextSetNumber = state.currentSetNumber,
+                                totalSets = currentSets.size,
+                                onAdjustSeconds = { viewModel.addRestTime(it) },
+                                onSkipRest = { viewModel.skipRest() }
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                    }
+
+                    // 3. TABLA DE SERIES (Serie | Kg | Reps | Desc. | ✓)
                     SetsTableHeader()
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Lista de series
+                    // Lista de series (tocar fila selecciona o permite repetir si ya está completada)
                     currentSets.forEachIndexed { index, setItem ->
                         val isSelected = index == state.selectedSetIndex
                         SetTableRow(
                             set = setItem,
                             isSelected = isSelected,
-                            onSelectSet = { viewModel.selectSet(index) },
-                            onEditClick = { editingSetIndex = index },
+                            onSelectSet = {
+                                if (setItem.isCompleted && isSelected) {
+                                    viewModel.selectSet(index, reopenIfCompleted = true)
+                                } else {
+                                    viewModel.selectSet(index)
+                                }
+                            },
+                            onEditClick = {
+                                viewModel.selectSet(index)
+                                editingSetIndex = index
+                            },
                             onToggleCompleted = { viewModel.toggleSetCompleted(index) }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Fila de adición / eliminación (+  60  8  Delete)
+                    // Fila de adición / eliminación (+  60  8  01:00  Eliminar)
                     val lastSet = currentSets.lastOrNull()
                     val ghostKg = lastSet?.weightKg?.toInt() ?: 60
                     val ghostReps = lastSet?.reps ?: 8
+                    val ghostRest = lastSet?.restSeconds ?: state.restSecondsTotal
 
                     AddSetTableRow(
                         ghostKg = ghostKg,
                         ghostReps = ghostReps,
+                        ghostRestSeconds = ghostRest,
                         canDelete = currentSets.size > 1,
                         onAddSet = { viewModel.addSet() },
                         onDeleteLastSet = { viewModel.deleteLastSet() }
                     )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Alerta flotante si el descanso está activo con controles rápidos
-                    AnimatedVisibility(
-                        visible = state.isResting,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        RestingMiniBanner(
-                            secondsRemaining = state.restSecondsRemaining,
-                            onAddSeconds = { viewModel.addRestTime(it) },
-                            onSkipRest = { viewModel.skipRest() }
-                        )
-                    }
 
                     Spacer(modifier = Modifier.height(30.dp))
                 }
@@ -661,7 +693,7 @@ fun WorkoutPlayerScreen(
     // MODALES Y DIÁLOGOS DE CONTROL
     // ==========================================
 
-    // Diálogo para editar Peso y Repeticiones de una serie
+    // Diálogo para editar Peso, Repeticiones y Descanso de una serie
     editingSetIndex?.let { setIdx ->
         val targetSet = currentSets.getOrNull(setIdx)
         if (targetSet != null) {
@@ -669,10 +701,17 @@ fun WorkoutPlayerScreen(
                 setNumber = targetSet.setNumber,
                 initialWeight = targetSet.weightKg,
                 initialReps = targetSet.reps,
+                initialRestSeconds = targetSet.restSeconds,
+                isCompleted = targetSet.isCompleted,
                 onDismiss = { editingSetIndex = null },
-                onSave = { newWeight, newReps ->
+                onReopenSet = {
+                    viewModel.selectSet(setIdx, reopenIfCompleted = true)
+                    editingSetIndex = null
+                },
+                onSave = { newWeight, newReps, newRestSeconds ->
                     viewModel.updateSetWeight(setIdx, newWeight)
                     viewModel.updateSetReps(setIdx, newReps)
+                    viewModel.updateSetRestSeconds(setIdx, newRestSeconds)
                     viewModel.selectSet(setIdx)
                     editingSetIndex = null
                 }
@@ -899,57 +938,60 @@ fun QuickTimerChip(
     }
 }
 
+private fun formatRestDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val m = safe / 60
+    val s = safe % 60
+    return String.format(Locale.US, "%02d:%02d", m, s)
+}
+
 @Composable
 fun SetsTableHeader() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "Serie",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFF7A8696),
-            modifier = Modifier.width(50.dp)
+            modifier = Modifier.width(42.dp)
         )
 
         Text(
             text = "Kg",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFF7A8696),
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
 
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Reps",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF7A8696)
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = "Info",
-                tint = Color(0xFF7A8696),
-                modifier = Modifier.size(13.dp)
-            )
-        }
+        Text(
+            text = "Reps",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF7A8696),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(0.9f)
+        )
+
+        Text(
+            text = "Desc.",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF7A8696),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1.05f)
+        )
 
         Box(
-            modifier = Modifier.width(50.dp),
+            modifier = Modifier.width(42.dp),
             contentAlignment = Alignment.CenterEnd
-        ) {
-            // Espacio alineado para la columna de checkmark
-        }
+        ) {}
     }
 }
 
@@ -964,67 +1006,102 @@ fun SetTableRow(
     val textColor = if (isSelected) KynectiaBlueLight else TextPrimary
     val textDecoration = if (isSelected) TextDecoration.Underline else TextDecoration.None
 
-    Row(
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = when {
+            isSelected -> KynectiaBlueLight.copy(alpha = 0.12f)
+            set.isCompleted -> SuccessGreen.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        },
+        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, KynectiaBlueLight.copy(alpha = 0.5f)) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clickable(onClick = onSelectSet),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 2.dp)
+            .clickable(onClick = onSelectSet)
     ) {
-        // Columna Set
-        Text(
-            text = "${set.setNumber}",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isSelected) TextPrimary else TextSecondary,
-            modifier = Modifier.width(50.dp)
-        )
-
-        // Columna Kg
-        Box(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onEditClick),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .height(50.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (set.weightKg % 1.0 == 0.0) "${set.weightKg.toInt()}" else String.format(Locale.getDefault(), "%.1f", set.weightKg),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                color = textColor,
-                textDecoration = textDecoration
-            )
-        }
+            // Columna Serie
+            Row(
+                modifier = Modifier.width(42.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "${set.setNumber}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) KynectiaBlueLight else if (set.isCompleted) SuccessGreen else TextSecondary
+                )
+            }
 
-        // Columna Reps
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onEditClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "${set.reps}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                color = textColor,
-                textDecoration = textDecoration
-            )
-        }
+            // Columna Kg (editable)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onEditClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (set.weightKg % 1.0 == 0.0) "${set.weightKg.toInt()}" else String.format(Locale.getDefault(), "%.1f", set.weightKg),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                    color = textColor,
+                    textDecoration = textDecoration
+                )
+            }
 
-        // Columna Checkmark
-        Box(
-            modifier = Modifier
-                .width(50.dp)
-                .clickable(onClick = onToggleCompleted),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = if (set.isCompleted) "Completada" else "Pendiente",
-                tint = if (set.isCompleted) KynectiaBlueLight else Color(0xFF2E343E),
-                modifier = Modifier.size(24.dp)
-            )
+            // Columna Reps (editable)
+            Box(
+                modifier = Modifier
+                    .weight(0.9f)
+                    .clickable(onClick = onEditClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${set.reps}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                    color = textColor,
+                    textDecoration = textDecoration
+                )
+            }
+
+            // Columna Descanso (editable igual que Kg y Reps)
+            Box(
+                modifier = Modifier
+                    .weight(1.05f)
+                    .clickable(onClick = onEditClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = formatRestDuration(set.restSeconds),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                    color = if (isSelected) CianTech else TextSecondary,
+                    textDecoration = textDecoration
+                )
+            }
+
+            // Columna Checkmark (tocar desmarca/repite una serie registrada por error o la completa)
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .clickable(onClick = onToggleCompleted),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(
+                    imageVector = if (set.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
+                    contentDescription = if (set.isCompleted) "Completada (tocar para repetir)" else "Pendiente",
+                    tint = if (set.isCompleted) SuccessGreen else Color(0xFF475569),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
@@ -1033,6 +1110,7 @@ fun SetTableRow(
 fun AddSetTableRow(
     ghostKg: Int,
     ghostReps: Int,
+    ghostRestSeconds: Int = 60,
     canDelete: Boolean,
     onAddSet: () -> Unit,
     onDeleteLastSet: () -> Unit
@@ -1040,13 +1118,14 @@ fun AddSetTableRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp),
+            .height(48.dp)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Botón +
         Box(
             modifier = Modifier
-                .width(50.dp)
+                .width(42.dp)
                 .clickable(onClick = onAddSet),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -1076,7 +1155,7 @@ fun AddSetTableRow(
         // Ghost Reps
         Box(
             modifier = Modifier
-                .weight(1f)
+                .weight(0.9f)
                 .clickable(onClick = onAddSet),
             contentAlignment = Alignment.Center
         ) {
@@ -1088,16 +1167,31 @@ fun AddSetTableRow(
             )
         }
 
+        // Ghost Descanso
+        Box(
+            modifier = Modifier
+                .weight(1.05f)
+                .clickable(onClick = onAddSet),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = formatRestDuration(ghostRestSeconds),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38404D)
+            )
+        }
+
         // Botón Eliminar
         Box(
             modifier = Modifier
-                .width(64.dp)
+                .width(56.dp)
                 .clickable(enabled = canDelete, onClick = onDeleteLastSet),
             contentAlignment = Alignment.CenterEnd
         ) {
             Text(
-                text = "Eliminar",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Quitar",
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = if (canDelete) Color(0xFF6E7A8A) else Color(0xFF38404D)
             )
@@ -1106,67 +1200,137 @@ fun AddSetTableRow(
 }
 
 @Composable
-fun RestingMiniBanner(
+fun RestingRingCard(
     secondsRemaining: Int,
-    onAddSeconds: (Int) -> Unit,
+    secondsTotal: Int,
+    nextSetNumber: Int,
+    totalSets: Int,
+    onAdjustSeconds: (Int) -> Unit,
     onSkipRest: () -> Unit
 ) {
+    val safeTotal = maxOf(1, secondsTotal)
+    val rawProgress = (secondsRemaining.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 350, easing = LinearEasing),
+        label = "mobileRestRingProgress"
+    )
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF161E28)),
-        shape = RoundedCornerShape(16.dp),
-        border = CardDefaults.outlinedCardBorder().copy(
-            brush = androidx.compose.ui.graphics.SolidColor(KynectiaBlueLight)
-        )
+        colors = CardDefaults.cardColors(containerColor = DarkSurface),
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.HourglassBottom,
-                    contentDescription = null,
-                    tint = KynectiaBlueLight,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
+            // Anillo circular animado de cuenta atrás
+            Box(
+                modifier = Modifier.size(116.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 10.dp.toPx()
+                    val radius = (size.minDimension - strokeWidth) / 2f
+                    val centerOffset = Offset(size.width / 2f, size.height / 2f)
+
+                    drawCircle(
+                        color = DarkSurfaceVariant,
+                        radius = radius,
+                        center = centerOffset,
+                        style = Stroke(width = strokeWidth)
+                    )
+
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(KynectiaBlue, CianTech, KynectiaBlueLight, KynectiaBlue)
+                        ),
+                        startAngle = -90f,
+                        sweepAngle = 360f * animatedProgress,
+                        useCenter = false,
+                        topLeft = Offset(centerOffset.x - radius, centerOffset.y - radius),
+                        size = Size(radius * 2f, radius * 2f),
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Descanso activo",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        text = formatRestDuration(secondsRemaining),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary
                     )
                     Text(
-                        text = "${secondsRemaining}s restantes",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = KynectiaBlueLight
+                        text = "DESCANSO",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CianTech,
+                        letterSpacing = 0.8.sp
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onAddSeconds(15) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2C3542))
+            // Controles en vivo del descanso (-15s / +15s / Saltar)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "RECUPERACIÓN EN CURSO",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CianTech,
+                        letterSpacing = 0.7.sp
+                    )
+                    Text(
+                        text = "Siguiente: Serie $nextSetNumber de $totalSets",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("+15s", fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = { onAdjustSeconds(-15) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("-15s", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = { onAdjustSeconds(15) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+15s", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CianTech)
+                    }
                 }
 
                 Button(
                     onClick = onSkipRest,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaBlueLight)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaBlue, contentColor = Color.White),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
                 ) {
-                    Text("Saltar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Saltar descanso", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1177,6 +1341,8 @@ fun RestingMiniBanner(
 fun WorkoutBottomControlBar(
     isAllSetsCompleted: Boolean,
     isLastExercise: Boolean,
+    selectedSetNumber: Int = 1,
+    isSelectedCompleted: Boolean = false,
     onNoteClick: () -> Unit,
     onAiCoachClick: () -> Unit,
     onLogSetClick: () -> Unit
@@ -1242,14 +1408,14 @@ fun WorkoutBottomControlBar(
                 )
             ) {
                 Text(
-                    text = if (isAllSetsCompleted) {
-                        if (isLastExercise) "Finalizar Entrenamiento" else "Siguiente Ejercicio"
-                    } else {
-                        "Registrar Serie"
+                    text = when {
+                        isSelectedCompleted -> "Repetir Serie #$selectedSetNumber"
+                        isAllSetsCompleted -> if (isLastExercise) "Finalizar Entrenamiento" else "Siguiente Ejercicio"
+                        else -> "Registrar Serie #$selectedSetNumber"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
+                    fontSize = 16.sp
                 )
             }
         }
@@ -1265,11 +1431,15 @@ fun EditSetDialog(
     setNumber: Int,
     initialWeight: Double,
     initialReps: Int,
+    initialRestSeconds: Int = 60,
+    isCompleted: Boolean = false,
     onDismiss: () -> Unit,
-    onSave: (Double, Int) -> Unit
+    onReopenSet: () -> Unit = {},
+    onSave: (Double, Int, Int) -> Unit
 ) {
     var weight by remember { mutableDoubleStateOf(initialWeight) }
     var reps by remember { mutableIntStateOf(initialReps) }
+    var restSeconds by remember { mutableIntStateOf(initialRestSeconds.coerceIn(5, 600)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1369,12 +1539,67 @@ fun EditSetDialog(
                         }
                     }
                 }
+
+                // Stepper de Tiempo de Descanso (Editable por serie)
+                Column {
+                    Text("Descanso tras esta serie", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { restSeconds = maxOf(5, restSeconds - 15) },
+                            modifier = Modifier.size(40.dp).background(DarkSurfaceVariant, CircleShape)
+                        ) {
+                            Text("-15", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                        IconButton(
+                            onClick = { restSeconds = maxOf(5, restSeconds - 5) },
+                            modifier = Modifier.size(36.dp).background(DarkSurfaceVariant, CircleShape)
+                        ) {
+                            Text("-5", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Text(
+                            text = formatRestDuration(restSeconds),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = CianTech
+                        )
+                        IconButton(
+                            onClick = { restSeconds = minOf(600, restSeconds + 5) },
+                            modifier = Modifier.size(36.dp).background(DarkSurfaceVariant, CircleShape)
+                        ) {
+                            Text("+5", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        IconButton(
+                            onClick = { restSeconds = minOf(600, restSeconds + 15) },
+                            modifier = Modifier.size(40.dp).background(DarkSurfaceVariant, CircleShape)
+                        ) {
+                            Text("+15", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                if (isCompleted) {
+                    OutlinedButton(
+                        onClick = onReopenSet,
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Replay, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Desmarcar para repetir esta serie", color = KynectiaOrange, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(weight, reps) },
-                colors = ButtonDefaults.buttonColors(containerColor = KynectiaBlue)
+                onClick = { onSave(weight, reps, restSeconds) },
+                colors = ButtonDefaults.buttonColors(containerColor = KynectiaBlue, contentColor = Color.White)
             ) {
                 Text("Listo", fontWeight = FontWeight.Bold)
             }

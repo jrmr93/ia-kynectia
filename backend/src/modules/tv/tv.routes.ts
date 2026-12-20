@@ -87,6 +87,7 @@ interface TvWorkoutState {
   currentSetNumber: number;
   totalSets: number;
   completedSetsCount?: number;
+  completedSetNumbers?: number[];
   reps: number;
   weightKg: number;
   isResting: boolean;
@@ -656,14 +657,25 @@ export class TvService {
       session.tvMedia = entry;
     }
 
-    // Elegir la pista activa: priorizar el dispositivo que está reproduciendo ahora; si ambos o ninguno, la más reciente con título
+    // Elegir la pista activa evitando resucitar estados antiguos (>25s sin latido) al pausar el otro equipo
+    const STALE_PLAYING_MS = 25_000;
+    const now = Date.now();
+    if (payload.origin === 'tv' && session.mobileMedia && now - session.mobileMedia.updatedAt > STALE_PLAYING_MS) {
+      session.mobileMedia = { ...session.mobileMedia, isPlaying: false };
+    } else if (payload.origin === 'mobile' && session.tvMedia && now - session.tvMedia.updatedAt > STALE_PLAYING_MS) {
+      session.tvMedia = { ...session.tvMedia, isPlaying: false };
+    }
+
     const m = session.mobileMedia;
     const t = session.tvMedia;
+    const mFreshPlaying = Boolean(m?.isPlaying && now - m.updatedAt <= STALE_PLAYING_MS);
+    const tFreshPlaying = Boolean(t?.isPlaying && now - t.updatedAt <= STALE_PLAYING_MS);
+
     const active: TvMediaNowPlaying = (() => {
-      if (m?.isPlaying && !t?.isPlaying) return m;
-      if (t?.isPlaying && !m?.isPlaying) return t;
+      if (mFreshPlaying && !tFreshPlaying && m) return m;
+      if (tFreshPlaying && !mFreshPlaying && t) return t;
       if (m && t) {
-        if (m.isPlaying && t.isPlaying) return m.updatedAt >= t.updatedAt ? m : t;
+        if (mFreshPlaying && tFreshPlaying) return m.updatedAt >= t.updatedAt ? m : t;
         const mHasTitle = Boolean(m.title);
         const tHasTitle = Boolean(t.title);
         if (mHasTitle && !tHasTitle) return m;
@@ -883,6 +895,7 @@ const updateStateSchema = z.object({
   currentSetNumber: z.number().int(),
   totalSets: z.number().int(),
   completedSetsCount: z.number().int().optional(),
+  completedSetNumbers: z.array(z.number().int()).optional(),
   reps: z.number().int(),
   weightKg: z.number(),
   isResting: z.boolean(),

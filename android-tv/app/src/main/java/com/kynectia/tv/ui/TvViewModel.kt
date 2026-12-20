@@ -541,6 +541,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val effectiveSafety = currentEx?.safety_recommendations?.takeIf { it.isNotBlank() }
             ?: cachedExerciseMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
 
+        val completedNumbersForEx = completedSetsHistory
+            .filter { it.exerciseId == currentEx?.exercise_id && it.exerciseName == currentEx?.exercise_name }
+            .map { it.setNumber }
+            .distinct()
+            .sorted()
+
         return TvLiveWorkoutState(
             routineName = routine?.name ?: "RUTINA EN TV",
             exerciseName = currentEx?.exercise_name ?: "Ejercicio",
@@ -554,7 +560,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             totalExercises = exercises.size.coerceAtLeast(1),
             currentSetNumber = displayNextSet,
             totalSets = totalSets,
-            completedSetsCount = completedForEx,
+            completedSetsCount = completedNumbersForEx.size,
+            completedSetNumbers = completedNumbersForEx,
             reps = currentReps,
             weightKg = currentWeightKg,
             isResting = isResting,
@@ -609,6 +616,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val routine = activeRoutine
         val currentEx = routine?.exercises?.getOrNull(currentExerciseIndex)
 
+        completedSetsHistory.removeAll {
+            it.exerciseId == currentEx?.exercise_id &&
+                it.exerciseName == (currentEx?.exercise_name ?: "Ejercicio") &&
+                it.setNumber == currentSetNumber
+        }
         completedSetsHistory.add(
             CompletedSet(
                 setNumber = currentSetNumber,
@@ -623,7 +635,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
         TvSoundManager.playCountdownBeep()
 
-        val restDuration = if ((currentEx?.rest_seconds ?: 0) > 0) currentEx!!.rest_seconds else 60
+        val restDuration = restSecondsTotal.coerceIn(5, 600)
         isResting = true
         restSecondsTotal = restDuration
         restSecondsRemaining = restDuration
@@ -910,6 +922,110 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = live.copy(state = live.state.copy(reps = currentReps))
             }
             sendRemoteCommand("SET_REPS:${currentReps}")
+        }
+    }
+
+    /**
+     * Ajusta el tiempo de descanso en segundos (±15s):
+     * - Antes de registrar la serie: modifica el descanso configurado para la serie actual.
+     * - Durante la cuenta atrás de descanso: agrega o quita segundos en vivo mientras corre.
+     */
+    fun modifyRestSeconds(deltaSeconds: Int) {
+        if (isStandaloneWorkout) {
+            if (isResting) {
+                val newRemainingMs = (standaloneRestRemainingMs + deltaSeconds * 1000L).coerceAtLeast(0L)
+                if (newRemainingMs <= 0L) {
+                    skipStandaloneRest()
+                    return
+                }
+                standaloneRestRemainingMs = newRemainingMs
+                standaloneRestLastTickRealtimeMs = SystemClock.elapsedRealtime()
+                val newRemainingSec = ((newRemainingMs + 999L) / 1000L).toInt()
+                restSecondsRemaining = newRemainingSec
+                if (deltaSeconds > 0 && newRemainingSec > restSecondsTotal) {
+                    restSecondsTotal = newRemainingSec
+                }
+                publishStandaloneLiveState()
+            } else {
+                val nextRest = (restSecondsTotal + deltaSeconds).coerceIn(5, 600)
+                restSecondsTotal = nextRest
+                restSecondsRemaining = nextRest
+                publishStandaloneLiveState()
+            }
+        } else {
+            val live = _uiState.value as? TvUiState.LiveWorkout
+            if (live != null) {
+                val st = live.state
+                if (st.isResting) {
+                    val nextRem = (st.restSecondsRemaining + deltaSeconds).coerceAtLeast(0)
+                    if (nextRem <= 0) {
+                        _uiState.value = live.copy(state = st.copy(isResting = false, restSecondsRemaining = 0))
+                    } else {
+                        val nextTotal = if (deltaSeconds > 0) maxOf(st.restSecondsTotal, nextRem) else st.restSecondsTotal
+                        _uiState.value = live.copy(
+                            state = st.copy(restSecondsRemaining = nextRem, restSecondsTotal = nextTotal)
+                        )
+                    }
+                } else {
+                    val nextRest = (st.restSecondsTotal + deltaSeconds).coerceIn(5, 600)
+                    _uiState.value = live.copy(
+                        state = st.copy(restSecondsTotal = nextRest, restSecondsRemaining = nextRest)
+                    )
+                }
+            }
+            sendRemoteCommand("ADJUST_REST:$deltaSeconds")
+        }
+    }
+
+    /**
+     * Selecciona una serie específica (S1..Sn). Si la serie ya estaba completada, la reabre
+     * para poder repetirla y corregir peso/reps/descanso si se registró por error.
+     */
+    fun selectSetNumber(setNumber: Int) {
+        if (isStandaloneWorkout) {
+            val maxSets = getTotalSetsForExercise(currentExerciseIndex).coerceAtLeast(1)
+            val targetSet = setNumber.coerceIn(1, maxSets)
+            val currentEx = activeRoutine?.exercises?.getOrNull(currentExerciseIndex)
+
+            if (isResting) {
+                standaloneRestJob?.cancel()
+                standaloneRestRemainingMs = 0L
+                isResting = false
+            }
+
+            val previousEntry = completedSetsHistory.firstOrNull {
+                it.exerciseId == currentEx?.exercise_id &&
+                    it.exerciseName == (currentEx?.exercise_name ?: "Ejercicio") &&
+                    it.setNumber == targetSet
+            }
+            if (previousEntry != null) {
+                completedSetsHistory.remove(previousEntry)
+                currentWeightKg = previousEntry.weightKg
+                currentReps = previousEntry.completedReps
+                if (previousEntry.restSeconds > 0) {
+                    restSecondsTotal = previousEntry.restSeconds
+                    restSecondsRemaining = previousEntry.restSeconds
+                }
+            }
+
+            currentSetNumber = targetSet
+            publishStandaloneLiveState()
+        } else {
+            val live = _uiState.value as? TvUiState.LiveWorkout
+            if (live != null) {
+                val st = live.state
+                val targetSet = setNumber.coerceIn(1, st.totalSets.coerceAtLeast(1))
+                val updatedCompleted = st.completedSetNumbers.filter { it != targetSet }
+                _uiState.value = live.copy(
+                    state = st.copy(
+                        currentSetNumber = targetSet,
+                        isResting = false,
+                        completedSetNumbers = updatedCompleted,
+                        completedSetsCount = if (st.completedSetNumbers.isNotEmpty()) updatedCompleted.size else st.completedSetsCount
+                    )
+                )
+            }
+            sendRemoteCommand("SELECT_SET:$setNumber")
         }
     }
 

@@ -87,7 +87,10 @@ fun TvLiveWorkoutScreen(
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
-    onDecreaseReps: () -> Unit = {}
+    onDecreaseReps: () -> Unit = {},
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {}
 ) {
     var showExerciseGuideDialog by remember(state.exerciseName) { mutableStateOf(false) }
     var showMusicDialog by remember { mutableStateOf(false) }
@@ -127,6 +130,9 @@ fun TvLiveWorkoutScreen(
                 onDecreaseWeight = onDecreaseWeight,
                 onIncreaseReps = onIncreaseReps,
                 onDecreaseReps = onDecreaseReps,
+                onIncreaseRest = onIncreaseRest,
+                onDecreaseRest = onDecreaseRest,
+                onSelectSet = onSelectSet,
                 onOpenExerciseGuide = { showExerciseGuideDialog = true },
                 onOpenMusicControl = { showMusicDialog = true }
             )
@@ -152,6 +158,9 @@ fun TvLiveWorkoutScreen(
                 onDecreaseWeight = onDecreaseWeight,
                 onIncreaseReps = onIncreaseReps,
                 onDecreaseReps = onDecreaseReps,
+                onIncreaseRest = onIncreaseRest,
+                onDecreaseRest = onDecreaseRest,
+                onSelectSet = onSelectSet,
                 onOpenExerciseGuide = { showExerciseGuideDialog = true },
                 onOpenMusicControl = { showMusicDialog = true }
             )
@@ -215,6 +224,9 @@ private fun TvLiveWorkoutHorizontalContent(
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
     onDecreaseReps: () -> Unit = {},
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {},
     onOpenExerciseGuide: () -> Unit = {},
     onOpenMusicControl: () -> Unit = {}
 ) {
@@ -581,21 +593,31 @@ private fun TvLiveWorkoutHorizontalContent(
                         nextSet = state.currentSetNumber,
                         totalSets = state.totalSets,
                         completedSetsCount = state.completedSetsCount,
+                        completedSetNumbers = state.completedSetNumbers,
                         weightKg = state.weightKg,
-                        reps = state.reps
+                        reps = state.reps,
+                        onIncreaseRest = onIncreaseRest,
+                        onDecreaseRest = onDecreaseRest,
+                        onSkipRest = onSkipRest,
+                        onSelectSet = onSelectSet
                     )
                 } else {
                     TvActiveSetContent(
                         currentSet = state.currentSetNumber,
                         totalSets = state.totalSets,
                         completedSetsCount = state.completedSetsCount,
+                        completedSetNumbers = state.completedSetNumbers,
                         reps = state.reps,
                         weightKg = state.weightKg,
+                        restSeconds = state.restSecondsTotal,
                         oneRm = calculatedOneRm,
                         onIncreaseWeight = onIncreaseWeight,
                         onDecreaseWeight = onDecreaseWeight,
                         onIncreaseReps = onIncreaseReps,
-                        onDecreaseReps = onDecreaseReps
+                        onDecreaseReps = onDecreaseReps,
+                        onIncreaseRest = onIncreaseRest,
+                        onDecreaseRest = onDecreaseRest,
+                        onSelectSet = onSelectSet
                     )
                 }
             }
@@ -651,6 +673,9 @@ private fun TvLiveWorkoutVerticalContent(
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
     onDecreaseReps: () -> Unit = {},
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {},
     onOpenExerciseGuide: () -> Unit = {},
     onOpenMusicControl: () -> Unit = {}
 ) {
@@ -1133,20 +1158,30 @@ private fun TvLiveWorkoutVerticalContent(
                         restTotal = state.restSecondsTotal,
                         nextSet = state.currentSetNumber,
                         totalSets = state.totalSets,
-                        completedSetsCount = state.completedSetsCount
+                        completedSetsCount = state.completedSetsCount,
+                        completedSetNumbers = state.completedSetNumbers,
+                        onIncreaseRest = onIncreaseRest,
+                        onDecreaseRest = onDecreaseRest,
+                        onSkipRest = onSkipRest,
+                        onSelectSet = onSelectSet
                     )
                 } else {
                     TvActiveSetVerticalContent(
                         currentSet = state.currentSetNumber,
                         totalSets = state.totalSets,
                         completedSetsCount = state.completedSetsCount,
+                        completedSetNumbers = state.completedSetNumbers,
                         reps = state.reps,
                         weightKg = state.weightKg,
+                        restSeconds = state.restSecondsTotal,
                         oneRm = calculatedOneRm,
                         onIncreaseWeight = onIncreaseWeight,
                         onDecreaseWeight = onDecreaseWeight,
                         onIncreaseReps = onIncreaseReps,
-                        onDecreaseReps = onDecreaseReps
+                        onDecreaseReps = onDecreaseReps,
+                        onIncreaseRest = onIncreaseRest,
+                        onDecreaseRest = onDecreaseRest,
+                        onSelectSet = onSelectSet
                     )
                 }
             }
@@ -1247,15 +1282,24 @@ fun TvAdjustButton(
 /**
  * COMPONENTE: Visualizador de series del ejercicio
  */
+private fun formatTvRestTime(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val m = safe / 60
+    val s = safe % 60
+    return String.format(Locale.US, "%02d:%02d", m, s)
+}
+
 @Composable
 fun TvSetsTracker(
     totalSets: Int,
     currentSet: Int,
     completedSetsCount: Int = 0,
+    completedSetNumbers: List<Int> = emptyList(),
     weightKg: Double,
     reps: Int,
     isResting: Boolean,
-    isCompact: Boolean = false
+    isCompact: Boolean = false,
+    onSelectSet: (Int) -> Unit = {}
 ) {
     val count = maxOf(1, totalSets)
     val effectiveCompleted = if (completedSetsCount > 0) {
@@ -1266,25 +1310,33 @@ fun TvSetsTracker(
 
     @Composable
     fun SetChip(s: Int, modifier: Modifier) {
-        val isCompleted = s <= effectiveCompleted
-        val isCurrent = !isCompleted && s == currentSet.coerceIn(1, count)
+        var isFocused by remember { mutableStateOf(false) }
+        val isCompleted = if (completedSetNumbers.isNotEmpty()) {
+            completedSetNumbers.contains(s)
+        } else {
+            s <= effectiveCompleted
+        }
+        val isCurrent = s == currentSet.coerceIn(1, count)
 
         val borderColor = when {
+            isFocused -> Color.White
             isCurrent -> CianTech
-            isCompleted -> SuccessGreen.copy(alpha = 0.6f)
+            isCompleted -> SuccessGreen.copy(alpha = 0.65f)
             else -> DarkBorder
         }
         val bgColor = when {
+            isFocused -> KynectiaBlue
             isCurrent -> Color(0xFF0D2238)
             isCompleted -> Color(0xFF0B241E)
             else -> DarkSurfaceVariant
         }
 
         Surface(
-            modifier = modifier,
+            onClick = { onSelectSet(s) },
+            modifier = modifier.onFocusChanged { isFocused = it.isFocused },
             shape = RoundedCornerShape(10.dp),
             color = bgColor,
-            border = androidx.compose.foundation.BorderStroke(if (isCurrent) 1.5.dp else 1.dp, borderColor)
+            border = androidx.compose.foundation.BorderStroke(if (isFocused || isCurrent) 2.dp else 1.dp, borderColor)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = if (isCompact) 4.dp else 6.dp),
@@ -1298,7 +1350,7 @@ fun TvSetsTracker(
                         text = "S$s",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Black,
-                        color = if (isCurrent) CianTech else if (isCompleted) SuccessGreen else TextSecondary,
+                        color = if (isFocused) Color.White else if (isCurrent) CianTech else if (isCompleted) SuccessGreen else TextSecondary,
                         fontSize = if (isCompact) 10.sp else 11.sp,
                         maxLines = 1,
                         softWrap = false
@@ -1308,7 +1360,7 @@ fun TvSetsTracker(
                         Icon(
                             Icons.Default.Check,
                             contentDescription = null,
-                            tint = SuccessGreen,
+                            tint = if (isFocused) Color.White else SuccessGreen,
                             modifier = Modifier.size(if (isCompact) 10.dp else 12.dp)
                         )
                     }
@@ -1316,10 +1368,10 @@ fun TvSetsTracker(
                 if (!isCompact) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (weightKg > 0) "${weightKg.toInt()}kg" else "-",
+                        text = if (isFocused && isCompleted) "Repetir" else if (weightKg > 0) "${weightKg.toInt()}kg" else "-",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isCurrent) TextPrimary else TextMuted,
+                        color = if (isFocused) Color.White else if (isCurrent) TextPrimary else TextMuted,
                         fontSize = 10.sp,
                         maxLines = 1,
                         softWrap = false
@@ -1327,7 +1379,7 @@ fun TvSetsTracker(
                     Text(
                         text = "$reps reps",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isCurrent) CianTech else TextMuted,
+                        color = if (isFocused) Color.White else if (isCurrent) CianTech else TextMuted,
                         fontSize = 9.sp,
                         maxLines = 1,
                         softWrap = false
@@ -1375,18 +1427,23 @@ private fun TvActiveSetContent(
     currentSet: Int,
     totalSets: Int,
     completedSetsCount: Int = 0,
+    completedSetNumbers: List<Int> = emptyList(),
     reps: Int,
     weightKg: Double,
+    restSeconds: Int = 60,
     oneRm: Int,
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
-    onDecreaseReps: () -> Unit = {}
+    onDecreaseReps: () -> Unit = {},
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(18.dp),
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1400,7 +1457,7 @@ private fun TvActiveSetContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1420,7 +1477,6 @@ private fun TvActiveSetContent(
                     )
                 }
 
-                // 1RM Estimado Badge
                 if (oneRm > 0) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -1450,10 +1506,10 @@ private fun TvActiveSetContent(
             }
         }
 
-        // CARDS REPS Y CARGA (AJUSTABLES CON CONTROL REMOTO)
+        // CARDS REPS, CARGA Y DESCANSO (TODOS EDITABLES CON CONTROL REMOTO)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Card(
                 modifier = Modifier.weight(1f),
@@ -1463,101 +1519,141 @@ private fun TvActiveSetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "REPETICIONES",
+                        text = "REPS",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        fontSize = 10.sp
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TvAdjustButton(
-                            text = "-",
-                            onClick = onDecreaseReps
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        TvAdjustButton(text = "-", onClick = onDecreaseReps, modifier = Modifier.size(30.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "$reps",
-                            style = MaterialTheme.typography.displayMedium,
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Black,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        TvAdjustButton(
-                            text = "+",
-                            onClick = onIncreaseReps
-                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseReps, modifier = Modifier.size(30.dp))
                     }
                     Text(
-                        text = "Ajusta con [ - ] / [ + ]",
+                        text = "±1 rep",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
             }
 
             Card(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.15f),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "CARGA (PESO)",
+                        text = "CARGA (KG)",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        fontSize = 10.sp
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TvAdjustButton(
-                            text = "-",
-                            onClick = onDecreaseWeight
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        TvAdjustButton(text = "-", onClick = onDecreaseWeight, modifier = Modifier.size(30.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (weightKg > 0) String.format(Locale.US, "%.1f", weightKg) else "0.0",
-                            style = MaterialTheme.typography.displayMedium,
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Black,
-                            color = KynectiaOrange
+                            color = KynectiaOrange,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        TvAdjustButton(
-                            text = "+",
-                            onClick = onIncreaseWeight
-                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseWeight, modifier = Modifier.size(30.dp))
                     }
                     Text(
-                        text = "kg (Ajuste ±2.5 kg)",
+                        text = "±2.5 kg",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.weight(1.1f),
+                colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "DESCANSO",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = CianTech,
+                        fontSize = 10.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TvAdjustButton(text = "-", onClick = onDecreaseRest, modifier = Modifier.size(30.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = formatTvRestTime(restSeconds),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseRest, modifier = Modifier.size(30.dp))
+                    }
+                    Text(
+                        text = "±15 seg",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        fontSize = 10.sp
                     )
                 }
             }
         }
 
-        // TABLA DE SERIES DEL EJERCICIO (Visual Tracker)
+        // TABLA DE SERIES SELECCIONABLES / REPETIBLES
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Seguimiento de series",
+                text = "Series (pulsa OK en S1..S$totalSets para elegir o repetir)",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary,
                 fontSize = 10.sp,
@@ -1567,9 +1663,11 @@ private fun TvActiveSetContent(
                 totalSets = totalSets,
                 currentSet = currentSet,
                 completedSetsCount = completedSetsCount,
+                completedSetNumbers = completedSetNumbers,
                 weightKg = weightKg,
                 reps = reps,
-                isResting = false
+                isResting = false,
+                onSelectSet = onSelectSet
             )
         }
 
@@ -1611,18 +1709,23 @@ private fun TvActiveSetVerticalContent(
     currentSet: Int,
     totalSets: Int,
     completedSetsCount: Int = 0,
+    completedSetNumbers: List<Int> = emptyList(),
     reps: Int,
     weightKg: Double,
+    restSeconds: Int = 60,
     oneRm: Int,
     onIncreaseWeight: () -> Unit = {},
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
-    onDecreaseReps: () -> Unit = {}
+    onDecreaseReps: () -> Unit = {},
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1630,12 +1733,12 @@ private fun TvActiveSetVerticalContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // 1. SERIE
             Card(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.75f)
                     .fillMaxHeight(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(10.dp)
@@ -1652,11 +1755,11 @@ private fun TvActiveSetVerticalContent(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
-                        fontSize = 10.sp
+                        fontSize = 9.sp
                     )
                     Text(
                         text = "$currentSet/$totalSets",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         color = KynectiaLime
                     )
@@ -1666,7 +1769,7 @@ private fun TvActiveSetVerticalContent(
             // 2. REPS
             Card(
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1.05f)
                     .fillMaxHeight(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(10.dp)
@@ -1689,7 +1792,7 @@ private fun TvActiveSetVerticalContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        TvAdjustButton(text = "-", onClick = onDecreaseReps, modifier = Modifier.size(26.dp))
+                        TvAdjustButton(text = "-", onClick = onDecreaseReps, modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "$reps",
@@ -1698,7 +1801,7 @@ private fun TvActiveSetVerticalContent(
                             color = TextPrimary
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        TvAdjustButton(text = "+", onClick = onIncreaseReps, modifier = Modifier.size(26.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseReps, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -1706,7 +1809,7 @@ private fun TvActiveSetVerticalContent(
             // 3. CARGA
             Card(
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1.15f)
                     .fillMaxHeight(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
                 shape = RoundedCornerShape(10.dp)
@@ -1729,40 +1832,84 @@ private fun TvActiveSetVerticalContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        TvAdjustButton(text = "-", onClick = onDecreaseWeight, modifier = Modifier.size(26.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        TvAdjustButton(text = "-", onClick = onDecreaseWeight, modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (weightKg > 0) String.format(Locale.US, "%.1f", weightKg) else "0.0",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Black,
                             color = KynectiaOrange,
                             maxLines = 1,
                             softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        TvAdjustButton(text = "+", onClick = onIncreaseWeight, modifier = Modifier.size(26.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseWeight, modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+
+            // 4. DESCANSO EDITABLE
+            Card(
+                modifier = Modifier
+                    .weight(1.15f)
+                    .fillMaxHeight(),
+                colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "DESCANSO",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = CianTech,
+                        fontSize = 9.sp
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        TvAdjustButton(text = "-", onClick = onDecreaseRest, modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = formatTvRestTime(restSeconds),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        TvAdjustButton(text = "+", onClick = onIncreaseRest, modifier = Modifier.size(24.dp))
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
-        // Seguimiento compacto de series
+        // Seguimiento seleccionable / repetible de series
         TvSetsTracker(
             totalSets = totalSets,
             currentSet = currentSet,
             completedSetsCount = completedSetsCount,
+            completedSetNumbers = completedSetNumbers,
             weightKg = weightKg,
             reps = reps,
             isResting = false,
-            isCompact = true
+            isCompact = true,
+            onSelectSet = onSelectSet
         )
     }
 }
 
 /**
- * CONTENIDO DE MODO DESCANSO - HORIZONTAL
+ * CONTENIDO DE MODO DESCANSO - HORIZONTAL (ANILLO + CONTROLES -15s / +15s / SALTAR + SERIES SELECCIONABLES)
  */
 @Composable
 private fun TvRestModeContent(
@@ -1771,8 +1918,13 @@ private fun TvRestModeContent(
     nextSet: Int,
     totalSets: Int,
     completedSetsCount: Int = 0,
+    completedSetNumbers: List<Int> = emptyList(),
     weightKg: Double,
-    reps: Int
+    reps: Int,
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSkipRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {}
 ) {
     val progress = if (restTotal > 0) {
         (restRemaining.toFloat() / restTotal).coerceIn(0f, 1f)
@@ -1780,14 +1932,14 @@ private fun TvRestModeContent(
 
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = 400, easing = LinearEasing),
+        animationSpec = tween(durationMillis = 350, easing = LinearEasing),
         label = "restProgress"
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(18.dp),
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1797,7 +1949,7 @@ private fun TvRestModeContent(
             border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -1817,9 +1969,9 @@ private fun TvRestModeContent(
             }
         }
 
-        // Anillo de Cuenta Regresiva Adaptado
+        // Anillo de Cuenta Regresiva Amplio y Legible
         Box(
-            modifier = Modifier.size(175.dp),
+            modifier = Modifier.size(165.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1849,8 +2001,8 @@ private fun TvRestModeContent(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "${restRemaining}s",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 46.sp),
+                    text = formatTvRestTime(restRemaining),
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp),
                     fontWeight = FontWeight.Black,
                     color = KynectiaLime
                 )
@@ -1864,55 +2016,54 @@ private fun TvRestModeContent(
             }
         }
 
-        // Seguimiento de series en descanso
+        // Controles en vivo mientras corre el descanso (-15s / +15s / Saltar)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TvRemoteActionButton(
+                icon = Icons.Default.Remove,
+                label = "-15s",
+                compact = true,
+                onClick = onDecreaseRest,
+                modifier = Modifier.weight(1f)
+            )
+            TvRemoteActionButton(
+                icon = Icons.Default.Add,
+                label = "+15s",
+                compact = true,
+                contentColor = CianTech,
+                onClick = onIncreaseRest,
+                modifier = Modifier.weight(1f)
+            )
+            TvRemoteActionButton(
+                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                label = "Saltar",
+                isPrimary = true,
+                compact = true,
+                onClick = onSkipRest,
+                modifier = Modifier.weight(1.1f)
+            )
+        }
+
+        // Seguimiento de series en descanso (seleccionable si se registró por error)
         TvSetsTracker(
             totalSets = totalSets,
             currentSet = nextSet,
             completedSetsCount = completedSetsCount,
+            completedSetNumbers = completedSetNumbers,
             weightKg = weightKg,
             reps = reps,
-            isResting = true
+            isResting = true,
+            isCompact = true,
+            onSelectSet = onSelectSet
         )
-
-        val allDone = completedSetsCount >= totalSets && totalSets > 0
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = DarkSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = if (allDone) "EJERCICIO COMPLETADO" else "PREPARAR SIGUIENTE SERIE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (allDone) KynectiaLime else TextMuted,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
-                    )
-                    Text(
-                        text = if (allDone) "Todas las series completadas ($totalSets/$totalSets)" else "Serie $nextSet de $totalSets • ${weightKg.toInt()} kg x $reps reps",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    tint = KynectiaLime,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
 /**
- * CONTENIDO DE MODO DESCANSO - VERTICAL
+ * CONTENIDO DE MODO DESCANSO - VERTICAL (ANILLO PROMINENTE + CONTROLES -15s / +15s / SALTAR + SERIES)
  */
 @Composable
 private fun TvRestModeVerticalContent(
@@ -1920,7 +2071,12 @@ private fun TvRestModeVerticalContent(
     restTotal: Int,
     nextSet: Int,
     totalSets: Int,
-    completedSetsCount: Int = 0
+    completedSetsCount: Int = 0,
+    completedSetNumbers: List<Int> = emptyList(),
+    onIncreaseRest: () -> Unit = {},
+    onDecreaseRest: () -> Unit = {},
+    onSkipRest: () -> Unit = {},
+    onSelectSet: (Int) -> Unit = {}
 ) {
     val progress = if (restTotal > 0) {
         (restRemaining.toFloat() / restTotal).coerceIn(0f, 1f)
@@ -1928,108 +2084,128 @@ private fun TvRestModeVerticalContent(
 
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = 400, easing = LinearEasing),
+        animationSpec = tween(durationMillis = 350, easing = LinearEasing),
         label = "restProgressVert"
     )
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Anillo compacto de cuenta regresiva
-        Box(
-            modifier = Modifier.size(95.dp),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 8.dp.toPx()
-                val radius = (size.minDimension - strokeWidth) / 2
-                val centerOffset = Offset(size.width / 2, size.height / 2)
-
-                drawCircle(
-                    color = DarkSurfaceVariant,
-                    radius = radius,
-                    center = centerOffset,
-                    style = Stroke(width = strokeWidth)
-                )
-
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        listOf(AzulElectrico, CianTech, AzulElectrico)
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = 360f * animatedProgress,
-                    useCenter = false,
-                    topLeft = Offset(centerOffset.x - radius, centerOffset.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "${restRemaining}s",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    color = TextPrimary
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // Info de descanso y siguiente serie
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color(0xFF0C243D),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.4f))
+            // Anillo prominente de cuenta regresiva
+            Box(
+                modifier = Modifier.size(106.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.HourglassBottom,
-                        contentDescription = null,
-                        tint = CianTech,
-                        modifier = Modifier.size(12.dp)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 10.dp.toPx()
+                    val radius = (size.minDimension - strokeWidth) / 2
+                    val centerOffset = Offset(size.width / 2, size.height / 2)
+
+                    drawCircle(
+                        color = DarkSurfaceVariant,
+                        radius = radius,
+                        center = centerOffset,
+                        style = Stroke(width = strokeWidth)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            listOf(AzulElectrico, CianTech, AzulElectrico)
+                        ),
+                        startAngle = -90f,
+                        sweepAngle = 360f * animatedProgress,
+                        useCenter = false,
+                        topLeft = Offset(centerOffset.x - radius, centerOffset.y - radius),
+                        size = Size(radius * 2, radius * 2),
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = formatTvRestTime(restRemaining),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary
+                    )
                     Text(
                         text = "DESCANSO",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Black,
-                        color = CianTech,
-                        fontSize = 10.sp
+                        color = CianTech
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Info de descanso y botones -15s / +15s / Saltar en vivo
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val allDone = completedSetsCount >= totalSets && totalSets > 0
+                Text(
+                    text = if (allDone) "Series completadas ($totalSets/$totalSets)" else "Siguiente: Serie $nextSet de $totalSets",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Black,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            val allDone = completedSetsCount >= totalSets && totalSets > 0
-            Text(
-                text = if (allDone) "Series completadas ($totalSets/$totalSets)" else "Siguiente: Serie $nextSet de $totalSets",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                fontSize = 13.sp
-            )
-
-            Text(
-                text = "Pulsa [OK] para saltar",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                fontSize = 10.sp
-            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Remove,
+                        label = "-15s",
+                        compact = true,
+                        onClick = onDecreaseRest,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Add,
+                        label = "+15s",
+                        compact = true,
+                        contentColor = CianTech,
+                        onClick = onIncreaseRest,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        label = "Saltar",
+                        isPrimary = true,
+                        compact = true,
+                        onClick = onSkipRest,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        TvSetsTracker(
+            totalSets = totalSets,
+            currentSet = nextSet,
+            completedSetsCount = completedSetsCount,
+            completedSetNumbers = completedSetNumbers,
+            weightKg = 0.0,
+            reps = 0,
+            isResting = true,
+            isCompact = true,
+            onSelectSet = onSelectSet
+        )
     }
 }
 

@@ -184,6 +184,7 @@ data class TvLiveWorkoutPayload(
     val currentSetNumber: Int,
     val totalSets: Int,
     val completedSetsCount: Int = 0,
+    val completedSetNumbers: List<Int> = emptyList(),
     val reps: Int,
     val weightKg: Double,
     val isResting: Boolean,

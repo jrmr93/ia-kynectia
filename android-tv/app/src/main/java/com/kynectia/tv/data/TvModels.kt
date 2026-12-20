@@ -93,6 +93,7 @@ data class TvLiveWorkoutState(
     val currentSetNumber: Int = 1,
     val totalSets: Int = 3,
     val completedSetsCount: Int = 0,
+    val completedSetNumbers: List<Int> = emptyList(),
     val reps: Int = 10,
     val weightKg: Double = 0.0,
     val isResting: Boolean = false,

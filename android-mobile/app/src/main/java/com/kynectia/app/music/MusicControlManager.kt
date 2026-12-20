@@ -280,12 +280,12 @@ object MusicControlManager {
             }
         }
 
-        // Mezclar estado local vs estado sincronizado desde el servidor/TV (prioridad a quien esté sonando)
+        // Mezclar estado local vs estado sincronizado desde el servidor/TV (evitando estados obsoletos al pausar)
         val remote = remoteMediaState
         val remoteHasTrack = remote != null && (remote.isPlaying || !remote.title.isNullOrBlank())
         val useRemote = remote != null && remoteHasTrack && !(hasLocalRealTrack && localPlaying) && (
             (remote.origin == "tv" && (remote.isPlaying || !hasLocalRealTrack)) ||
-            (remote.origin == "mobile" && !hasLocalRealTrack)
+            (remote.origin == "mobile" && !hasLocalRealTrack && remote.isPlaying)
         )
 
         if (useRemote && remote != null) {
