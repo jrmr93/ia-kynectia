@@ -41,6 +41,7 @@ import com.kynectia.app.data.model.WorkoutSummaryResult
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.UniversalMusicBar
 import com.kynectia.app.ui.tv.TvCastDialog
 import com.kynectia.app.utils.VideoThumbnailManager
 import java.util.Locale
@@ -596,7 +597,12 @@ fun WorkoutPlayerScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // BARRA UNIVERSAL DE CONTROL MUSICAL (Spotify, Apple Music, YouTube Music, etc.)
+                    UniversalMusicBar()
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // 3. TABLA DE SERIES (Set | Kg | Reps (i) | Check)
                     SetsTableHeader()

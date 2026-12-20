@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -34,7 +35,10 @@ fun ExerciseVideoPlayer(
     val context = LocalContext.current
 
     val exoPlayer = remember(videoUrl) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
+        ExoPlayer.Builder(context.applicationContext)
+            .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+            .setHandleAudioBecomingNoisy(false)
+            .build().apply {
             val mediaItem = MediaItem.fromUri(Uri.parse(videoUrl))
             setMediaItem(mediaItem)
             repeatMode = Player.REPEAT_MODE_ALL

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -29,8 +30,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.ui.common.TvExpandedMusicDialog
+import com.kynectia.tv.ui.common.TvOrientedDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +52,7 @@ import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvLiveWorkoutState
 import com.kynectia.tv.data.TvOfflineCacheStorage
 import com.kynectia.tv.data.TvTrainingRepository
+import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
@@ -86,6 +90,7 @@ fun TvLiveWorkoutScreen(
     onDecreaseReps: () -> Unit = {}
 ) {
     var showExerciseGuideDialog by remember(state.exerciseName) { mutableStateOf(false) }
+    var showMusicDialog by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (orientationMode.isVerticalLayout) {
@@ -109,7 +114,8 @@ fun TvLiveWorkoutScreen(
                 onDecreaseWeight = onDecreaseWeight,
                 onIncreaseReps = onIncreaseReps,
                 onDecreaseReps = onDecreaseReps,
-                onOpenExerciseGuide = { showExerciseGuideDialog = true }
+                onOpenExerciseGuide = { showExerciseGuideDialog = true },
+                onOpenMusicControl = { showMusicDialog = true }
             )
         } else {
             TvLiveWorkoutHorizontalContent(
@@ -132,7 +138,14 @@ fun TvLiveWorkoutScreen(
                 onDecreaseWeight = onDecreaseWeight,
                 onIncreaseReps = onIncreaseReps,
                 onDecreaseReps = onDecreaseReps,
-                onOpenExerciseGuide = { showExerciseGuideDialog = true }
+                onOpenExerciseGuide = { showExerciseGuideDialog = true },
+                onOpenMusicControl = { showMusicDialog = true }
+            )
+        }
+
+        if (showMusicDialog) {
+            TvExpandedMusicDialog(
+                onDismiss = { showMusicDialog = false }
             )
         }
 
@@ -187,7 +200,8 @@ private fun TvLiveWorkoutHorizontalContent(
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
     onDecreaseReps: () -> Unit = {},
-    onOpenExerciseGuide: () -> Unit = {}
+    onOpenExerciseGuide: () -> Unit = {},
+    onOpenMusicControl: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -590,7 +604,8 @@ private fun TvLiveWorkoutHorizontalContent(
             onDisconnect = onDisconnect,
             onFinishWorkout = onFinishWorkout,
             onLogSet = onLogSet,
-            onAddSet = onAddSet
+            onAddSet = onAddSet,
+            onOpenMusicControl = onOpenMusicControl
         )
     }
 }
@@ -619,7 +634,8 @@ private fun TvLiveWorkoutVerticalContent(
     onDecreaseWeight: () -> Unit = {},
     onIncreaseReps: () -> Unit = {},
     onDecreaseReps: () -> Unit = {},
-    onOpenExerciseGuide: () -> Unit = {}
+    onOpenExerciseGuide: () -> Unit = {},
+    onOpenMusicControl: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse_vertical")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -1135,6 +1151,7 @@ private fun TvLiveWorkoutVerticalContent(
                 onFinishWorkout = onFinishWorkout,
                 onLogSet = onLogSet,
                 onAddSet = onAddSet,
+                onOpenMusicControl = onOpenMusicControl,
                 isCompact = true
             )
         }
@@ -2018,6 +2035,7 @@ private fun TvRemoteControlBar(
     onFinishWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
     onAddSet: () -> Unit = {},
+    onOpenMusicControl: () -> Unit = {},
     isCompact: Boolean = false
 ) {
     Surface(
@@ -2098,6 +2116,14 @@ private fun TvRemoteControlBar(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
                         onClick = onRotateScreen,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.MusicNote,
+                        label = "Música",
+                        contentColor = CianTech,
+                        onClick = onOpenMusicControl,
                         compact = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -2197,6 +2223,13 @@ private fun TvRemoteControlBar(
                         icon = Icons.Default.ScreenRotation,
                         label = "Girar",
                         onClick = onRotateScreen
+                    )
+
+                    TvRemoteActionButton(
+                        icon = Icons.Default.MusicNote,
+                        label = "Música",
+                        contentColor = CianTech,
+                        onClick = onOpenMusicControl
                     )
 
                     TvRemoteActionButton(
@@ -2341,17 +2374,15 @@ private fun TvExerciseGuideDialog(
             .filter { it.isNotBlank() }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    val effectiveVertical = LocalTvOrientation.current.isVerticalLayout || isVertical
+    TvOrientedDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = DarkSurface,
             border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f)),
             modifier = Modifier
-                .fillMaxWidth(if (isVertical) 0.92f else 0.84f)
-                .fillMaxHeight(if (isVertical) 0.80f else 0.82f)
+                .fillMaxWidth(if (effectiveVertical) 0.94f else 0.84f)
+                .fillMaxHeight(if (effectiveVertical) 0.84f else 0.82f)
         ) {
             Column(
                 modifier = Modifier

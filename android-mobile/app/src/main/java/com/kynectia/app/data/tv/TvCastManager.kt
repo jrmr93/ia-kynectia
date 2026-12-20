@@ -9,6 +9,7 @@ import com.kynectia.app.data.model.TvLiveWorkoutPayload
 import com.kynectia.app.data.model.TvPairRequest
 import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
+import com.kynectia.app.data.model.TvMediaControlRequest
 import com.kynectia.app.data.model.TvThemeRequest
 import com.kynectia.app.theme.ThemeManager
 import kotlinx.coroutines.CancellationException
@@ -487,6 +488,23 @@ object TvCastManager {
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Error sincronizando tema con TV: ${e.message}")
+            }
+        }
+    }
+
+    fun sendTvMediaControl(context: Context? = null, action: String) {
+        val targetContext = context?.applicationContext ?: appContext ?: return
+        val sessionId = _pairedSessionId.value ?: return
+        if (!_isTvConnected.value) return
+
+        scope.launch {
+            try {
+                ApiClient.getService(targetContext).sendTvMediaControl(
+                    sessionId = sessionId,
+                    body = TvMediaControlRequest(action = action)
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Error enviando control musical a TV ($action): ${e.message}")
             }
         }
     }

@@ -236,6 +236,17 @@ data class TvThemeResponse(
 )
 
 @Serializable
+data class TvMediaControlRequest(
+    val action: String
+)
+
+@Serializable
+data class TvMediaControlResponse(
+    val action: String,
+    val sent: Boolean = true
+)
+
+@Serializable
 data class PlanFeaturesConfig(
     val allowVideoPlayback: Boolean = true,
     val allowInstructions: Boolean = true,

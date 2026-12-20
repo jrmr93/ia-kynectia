@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kynectia.tv.data.*
+import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.sound.TvSoundManager
 import com.kynectia.tv.theme.TvThemeManager
 import com.kynectia.tv.utils.TvVideoThumbnailManager
@@ -1128,6 +1129,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 "theme" -> {
                     if (!obj.isNull("themeMode")) {
                         TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
+                    }
+                }
+                "media" -> {
+                    val action = obj.optString("action", "")
+                    if (action.isNotBlank()) {
+                        TvMusicControlManager.executeAction(getApplication(), action)
                     }
                 }
                 "paired" -> {

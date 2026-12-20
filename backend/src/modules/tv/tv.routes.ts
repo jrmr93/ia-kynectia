@@ -532,6 +532,21 @@ export class TvService {
 
     return { themeMode };
   }
+
+  static sendMediaControl(
+    sessionId: string,
+    action: 'PLAY_PAUSE' | 'NEXT' | 'PREVIOUS' | 'VOLUME_UP' | 'VOLUME_DOWN'
+  ): { action: string; sent: boolean } | null {
+    const session = this.getSession(sessionId);
+    if (!session || session.expiresAt < Date.now()) return null;
+
+    broadcastSse(tvStreamClients, sessionId, 'media', {
+      action,
+      serverNow: Date.now(),
+    });
+
+    return { action, sent: true };
+  }
 }
 
 // Router
@@ -855,6 +870,23 @@ router.post('/theme/:sessionId', (req: Request, res: Response) => {
     return;
   }
   sendSuccess(res, result, 'Tema sincronizado con la pantalla TV.');
+});
+
+// 7C. Enviar comando de control musical universal desde el móvil hacia la TV vinculada
+router.post('/media/:sessionId', (req: Request, res: Response) => {
+  const sessionId = req.params.sessionId as string;
+  const action = req.body?.action;
+  const allowed = ['PLAY_PAUSE', 'NEXT', 'PREVIOUS', 'VOLUME_UP', 'VOLUME_DOWN'];
+  if (!allowed.includes(action)) {
+    sendError(res, 'Acción musical inválida.', 400);
+    return;
+  }
+  const result = TvService.sendMediaControl(sessionId, action);
+  if (!result) {
+    sendError(res, 'Sesión de TV no encontrada o inactiva.', 404);
+    return;
+  }
+  sendSuccess(res, result, 'Comando musical enviado a la TV.');
 });
 
 // 8. Desconectar / cerrar sesión definitivamente en la pantalla TV
