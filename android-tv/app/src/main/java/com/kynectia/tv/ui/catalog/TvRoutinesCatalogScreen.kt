@@ -86,6 +86,9 @@ fun TvRoutinesCatalogScreen(
     onToggleSound: () -> Unit,
     onToggleTheme: () -> Unit = {},
     onNetworkModeChanged: () -> Unit = {},
+    onToggleMyRoutine: (Int) -> Unit = {},
+    onMoveMyRoutine: (Int, Int) -> Unit = { _, _ -> },
+    onToggleCyclicRoutines: (Boolean) -> Unit = {},
     onDismissOfflineWarning: () -> Unit = {},
     onPromptSignOut: () -> Unit = {},
     onConfirmSignOut: () -> Unit = {},
@@ -95,8 +98,23 @@ fun TvRoutinesCatalogScreen(
         mutableStateOf(routines.firstOrNull())
     }
     val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
     var pendingRoutineToStart by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var planLimitNotice by remember { mutableStateOf<String?>(null) }
+    var cyclicSuggestionDismissed by remember { mutableStateOf(false) }
+
+    val suggestedCyclicRoutine = remember(myRoutinesState, routines) {
+        if (!myRoutinesState.cyclicRoutinesEnabled) null
+        else myRoutinesState.suggestedNextRoutineId?.let { nextId ->
+            routines.find { it.id == nextId }
+        }
+    }
+
+    LaunchedEffect(suggestedCyclicRoutine?.id) {
+        if (suggestedCyclicRoutine != null && activeRoutine == null) {
+            activeRoutine = suggestedCyclicRoutine
+        }
+    }
 
     val handleStartRequest: (WorkoutRoutine) -> Unit = { routine ->
         if (activeSessionRoutine != null) {
@@ -143,7 +161,8 @@ fun TvRoutinesCatalogScreen(
         showHistory ||
         showThemeDialog ||
         !offlineWarning.isNullOrBlank() ||
-        showSignOutDialog
+        showSignOutDialog ||
+        (suggestedCyclicRoutine != null && !cyclicSuggestionDismissed && activeSessionRoutine == null)
 
     // Asegurar que el foco SIEMPRE caiga en la primera rutina (o filtro) al cargar rutinas o cerrar cualquier modal
     LaunchedEffect(routines.isNotEmpty(), hasAnyModal) {
@@ -195,6 +214,8 @@ fun TvRoutinesCatalogScreen(
                 onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
                 onToggleTheme = { showThemeDialog = true },
+                onToggleMyRoutine = onToggleMyRoutine,
+                onMoveMyRoutine = onMoveMyRoutine,
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -224,6 +245,8 @@ fun TvRoutinesCatalogScreen(
                 onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
                 onToggleTheme = { showThemeDialog = true },
+                onToggleMyRoutine = onToggleMyRoutine,
+                onMoveMyRoutine = onMoveMyRoutine,
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -372,11 +395,111 @@ fun TvRoutinesCatalogScreen(
 
         // HISTORIAL DE SESIONES EN PANTALLA TV
         if (showThemeDialog) {
-        TvVisualThemePickerDialog(
-            onNetworkModeChanged = onNetworkModeChanged,
-            onDismiss = { showThemeDialog = false }
-        )
-    }
+            TvVisualThemePickerDialog(
+                onNetworkModeChanged = onNetworkModeChanged,
+                onToggleCyclicRoutines = onToggleCyclicRoutines,
+                onDismiss = { showThemeDialog = false }
+            )
+        }
+
+        // SUGERENCIA AUTOMÁTICA DE RUTINA CÍCLICA AL ABRIR O ENCENDER LA TV
+        if (suggestedCyclicRoutine != null &&
+            !cyclicSuggestionDismissed &&
+            activeSessionRoutine == null &&
+            !showThemeDialog &&
+            !showHistory &&
+            pendingRoutineToStart == null &&
+            blockedRoutineAttempt == null &&
+            !showSignOutDialog
+        ) {
+            val startSuggestedFocus = remember { FocusRequester() }
+            LaunchedEffect(suggestedCyclicRoutine.id) {
+                kotlinx.coroutines.delay(140)
+                try { startSuggestedFocus.requestFocus() } catch (_: Exception) {}
+            }
+            TvOrientedDialog(onDismissRequest = { cyclicSuggestionDismissed = true }) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = DarkSurface,
+                    border = BorderStroke(2.dp, CianTech),
+                    modifier = Modifier
+                        .fillMaxWidth(if (orientationMode.isVerticalLayout) 0.92f else 0.56f)
+                        .widthIn(max = 560.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CianTech.copy(alpha = 0.18f),
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Autorenew, contentDescription = null, tint = CianTech, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "SUGERENCIA DE RUTINA CÍCLICA (#${myRoutinesState.suggestedNextPosition ?: 1})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CianTech,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Text(
+                                    text = suggestedCyclicRoutine.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Black,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (!myRoutinesState.lastCompletedRoutineName.isNullOrBlank()) {
+                                "Tu última rutina registrada fue \"${myRoutinesState.lastCompletedRoutineName}\". Siguiendo el orden de Mis Rutinas, hoy te toca continuar con \"${suggestedCyclicRoutine.name}\"."
+                            } else {
+                                "Siguiendo el orden de Mis Rutinas, te sugerimos iniciar con \"${suggestedCyclicRoutine.name}\"."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.List,
+                                label = "Ver catálogo",
+                                onClick = {
+                                    activeRoutine = suggestedCyclicRoutine
+                                    cyclicSuggestionDismissed = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TvRemoteActionButton(
+                                icon = Icons.Default.PlayArrow,
+                                label = "Iniciar ahora",
+                                isPrimary = true,
+                                onClick = {
+                                    cyclicSuggestionDismissed = true
+                                    onStartRoutine(suggestedCyclicRoutine)
+                                },
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .focusRequester(startSuggestedFocus)
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     if (showHistory) {
             TvWorkoutHistoryDialog(
@@ -488,6 +611,8 @@ private fun TvRoutinesCatalogVerticalContent(
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleTheme: () -> Unit = {},
+    onToggleMyRoutine: (Int) -> Unit = {},
+    onMoveMyRoutine: (Int, Int) -> Unit = { _, _ -> },
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -879,7 +1004,49 @@ private fun TvRoutinesCatalogVerticalContent(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val myStateV by TvTrainingRepository.myRoutinesState.collectAsState()
+                    val isInMyV = myStateV.routineIds.contains(routine.id)
+                    val myIdxV = myStateV.routineIds.indexOf(routine.id)
+                    val isMyFilterV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!routine.is_custom) {
+                            TvRemoteActionButton(
+                                icon = if (isInMyV) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                                label = if (isInMyV) "En Mis Rutinas" else "+ Mis Rutinas",
+                                contentColor = if (isInMyV) SuccessGreen else CianTech,
+                                compact = true,
+                                onClick = { onToggleMyRoutine(routine.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (isMyFilterV && myIdxV >= 0) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.KeyboardArrowUp,
+                                label = "Subir (#${myIdxV + 1})",
+                                compact = true,
+                                contentColor = CianTech,
+                                onClick = { if (myIdxV > 0) onMoveMyRoutine(routine.id, -1) },
+                                modifier = Modifier.weight(0.75f)
+                            )
+                            TvRemoteActionButton(
+                                icon = Icons.Default.KeyboardArrowDown,
+                                label = "Bajar",
+                                compact = true,
+                                contentColor = CianTech,
+                                onClick = { if (myIdxV < myStateV.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
+                                modifier = Modifier.weight(0.65f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     TvRemoteActionButton(
                         icon = Icons.Default.PlayArrow,
@@ -978,6 +1145,8 @@ private fun TvRoutinesCatalogHorizontalContent(
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleTheme: () -> Unit = {},
+    onToggleMyRoutine: (Int) -> Unit = {},
+    onMoveMyRoutine: (Int, Int) -> Unit = { _, _ -> },
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -1459,7 +1628,49 @@ private fun TvRoutinesCatalogHorizontalContent(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val myStateH by TvTrainingRepository.myRoutinesState.collectAsState()
+                        val isInMyH = myStateH.routineIds.contains(routine.id)
+                        val myIdxH = myStateH.routineIds.indexOf(routine.id)
+                        val isMyFilterH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!routine.is_custom) {
+                                TvRemoteActionButton(
+                                    icon = if (isInMyH) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                                    label = if (isInMyH) "En Mis Rutinas" else "+ Mis Rutinas",
+                                    contentColor = if (isInMyH) SuccessGreen else CianTech,
+                                    compact = true,
+                                    onClick = { onToggleMyRoutine(routine.id) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (isMyFilterH && myIdxH >= 0) {
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.KeyboardArrowUp,
+                                    label = "Subir (#${myIdxH + 1})",
+                                    compact = true,
+                                    contentColor = CianTech,
+                                    onClick = { if (myIdxH > 0) onMoveMyRoutine(routine.id, -1) },
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.KeyboardArrowDown,
+                                    label = "Bajar",
+                                    compact = true,
+                                    contentColor = CianTech,
+                                    onClick = { if (myIdxH < myStateH.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
+                                    modifier = Modifier.weight(0.7f)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         // Big Play / Start Workout on TV Button (ancho completo y prominente)
                         TvRemoteActionButton(
@@ -3009,6 +3220,7 @@ private fun formatTvDateTimeString(isoString: String?): String {
 @Composable
 private fun TvVisualThemePickerDialog(
     onNetworkModeChanged: () -> Unit = {},
+    onToggleCyclicRoutines: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -3018,6 +3230,8 @@ private fun TvVisualThemePickerDialog(
     val selectedTheme = TvThemeManager.selectedVisualTheme
     val autoStartEnabled by TvAutoStartManager.isAutoStartEnabled.collectAsState()
     val isInternetMode by TvApiClient.isInternetMode.collectAsState()
+    val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
+    val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
     val autoResumeMusicEnabled by TvMusicControlManager.autoResumeEnabled.collectAsState()
     val lastMusicSummary by TvMusicControlManager.lastSavedPlaybackSummary.collectAsState()
     var hasOverlayPermission by remember { mutableStateOf(TvAutoStartManager.canDrawOverlays(context)) }
@@ -3203,14 +3417,15 @@ private fun TvVisualThemePickerDialog(
                     }
                 }
 
+                // SECCIÓN 2: CONEXIÓN AL SERVIDOR (SOLO VISIBLE PARA USUARIOS TIPO DESARROLLADOR)
+                if (isDeveloper) {
                 HorizontalDivider(color = DarkBorder)
 
-                // SECCIÓN 2: CONEXIÓN AL SERVIDOR (INTERNET HTTPS vs RED LOCAL LAN)
                 Text(
-                    text = "CONEXIÓN AL SERVIDOR (INTERNET / LAN)",
+                    text = "CONEXIÓN AL SERVIDOR — MODO DESARROLLADOR",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
-                    color = TextMuted,
+                    color = CianTech,
                     letterSpacing = 0.8.sp
                 )
                 var isNetToggleFocused by remember { mutableStateOf(false) }
@@ -3284,6 +3499,96 @@ private fun TvVisualThemePickerDialog(
                                     isNetToggleFocused -> Color.White
                                     isInternetMode -> CianTech
                                     else -> WarningAmber
+                                },
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                }
+
+                HorizontalDivider(color = DarkBorder)
+
+                // SECCIÓN 2B: RUTINAS CÍCLICAS (PARA TODOS LOS USUARIOS)
+                Text(
+                    text = "RUTINAS CÍCLICAS",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                var isCyclicFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = { onToggleCyclicRoutines(!myRoutinesState.cyclicRoutinesEnabled) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isCyclicFocused -> KynectiaBlue
+                        myRoutinesState.cyclicRoutinesEnabled -> CianTech.copy(alpha = 0.16f)
+                        else -> DarkSurfaceVariant
+                    },
+                    border = BorderStroke(
+                        width = if (isCyclicFocused || myRoutinesState.cyclicRoutinesEnabled) 2.dp else 1.dp,
+                        color = when {
+                            isCyclicFocused -> Color.White
+                            myRoutinesState.cyclicRoutinesEnabled -> CianTech
+                            else -> DarkBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isCyclicFocused = it.isFocused }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Autorenew,
+                            contentDescription = null,
+                            tint = when {
+                                isCyclicFocused -> Color.White
+                                myRoutinesState.cyclicRoutinesEnabled -> CianTech
+                                else -> TextSecondary
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Rutinas cíclicas",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCyclicFocused) Color.White else TextPrimary,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Recuerda tu última rutina terminada y registrada y, al abrir o encender la TV, sugiere automáticamente la siguiente según el orden en Mis Rutinas.")
+                                    if (myRoutinesState.cyclicRoutinesEnabled && !myRoutinesState.suggestedNextRoutineName.isNullOrBlank()) {
+                                        append("\nSiguiente sugerida: #${myRoutinesState.suggestedNextPosition ?: 1} ${myRoutinesState.suggestedNextRoutineName}")
+                                    }
+                                },
+                                fontSize = 10.sp,
+                                color = if (isCyclicFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                isCyclicFocused -> Color.White.copy(alpha = 0.22f)
+                                myRoutinesState.cyclicRoutinesEnabled -> CianTech.copy(alpha = 0.22f)
+                                else -> DarkBorder.copy(alpha = 0.5f)
+                            }
+                        ) {
+                            Text(
+                                text = if (myRoutinesState.cyclicRoutinesEnabled) "ACTIVADO" else "DESACTIVADO",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = when {
+                                    isCyclicFocused -> Color.White
+                                    myRoutinesState.cyclicRoutinesEnabled -> CianTech
+                                    else -> TextMuted
                                 },
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )

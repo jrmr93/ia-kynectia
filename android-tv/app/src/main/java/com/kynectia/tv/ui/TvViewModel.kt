@@ -200,8 +200,47 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         if (!activeSessionId.isNullOrBlank() && !TvTrainingRepository.isLocalOnlyMode.value) {
             startSseStream(activeSessionId)
         }
+        val uid = TvSessionStorage.getSession()?.athleteId
+        viewModelScope.launch {
+            repository.refreshSyncAccountMeta(userId = uid, sessionId = activeSessionId)
+            repository.refreshMyRoutines(userId = uid)
+        }
         if (_uiState.value is TvUiState.RoutinesCatalog) {
             openRoutinesCatalog()
+        }
+    }
+
+    fun toggleRoutineInMyRoutines(routineId: Int) {
+        val uid = TvSessionStorage.getSession()?.athleteId
+        val currentlyIn = TvTrainingRepository.myRoutinesState.value.routineIds.contains(routineId)
+        viewModelScope.launch {
+            if (currentlyIn) {
+                repository.removeRoutineFromMyRoutines(uid, routineId)
+            } else {
+                repository.addRoutineToMyRoutines(uid, routineId)
+            }
+            val current = _uiState.value
+            if (current is TvUiState.RoutinesCatalog) {
+                openRoutinesCatalog(category = current.selectedCategory, difficulty = current.selectedDifficulty)
+            }
+        }
+    }
+
+    fun moveMyRoutine(routineId: Int, delta: Int) {
+        val uid = TvSessionStorage.getSession()?.athleteId
+        viewModelScope.launch {
+            repository.moveMyRoutine(uid, routineId, delta)
+            val current = _uiState.value
+            if (current is TvUiState.RoutinesCatalog) {
+                openRoutinesCatalog(category = current.selectedCategory, difficulty = current.selectedDifficulty)
+            }
+        }
+    }
+
+    fun setCyclicRoutinesEnabled(enabled: Boolean) {
+        val uid = TvSessionStorage.getSession()?.athleteId
+        viewModelScope.launch {
+            repository.setCyclicRoutinesEnabled(uid, enabled)
         }
     }
 
@@ -362,6 +401,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            if (!isLocalOnly) {
+                repository.refreshSyncAccountMeta(userId = saved?.athleteId, sessionId = saved?.sessionId)
+                repository.refreshMyRoutines(userId = saved?.athleteId)
+            }
             val routines = repository.getWorkouts(
                 difficultyLevel = difficulty,
                 category = category,
@@ -1020,6 +1063,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     sets = setsPayload
                 )
                 repository.finishWorkoutSession(req)
+                repository.refreshMyRoutines(userId = TvSessionStorage.getSession()?.athleteId)
             } catch (e: Exception) {
                 android.util.Log.e("TvViewModel", "Error al guardar sesión de TV en backend: ${e.message}")
             }

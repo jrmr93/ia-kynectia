@@ -18,6 +18,7 @@ export interface User {
   height_cm?: number;
   weight_kg?: number;
   fitness_goal?: string;
+  user_type?: 'atleta' | 'desarrollador';
   is_active: boolean;
   email_verified: boolean;
   active_plan_name?: string;

@@ -3,6 +3,7 @@ package com.kynectia.app.data.repository
 import android.content.Context
 import android.util.Log
 import com.kynectia.app.data.api.ApiClient
+import com.kynectia.app.data.api.KynectiaApiService
 import com.kynectia.app.data.api.MockDataProvider
 import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.local.ActiveSessionInfo
@@ -23,7 +24,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class TrainingRepository(private val context: Context) {
-    private val api = ApiClient.getService(context)
+    private val api: KynectiaApiService
+        get() = ApiClient.getService(context)
     private val sessionManager = SessionManager.getInstance(context)
     private val customStorage = CustomRoutinesStorage(context)
 
@@ -58,6 +60,17 @@ class TrainingRepository(private val context: Context) {
         private val _userSubscription = MutableStateFlow(UserSubscriptionEntitlements())
         val userSubscription: StateFlow<UserSubscriptionEntitlements> = _userSubscription.asStateFlow()
 
+        // Rol desarrollador y modo global de conexión administrado desde la web admin
+        private val _isDeveloperAccount = MutableStateFlow(false)
+        val isDeveloperAccount: StateFlow<Boolean> = _isDeveloperAccount.asStateFlow()
+
+        private val _globalAppConnectionMode = MutableStateFlow("internet")
+        val globalAppConnectionMode: StateFlow<String> = _globalAppConnectionMode.asStateFlow()
+
+        // Estado de Mis Rutinas (ordenadas) y Rutinas Cíclicas
+        private val _myRoutinesState = MutableStateFlow(MyRoutinesResponse())
+        val myRoutinesState: StateFlow<MyRoutinesResponse> = _myRoutinesState.asStateFlow()
+
         fun updateUserSubscription(sub: UserSubscriptionEntitlements?) {
             if (sub != null) {
                 _userSubscription.value = sub
@@ -71,11 +84,13 @@ class TrainingRepository(private val context: Context) {
 
     init {
         ActiveSessionManager.initialize(context)
+        _isDeveloperAccount.value = sessionManager.isDeveloper
         // Si el usuario inició sesión offline con token mock, inicializar en modo offline
         if (sessionManager.authToken?.startsWith("mock_") == true) {
             _isOfflineOrFallback.value = true
         }
         startRealtimeSyncLoop()
+        repositoryScope.launch { refreshMyRoutines() }
     }
 
     private fun startRealtimeSyncLoop() {
@@ -84,13 +99,27 @@ class TrainingRepository(private val context: Context) {
                 try {
                     val user = sessionManager.getUserProfile()
                     val userId = user?.id
-                    val res = withTimeoutOrNull(3000L) {
+                    val res = withTimeoutOrNull(4500L) {
                         api.getSyncStatus(userId = userId)
                     }
                     if (res?.success == true && res.data != null) {
                         val data = res.data
                         _isUserDeactivated.value = !data.isUserActive
                         _isOfflineOrFallback.value = false
+                        val isDev = data.isDeveloper || data.userType.equals("desarrollador", ignoreCase = true)
+                        _isDeveloperAccount.value = isDev
+                        if (sessionManager.isDeveloper != isDev) {
+                            sessionManager.isDeveloper = isDev
+                        }
+                        val remoteConnMode = if (data.appConnectionMode.equals("lan", ignoreCase = true)) "lan" else "internet"
+                        _globalAppConnectionMode.value = remoteConnMode
+                        // Para usuarios estándar (no desarrolladores), aplicar automáticamente la conexión configurada en Web Admin
+                        if (!isDev) {
+                            val desiredInternet = remoteConnMode == "internet"
+                            if (sessionManager.isInternetMode != desiredInternet) {
+                                sessionManager.isInternetMode = desiredInternet
+                            }
+                        }
                         if (data.subscription != null) {
                             _userSubscription.value = data.subscription
                         }
@@ -100,6 +129,12 @@ class TrainingRepository(private val context: Context) {
                                 uiThemeId = data.uiTheme,
                                 themeMode = data.themeMode
                             )
+                            val curMy = _myRoutinesState.value
+                            if (curMy.cyclicRoutinesEnabled != data.cyclicRoutinesEnabled ||
+                                curMy.lastCompletedRoutineId != data.lastCompletedRoutineId
+                            ) {
+                                refreshMyRoutines()
+                            }
                         }
 
                         if (data.routinesVersion > 0L) {
@@ -244,12 +279,16 @@ class TrainingRepository(private val context: Context) {
                 sessionManager.authToken = response.data.token
                 val profile = response.data.user ?: response.data.admin ?: UserProfile(email = email)
                 sessionManager.saveUserProfile(profile)
+                val isDev = profile.isDeveloper || profile.userType.equals("desarrollador", ignoreCase = true)
+                sessionManager.isDeveloper = isDev
+                _isDeveloperAccount.value = isDev
                 profile.subscription?.let { _userSubscription.value = it }
 
                 _isOfflineOrFallback.value = false
 
                 // Sincronizar inmediatamente datos reales de PostgreSQL
                 syncFromBackend()
+                refreshMyRoutines()
                 return@withContext true
             }
         } catch (e: Exception) {
@@ -378,7 +417,87 @@ class TrainingRepository(private val context: Context) {
             Log.w(TAG, "No se pudo guardar la sesión en backend: ${e.message}")
         } finally {
             ActiveSessionManager.clearSession()
+            refreshMyRoutines()
         }
+    }
+
+    suspend fun refreshMyRoutines(): MyRoutinesResponse = withContext(Dispatchers.IO) {
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: return@withContext _myRoutinesState.value
+            val res = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) { api.getMyRoutines(userId = userId) }
+            if (res?.success == true && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error consultando Mis Rutinas: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun addRoutineToMyRoutines(routineId: Int): MyRoutinesResponse = withContext(Dispatchers.IO) {
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: 1
+            val res = api.addMyRoutine(AddMyRoutineRequest(userId = userId, routineId = routineId))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error agregando rutina $routineId a Mis Rutinas: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun removeRoutineFromMyRoutines(routineId: Int): MyRoutinesResponse = withContext(Dispatchers.IO) {
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: 1
+            val res = api.removeMyRoutine(routineId = routineId, userId = userId)
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error quitando rutina $routineId de Mis Rutinas: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun moveMyRoutine(routineId: Int, delta: Int): MyRoutinesResponse = withContext(Dispatchers.IO) {
+        val currentIds = _myRoutinesState.value.routineIds.toMutableList()
+        val idx = currentIds.indexOf(routineId)
+        val targetIdx = idx + delta
+        if (idx < 0 || targetIdx !in currentIds.indices) return@withContext _myRoutinesState.value
+        val item = currentIds.removeAt(idx)
+        currentIds.add(targetIdx, item)
+        // Actualización optimista instantánea
+        _myRoutinesState.value = _myRoutinesState.value.copy(routineIds = currentIds)
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: 1
+            val res = api.reorderMyRoutines(ReorderMyRoutinesRequest(userId = userId, routineIds = currentIds))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error reordenando Mis Rutinas: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun setCyclicRoutinesEnabled(enabled: Boolean): MyRoutinesResponse = withContext(Dispatchers.IO) {
+        _myRoutinesState.value = _myRoutinesState.value.copy(cyclicRoutinesEnabled = enabled)
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: 1
+            val res = api.setCyclicRoutinesSetting(CyclicRoutinesSettingRequest(userId = userId, enabled = enabled))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error guardando rutinas cíclicas: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
     }
 
     suspend fun deleteWorkoutSession(sessionId: Int): Boolean = withContext(Dispatchers.IO) {

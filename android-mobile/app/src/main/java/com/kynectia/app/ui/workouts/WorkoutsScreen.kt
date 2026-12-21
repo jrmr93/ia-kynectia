@@ -51,6 +51,7 @@ fun WorkoutsScreen(
     var blockedRoutineAttempt by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var pendingRoutineToStart by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var planRestrictionMessage by remember { mutableStateOf<String?>(null) }
+    var dismissedCyclicBanner by remember { mutableStateOf(false) }
 
     val customRoutinesCount = remember(state.routines) { state.routines.count { it.is_custom } }
 
@@ -421,6 +422,100 @@ fun WorkoutsScreen(
                 }
             }
 
+            // Banner de sugerencia automática de Rutinas Cíclicas al abrir la app
+            val suggestedRoutine = state.suggestedNextRoutine
+            if (state.cyclicRoutinesEnabled && suggestedRoutine != null && !dismissedCyclicBanner && activeSession == null) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = HighlightCardBg,
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Autorenew,
+                                        contentDescription = null,
+                                        tint = CianTech,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "RUTINA CÍCLICA SUGERIDA (#${state.suggestedNextPosition ?: 1})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = CianTech,
+                                        letterSpacing = 0.7.sp
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { dismissedCyclicBanner = true },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Ocultar sugerencia",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = suggestedRoutine.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (!state.lastCompletedRoutineName.isNullOrBlank()) {
+                                    "Última registrada: ${state.lastCompletedRoutineName} • Toca continuar con esta rutina."
+                                } else {
+                                    "Primera rutina en tu orden de Mis Rutinas."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { attemptStartRoutine(suggestedRoutine) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Iniciar ahora", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.onShowOnlyCustomSelected() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.5f))
+                                ) {
+                                    Text("Ver orden", color = CianTech, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Buscador
             item {
                 OutlinedTextField(
@@ -613,9 +708,25 @@ fun WorkoutsScreen(
                 }
             } else {
                 items(state.routines) { routine ->
+                    val inMyRoutines = state.myRoutineIds.contains(routine.id)
+                    val myIdx = state.myRoutineIds.indexOf(routine.id)
+                    val showOrderControls = state.showOnlyCustom && myIdx >= 0
                     WorkoutRoutineCard(
                         routine = routine,
+                        isInMyRoutines = inMyRoutines,
+                        cyclePosition = if (showOrderControls) myIdx + 1 else null,
+                        canMoveUp = showOrderControls && myIdx > 0,
+                        canMoveDown = showOrderControls && myIdx < state.myRoutineIds.lastIndex,
                         onStartClick = { attemptStartRoutine(routine) },
+                        onToggleMyRoutines = if (!routine.is_custom) {
+                            { viewModel.toggleRoutineInMyRoutines(routine.id) }
+                        } else null,
+                        onMoveUp = if (showOrderControls) {
+                            { viewModel.moveMyRoutine(routine.id, -1) }
+                        } else null,
+                        onMoveDown = if (showOrderControls) {
+                            { viewModel.moveMyRoutine(routine.id, 1) }
+                        } else null,
                         onEditClick = if (routine.is_custom) { { onEditRoutine(routine.id) } } else null,
                         onDeleteClick = if (routine.is_custom) { { routineToDelete = routine } } else null,
                         onDuplicateClick = { viewModel.duplicateRoutine(routine) }
@@ -633,7 +744,14 @@ fun WorkoutsScreen(
 @Composable
 fun WorkoutRoutineCard(
     routine: WorkoutRoutine,
+    isInMyRoutines: Boolean = false,
+    cyclePosition: Int? = null,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
     onStartClick: () -> Unit,
+    onToggleMyRoutines: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
     onDuplicateClick: (() -> Unit)? = null
@@ -778,9 +896,83 @@ fun WorkoutRoutineCard(
                         }
                     }
 
-                    // Acciones de Editar / Eliminar si es personalizada
-                    if (routine.is_custom) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Acciones de orden (#1..N), Mis Rutinas y Editar/Eliminar
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (cyclePosition != null) {
+                            Surface(
+                                color = CianTech.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = "#$cyclePosition",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CianTech,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveUp?.invoke() },
+                                enabled = canMoveUp,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "Subir en Mis Rutinas",
+                                    tint = if (canMoveUp) CianTech else TextMuted.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveDown?.invoke() },
+                                enabled = canMoveDown,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Bajar en Mis Rutinas",
+                                    tint = if (canMoveDown) CianTech else TextMuted.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (onToggleMyRoutines != null) {
+                            Surface(
+                                onClick = onToggleMyRoutines,
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isInMyRoutines) SuccessGreen.copy(alpha = 0.16f) else DarkSurfaceVariant,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (isInMyRoutines) SuccessGreen else DarkBorder
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isInMyRoutines) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                                        contentDescription = if (isInMyRoutines) "En Mis Rutinas" else "Agregar a Mis Rutinas",
+                                        tint = if (isInMyRoutines) SuccessGreen else CianTech,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isInMyRoutines) "En Mis Rutinas" else "+ Mis Rutinas",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isInMyRoutines) SuccessGreen else TextPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        if (routine.is_custom) {
                             if (onEditClick != null) {
                                 IconButton(
                                     onClick = onEditClick,
@@ -807,18 +999,18 @@ fun WorkoutRoutineCard(
                                     )
                                 }
                             }
-                        }
-                    } else if (onDuplicateClick != null) {
-                        IconButton(
-                            onClick = onDuplicateClick,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.ContentCopy,
-                                contentDescription = "Duplicar y personalizar",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        } else if (onDuplicateClick != null) {
+                            IconButton(
+                                onClick = onDuplicateClick,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Duplicar y personalizar",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

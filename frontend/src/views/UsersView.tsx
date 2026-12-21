@@ -46,6 +46,7 @@ export const UsersView: React.FC = () => {
     heightCm: '',
     weightKg: '',
     fitnessGoal: 'hypertrophy',
+    userType: 'atleta' as 'atleta' | 'desarrollador',
     isActive: true,
   });
 
@@ -83,6 +84,7 @@ export const UsersView: React.FC = () => {
       heightCm: '',
       weightKg: '',
       fitnessGoal: 'hypertrophy',
+      userType: 'atleta',
       isActive: true,
     });
     setIsCreateOpen(true);
@@ -99,6 +101,7 @@ export const UsersView: React.FC = () => {
       heightCm: user.height_cm ? String(user.height_cm) : '',
       weightKg: user.weight_kg ? String(user.weight_kg) : '',
       fitnessGoal: user.fitness_goal || 'hypertrophy',
+      userType: user.user_type === 'desarrollador' ? 'desarrollador' : 'atleta',
       isActive: user.is_active,
     });
   };
@@ -123,6 +126,7 @@ export const UsersView: React.FC = () => {
         birthDate: formData.birthDate || undefined,
         gender: formData.gender,
         fitnessGoal: formData.fitnessGoal,
+        userType: formData.userType,
         isActive: formData.isActive,
       };
       if (formData.heightCm) payload.heightCm = parseFloat(formData.heightCm);
@@ -278,7 +282,14 @@ export const UsersView: React.FC = () => {
                         {u.full_name[0]?.toUpperCase()}
                       </div>
                       <div>
-                        <p style={{ fontWeight: 600, color: '#ffffff' }}>{u.full_name}</p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <p style={{ fontWeight: 600, color: '#ffffff' }}>{u.full_name}</p>
+                          {u.user_type === 'desarrollador' && (
+                            <span className="badge badge-purple" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
+                              Desarrollador
+                            </span>
+                          )}
+                        </div>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>ID: #{u.id}</span>
                       </div>
                     </div>
@@ -475,7 +486,7 @@ export const UsersView: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 0.9fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Objetivo de Fitness</label>
               <select
@@ -488,6 +499,17 @@ export const UsersView: React.FC = () => {
                 <option value="fat_loss">Pérdida de Grasa</option>
                 <option value="endurance">Resistencia Cardiovascular</option>
                 <option value="toning">Tonificación y Salud General</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Tipo de Usuario</label>
+              <select
+                className="form-select"
+                value={formData.userType}
+                onChange={(e) => setFormData({ ...formData, userType: e.target.value as 'atleta' | 'desarrollador' })}
+              >
+                <option value="atleta">Atleta</option>
+                <option value="desarrollador">Desarrollador (pruebas)</option>
               </select>
             </div>
             <div className="form-group">

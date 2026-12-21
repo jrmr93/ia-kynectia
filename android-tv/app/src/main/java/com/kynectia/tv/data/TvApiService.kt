@@ -70,6 +70,38 @@ interface TvApiService {
         @Body body: TvUpdateUserThemeRequest
     ): ApiResponse<TvUpdateUserThemeResponse>
 
+    @GET("sync/status")
+    suspend fun getSyncStatus(
+        @Query("userId") userId: Int? = null,
+        @Query("sessionId") sessionId: String? = null
+    ): ApiResponse<TvSyncStatusData>
+
+    @GET("workouts/user/my-routines")
+    suspend fun getMyRoutines(
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<TvMyRoutinesResponse>
+
+    @POST("workouts/user/my-routines")
+    suspend fun addMyRoutine(
+        @Body body: TvAddMyRoutineRequest
+    ): ApiResponse<TvMyRoutinesResponse>
+
+    @DELETE("workouts/user/my-routines/{routineId}")
+    suspend fun removeMyRoutine(
+        @Path("routineId") routineId: Int,
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<TvMyRoutinesResponse>
+
+    @PUT("workouts/user/my-routines/reorder")
+    suspend fun reorderMyRoutines(
+        @Body body: TvReorderMyRoutinesRequest
+    ): ApiResponse<TvMyRoutinesResponse>
+
+    @POST("workouts/user/cyclic-setting")
+    suspend fun setCyclicRoutinesSetting(
+        @Body body: TvCyclicRoutinesSettingRequest
+    ): ApiResponse<TvMyRoutinesResponse>
+
     @GET("workouts")
     suspend fun getWorkouts(
         @Query("search") search: String? = null,

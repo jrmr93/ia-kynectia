@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.kynectia.app.data.api.MockDataProvider
 import com.kynectia.app.data.local.ActiveSessionInfo
 import com.kynectia.app.data.local.ActiveSessionManager
+import com.kynectia.app.data.model.MyRoutinesResponse
 import com.kynectia.app.data.model.WorkoutRoutine
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
@@ -17,10 +18,16 @@ import kotlinx.coroutines.launch
 data class WorkoutsUiState(
     val isLoading: Boolean = false,
     val routines: List<WorkoutRoutine> = MockDataProvider.mockRoutines,
+    val allRoutines: List<WorkoutRoutine> = MockDataProvider.mockRoutines,
     val searchQuery: String = "",
     val selectedDifficulty: String? = null,
     val showOnlyCustom: Boolean = false,
     val customCount: Int = 0,
+    val myRoutineIds: List<Int> = emptyList(),
+    val cyclicRoutinesEnabled: Boolean = false,
+    val suggestedNextRoutine: WorkoutRoutine? = null,
+    val suggestedNextPosition: Int? = null,
+    val lastCompletedRoutineName: String? = null,
     val errorMessage: String? = null
 )
 
@@ -34,37 +41,116 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
     init {
         loadRoutines()
         viewModelScope.launch {
+            repository.refreshMyRoutines()
+        }
+        viewModelScope.launch {
             repository.cachedWorkoutsFlow.collect {
                 loadRoutines()
             }
+        }
+        viewModelScope.launch {
+            TrainingRepository.myRoutinesState.collect {
+                applyMyRoutinesState(it)
+            }
+        }
+    }
+
+    private fun applyMyRoutinesState(myState: MyRoutinesResponse) {
+        _uiState.update { current ->
+            val all = current.allRoutines
+            val byId = all.associateBy { it.id }
+            val orderedSaved = myState.routineIds.mapNotNull { byId[it] }
+            val localCustomNotInSaved = all.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+            val myRoutinesCombined = orderedSaved + localCustomNotInSaved
+
+            val displayList = if (current.showOnlyCustom) {
+                myRoutinesCombined
+            } else {
+                current.routines
+            }
+
+            val suggested = myState.suggestedNextRoutineId?.let { byId[it] }
+                ?: if (myState.cyclicRoutinesEnabled && myRoutinesCombined.isNotEmpty()) myRoutinesCombined.first() else null
+
+            current.copy(
+                routines = displayList,
+                customCount = myRoutinesCombined.size,
+                myRoutineIds = myState.routineIds,
+                cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
+                suggestedNextRoutine = suggested,
+                suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
+                lastCompletedRoutineName = myState.lastCompletedRoutineName
+            )
         }
     }
 
     fun loadRoutines() {
         viewModelScope.launch {
             try {
-                val customRoutines = repository.getCustomWorkouts()
+                val allUnfiltered = repository.getWorkouts()
                 val allList = repository.getWorkouts(
                     search = _uiState.value.searchQuery.ifBlank { null },
                     difficultyLevel = _uiState.value.selectedDifficulty
                 )
+                val myState = TrainingRepository.myRoutinesState.value
+                val byId = allUnfiltered.associateBy { it.id }
+                val orderedSaved = myState.routineIds.mapNotNull { byId[it] }
+                val localCustomNotInSaved = allUnfiltered.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+                val myRoutinesCombined = orderedSaved + localCustomNotInSaved
+
+                val query = _uiState.value.searchQuery.trim()
+                val filteredMyRoutines = if (query.isBlank()) {
+                    myRoutinesCombined
+                } else {
+                    myRoutinesCombined.filter {
+                        it.name.contains(query, ignoreCase = true) ||
+                            (it.description?.contains(query, ignoreCase = true) == true)
+                    }
+                }
 
                 val displayList = if (_uiState.value.showOnlyCustom) {
-                    allList.filter { it.is_custom }
+                    filteredMyRoutines
                 } else {
                     allList
                 }
+
+                val suggested = myState.suggestedNextRoutineId?.let { byId[it] }
+                    ?: if (myState.cyclicRoutinesEnabled && myRoutinesCombined.isNotEmpty()) myRoutinesCombined.first() else null
 
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         routines = displayList,
-                        customCount = customRoutines.size
+                        allRoutines = allUnfiltered,
+                        customCount = myRoutinesCombined.size,
+                        myRoutineIds = myState.routineIds,
+                        cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
+                        suggestedNextRoutine = suggested,
+                        suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
+                        lastCompletedRoutineName = myState.lastCompletedRoutineName
                     )
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message) }
             }
+        }
+    }
+
+    fun toggleRoutineInMyRoutines(routineId: Int) {
+        viewModelScope.launch {
+            if (_uiState.value.myRoutineIds.contains(routineId)) {
+                repository.removeRoutineFromMyRoutines(routineId)
+            } else {
+                repository.addRoutineToMyRoutines(routineId)
+            }
+            loadRoutines()
+        }
+    }
+
+    fun moveMyRoutine(routineId: Int, delta: Int) {
+        viewModelScope.launch {
+            repository.moveMyRoutine(routineId, delta)
+            loadRoutines()
         }
     }
 

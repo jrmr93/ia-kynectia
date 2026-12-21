@@ -15,6 +15,7 @@ const createUserSchema = z.object({
   heightCm: z.number().positive().optional(),
   weightKg: z.number().positive().optional(),
   fitnessGoal: z.string().optional(),
+  userType: z.enum(['atleta', 'desarrollador']).optional(),
   isActive: z.boolean().optional(),
   emailVerified: z.boolean().optional(),
 });

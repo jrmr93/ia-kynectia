@@ -23,7 +23,7 @@ export class AuthService {
     if (rows.length === 0) {
       // Intentar login como usuario atleta de la plataforma
       const userQuery = `
-        SELECT u.id, u.full_name, u.email, u.phone, u.fitness_goal, u.height_cm, u.weight_kg, u.is_active,
+        SELECT u.id, u.full_name, u.email, u.phone, u.fitness_goal, u.height_cm, u.weight_kg, u.user_type, u.is_active,
                (SELECT p.name FROM user_subscriptions s
                 JOIN plans p ON s.plan_id = p.id
                 WHERE s.user_id = u.id AND s.status = 'active'
@@ -53,6 +53,8 @@ export class AuthService {
             fitnessGoal: user.fitness_goal,
             heightCm: user.height_cm ? parseFloat(user.height_cm) : null,
             weightKg: user.weight_kg ? parseFloat(user.weight_kg) : null,
+            userType: user.user_type || 'atleta',
+            isDeveloper: (user.user_type || 'atleta') === 'desarrollador',
             planName: subscription.planName,
             billingCycle: subscription.billingCycle,
             badgeTier: subscription.badgeTier,

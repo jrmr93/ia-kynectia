@@ -146,5 +146,31 @@ interface KynectiaApiService {
         @Query("page") page: Int = 1,
         @Query("limit") limit: Int = 200
     ): ApiResponse<List<WorkoutHistoryItem>>
+
+    @GET("workouts/user/my-routines")
+    suspend fun getMyRoutines(
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<MyRoutinesResponse>
+
+    @POST("workouts/user/my-routines")
+    suspend fun addMyRoutine(
+        @Body body: AddMyRoutineRequest
+    ): ApiResponse<MyRoutinesResponse>
+
+    @DELETE("workouts/user/my-routines/{routineId}")
+    suspend fun removeMyRoutine(
+        @Path("routineId") routineId: Int,
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<MyRoutinesResponse>
+
+    @PUT("workouts/user/my-routines/reorder")
+    suspend fun reorderMyRoutines(
+        @Body body: ReorderMyRoutinesRequest
+    ): ApiResponse<MyRoutinesResponse>
+
+    @POST("workouts/user/cyclic-setting")
+    suspend fun setCyclicRoutinesSetting(
+        @Body body: CyclicRoutinesSettingRequest
+    ): ApiResponse<MyRoutinesResponse>
 }
 

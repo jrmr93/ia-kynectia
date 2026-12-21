@@ -43,7 +43,7 @@ export class UsersService {
 
     const query = `
       SELECT u.id, u.full_name, u.email, u.phone, u.avatar_url, u.birth_date,
-             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.is_active,
+             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.user_type, u.is_active,
              u.email_verified, u.created_at, u.updated_at,
              (SELECT p.name FROM user_subscriptions s
               JOIN plans p ON s.plan_id = p.id
@@ -70,7 +70,7 @@ export class UsersService {
   static async getById(id: number) {
     const userQuery = `
       SELECT u.id, u.full_name, u.email, u.phone, u.avatar_url, u.birth_date,
-             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.is_active,
+             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.user_type, u.is_active,
              u.email_verified, u.created_at, u.updated_at
       FROM users u
       WHERE u.id = $1 AND u.deleted_at IS NULL;
@@ -99,8 +99,8 @@ export class UsersService {
   static async create(data: any, adminId?: number, adminEmail?: string) {
     const query = `
       INSERT INTO users (
-        full_name, email, phone, birth_date, gender, height_cm, weight_kg, fitness_goal, is_active, email_verified
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        full_name, email, phone, birth_date, gender, height_cm, weight_kg, fitness_goal, user_type, is_active, email_verified
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING *;
     `;
     const values = [
@@ -112,6 +112,7 @@ export class UsersService {
       data.heightCm || null,
       data.weightKg || null,
       data.fitnessGoal || null,
+      data.userType || 'atleta',
       data.isActive !== undefined ? data.isActive : true,
       data.emailVerified !== undefined ? data.emailVerified : false,
     ];
@@ -145,9 +146,10 @@ export class UsersService {
           height_cm = COALESCE($6, height_cm),
           weight_kg = COALESCE($7, weight_kg),
           fitness_goal = COALESCE($8, fitness_goal),
-          is_active = COALESCE($9, is_active),
-          email_verified = COALESCE($10, email_verified)
-      WHERE id = $11 AND deleted_at IS NULL
+          user_type = COALESCE($9, user_type),
+          is_active = COALESCE($10, is_active),
+          email_verified = COALESCE($11, email_verified)
+      WHERE id = $12 AND deleted_at IS NULL
       RETURNING *;
     `;
     const values = [
@@ -159,6 +161,7 @@ export class UsersService {
       data.heightCm,
       data.weightKg,
       data.fitnessGoal,
+      data.userType,
       data.isActive,
       data.emailVerified,
       id,

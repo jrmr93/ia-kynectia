@@ -6,8 +6,21 @@ import { sendError, sendSuccess } from '../../utils/response';
 import { syncManager } from '../../utils/syncManager';
 import { TvService } from '../tv/tv.routes';
 import { PlansService } from '../plans/plans.service';
+import { requireAuth } from '../../middleware/auth';
 
 const router = Router();
+
+async function getGlobalAppConnectionMode(): Promise<'internet' | 'lan'> {
+  try {
+    const { rows } = await pool.query(
+      "SELECT setting_value FROM app_settings WHERE setting_key = 'app_connection_mode' LIMIT 1;"
+    );
+    const val = rows[0]?.setting_value?.toLowerCase();
+    return val === 'lan' ? 'lan' : 'internet';
+  } catch {
+    return 'internet';
+  }
+}
 
 router.get('/status', async (req: Request, res: Response) => {
   try {
@@ -38,13 +51,21 @@ router.get('/status', async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Consultar estado, suscripción/permisos y tema visual de la cuenta en tiempo real en PostgreSQL
+    // 3. Consultar estado, suscripción/permisos, rol desarrollador, tema visual y rutinas cíclicas en PostgreSQL
     let subscription: any = null;
     let uiTheme = 'default';
     let themeMode = 'dark';
+    let userType = 'atleta';
+    let cyclicRoutinesEnabled = false;
+    let lastCompletedRoutineId: number | null = null;
+    let lastCompletedRoutineName: string | null = null;
+    const appConnectionMode = await getGlobalAppConnectionMode();
+
     if (checkedUserId && !isNaN(checkedUserId)) {
       const { rows } = await pool.query(
-        'SELECT id, is_active, ui_theme, theme_mode FROM users WHERE id = $1 AND deleted_at IS NULL;',
+        `SELECT id, is_active, ui_theme, theme_mode, user_type,
+                cyclic_routines_enabled, last_completed_routine_id, last_completed_routine_name
+         FROM users WHERE id = $1 AND deleted_at IS NULL;`,
         [checkedUserId]
       );
       if (rows.length === 0 || rows[0].is_active === false) {
@@ -53,6 +74,10 @@ router.get('/status', async (req: Request, res: Response) => {
         isUserActive = true;
         uiTheme = rows[0].ui_theme || 'default';
         themeMode = rows[0].theme_mode || 'dark';
+        userType = rows[0].user_type || 'atleta';
+        cyclicRoutinesEnabled = Boolean(rows[0].cyclic_routines_enabled);
+        lastCompletedRoutineId = rows[0].last_completed_routine_id ?? null;
+        lastCompletedRoutineName = rows[0].last_completed_routine_name ?? null;
       }
       subscription = await PlansService.getUserSubscriptionEntitlements(checkedUserId);
     }
@@ -66,6 +91,12 @@ router.get('/status', async (req: Request, res: Response) => {
         subscription,
         uiTheme,
         themeMode,
+        userType,
+        isDeveloper: userType === 'desarrollador',
+        appConnectionMode,
+        cyclicRoutinesEnabled,
+        lastCompletedRoutineId,
+        lastCompletedRoutineName,
         serverTime: Date.now(),
       },
       'Estado de sincronización y usuario obtenido.'
@@ -78,10 +109,56 @@ router.get('/status', async (req: Request, res: Response) => {
         isUserActive: true,
         uiTheme: 'default',
         themeMode: 'dark',
+        userType: 'atleta',
+        isDeveloper: false,
+        appConnectionMode: 'internet',
+        cyclicRoutinesEnabled: false,
+        lastCompletedRoutineId: null,
+        lastCompletedRoutineName: null,
         serverTime: Date.now(),
       },
       'Estado devuelto con valores por defecto.'
     );
+  }
+});
+
+/**
+ * GET /api/v1/sync/connection-mode
+ * Obtiene el modo de conexión global configurado para las apps móviles y TV ('internet' | 'lan').
+ */
+router.get('/connection-mode', async (_req: Request, res: Response) => {
+  try {
+    const mode = await getGlobalAppConnectionMode();
+    sendSuccess(res, { mode }, 'Modo de conexión global obtenido.');
+  } catch (err: any) {
+    sendError(res, err?.message || 'Error consultando modo de conexión.', 500);
+  }
+});
+
+/**
+ * PUT /api/v1/sync/connection-mode
+ * Actualiza el modo de conexión global de las apps desde el panel web administrador ('internet' | 'lan').
+ */
+router.put('/connection-mode', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const raw = String(req.body?.mode || '').trim().toLowerCase();
+    if (raw !== 'internet' && raw !== 'lan') {
+      sendError(res, "El modo debe ser 'internet' o 'lan'.", 400);
+      return;
+    }
+    await pool.query(
+      `INSERT INTO app_settings (setting_key, setting_value, updated_at)
+       VALUES ('app_connection_mode', $1, NOW())
+       ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW();`,
+      [raw]
+    );
+    sendSuccess(
+      res,
+      { mode: raw },
+      `Modo de conexión de las apps actualizado a ${raw === 'internet' ? 'Internet (HTTPS)' : 'Red Local (LAN)'}.`
+    );
+  } catch (err: any) {
+    sendError(res, err?.message || 'Error guardando modo de conexión.', 500);
   }
 });
 

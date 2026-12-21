@@ -531,8 +531,153 @@ export class WorkoutsService {
         }
       }
 
+      // Recordar última rutina terminada y registrada para la sugerencia de Rutinas Cíclicas
+      const completedRoutineId = sessionRecord.routine_id ?? dto.routineId ?? null;
+      const completedRoutineName = sessionRecord.routine_name ?? dto.routineName ?? null;
+      if (completedRoutineId || completedRoutineName) {
+        await client.query(
+          `UPDATE users
+           SET last_completed_routine_id = COALESCE($1, last_completed_routine_id),
+               last_completed_routine_name = COALESCE($2, last_completed_routine_name),
+               updated_at = NOW()
+           WHERE id = $3;`,
+          [completedRoutineId, completedRoutineName, userId]
+        );
+      }
+
       return sessionRecord;
     });
+  }
+
+  // =========================================================================
+  // MIS RUTINAS (LISTA ORDENADA DEL USUARIO) Y RUTINAS CÍCLICAS
+  // =========================================================================
+
+  static async getMyRoutines(userId: number) {
+    const { rows: userRows } = await pool.query(
+      `SELECT cyclic_routines_enabled, last_completed_routine_id, last_completed_routine_name
+       FROM users WHERE id = $1 AND deleted_at IS NULL;`,
+      [userId]
+    );
+    const userRow = userRows[0] || {};
+    const cyclicRoutinesEnabled = Boolean(userRow.cyclic_routines_enabled);
+    const lastCompletedRoutineId: number | null = userRow.last_completed_routine_id ?? null;
+    const lastCompletedRoutineName: string | null = userRow.last_completed_routine_name ?? null;
+
+    const { rows: myRows } = await pool.query(
+      `SELECT umr.routine_id, umr.sort_order, umr.added_at, wr.name AS routine_name
+       FROM user_my_routines umr
+       JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
+       WHERE umr.user_id = $1
+       ORDER BY umr.sort_order ASC, umr.added_at ASC, umr.id ASC;`,
+      [userId]
+    );
+
+    const routineIds: number[] = myRows.map((r: any) => Number(r.routine_id));
+    const items = myRows.map((r: any, idx: number) => ({
+      routineId: Number(r.routine_id),
+      routineName: r.routine_name,
+      sortOrder: idx,
+      addedAt: r.added_at,
+    }));
+
+    let suggestedNextRoutineId: number | null = null;
+    let suggestedNextRoutineName: string | null = null;
+    let suggestedNextPosition: number | null = null;
+
+    if (items.length > 0) {
+      let nextIdx = 0;
+      if (lastCompletedRoutineId !== null) {
+        const lastIdx = items.findIndex((it: any) => it.routineId === lastCompletedRoutineId);
+        if (lastIdx >= 0) {
+          nextIdx = (lastIdx + 1) % items.length;
+        }
+      } else if (lastCompletedRoutineName) {
+        const lastIdx = items.findIndex(
+          (it: any) => it.routineName.toLowerCase() === lastCompletedRoutineName.toLowerCase()
+        );
+        if (lastIdx >= 0) {
+          nextIdx = (lastIdx + 1) % items.length;
+        }
+      }
+      suggestedNextRoutineId = items[nextIdx].routineId;
+      suggestedNextRoutineName = items[nextIdx].routineName;
+      suggestedNextPosition = nextIdx + 1;
+    }
+
+    return {
+      routineIds,
+      items,
+      cyclicRoutinesEnabled,
+      lastCompletedRoutineId,
+      lastCompletedRoutineName,
+      suggestedNextRoutineId,
+      suggestedNextRoutineName,
+      suggestedNextPosition,
+    };
+  }
+
+  static async addMyRoutine(userId: number, routineId: number) {
+    const { rows: exists } = await pool.query(
+      'SELECT id FROM workout_routines WHERE id = $1 AND deleted_at IS NULL;',
+      [routineId]
+    );
+    if (exists.length === 0) {
+      throw { statusCode: 404, message: 'Rutina no encontrada.' };
+    }
+
+    const { rows: maxRows } = await pool.query(
+      'SELECT COALESCE(MAX(sort_order), -1)::int AS max_order FROM user_my_routines WHERE user_id = $1;',
+      [userId]
+    );
+    const nextOrder = (maxRows[0]?.max_order ?? -1) + 1;
+
+    await pool.query(
+      `INSERT INTO user_my_routines (user_id, routine_id, sort_order, added_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (user_id, routine_id) DO NOTHING;`,
+      [userId, routineId, nextOrder]
+    );
+
+    return this.getMyRoutines(userId);
+  }
+
+  static async removeMyRoutine(userId: number, routineId: number) {
+    await pool.query(
+      'DELETE FROM user_my_routines WHERE user_id = $1 AND routine_id = $2;',
+      [userId, routineId]
+    );
+    // Re-normalizar sort_order contiguo
+    const { rows } = await pool.query(
+      'SELECT id FROM user_my_routines WHERE user_id = $1 ORDER BY sort_order ASC, added_at ASC, id ASC;',
+      [userId]
+    );
+    for (let i = 0; i < rows.length; i++) {
+      await pool.query('UPDATE user_my_routines SET sort_order = $1 WHERE id = $2;', [i, rows[i].id]);
+    }
+    return this.getMyRoutines(userId);
+  }
+
+  static async reorderMyRoutines(userId: number, routineIds: number[]) {
+    await withTransaction(async (client) => {
+      for (let i = 0; i < routineIds.length; i++) {
+        await client.query(
+          `INSERT INTO user_my_routines (user_id, routine_id, sort_order, added_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (user_id, routine_id) DO UPDATE SET sort_order = EXCLUDED.sort_order;`,
+          [userId, routineIds[i], i]
+        );
+      }
+    });
+    return this.getMyRoutines(userId);
+  }
+
+  static async setCyclicRoutinesSetting(userId: number, enabled: boolean) {
+    await pool.query(
+      'UPDATE users SET cyclic_routines_enabled = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL;',
+      [enabled, userId]
+    );
+    return this.getMyRoutines(userId);
   }
 
   static async deleteSession(sessionId: number, userId: number, isAdmin: boolean = false) {

@@ -46,6 +46,11 @@ router.post('/sessions/cancel', WorkoutsController.cancelSession);
 router.delete('/sessions/:id', WorkoutsController.deleteSession);
 router.get('/user/last-performance', WorkoutsController.getLastExerciseLogs);
 router.get('/user/history', WorkoutsController.getUserHistory);
+router.get('/user/my-routines', WorkoutsController.getMyRoutines);
+router.post('/user/my-routines', WorkoutsController.addMyRoutine);
+router.put('/user/my-routines/reorder', WorkoutsController.reorderMyRoutines);
+router.delete('/user/my-routines/:routineId', WorkoutsController.removeMyRoutine);
+router.post('/user/cyclic-setting', WorkoutsController.setCyclicRoutinesSetting);
 router.get('/admin/sessions', WorkoutsController.getAllSessionsAdmin);
 
 router.get('/:id', WorkoutsController.getById);

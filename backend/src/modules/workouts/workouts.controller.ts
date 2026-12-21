@@ -76,6 +76,65 @@ export class WorkoutsController {
     }
   }
 
+  static async getMyRoutines(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const result = await WorkoutsService.getMyRoutines(userId);
+      sendSuccess(res, result, 'Lista ordenada de Mis Rutinas obtenida.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async addMyRoutine(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const routineId = Number(req.body?.routineId);
+      if (!routineId || Number.isNaN(routineId) || routineId <= 0) {
+        throw { statusCode: 400, message: 'routineId válido requerido.' };
+      }
+      const result = await WorkoutsService.addMyRoutine(userId, routineId);
+      sendSuccess(res, result, 'Rutina agregada a Mis Rutinas.', 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async removeMyRoutine(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const routineId = parseIdParam(req.params.routineId);
+      const result = await WorkoutsService.removeMyRoutine(userId, routineId);
+      sendSuccess(res, result, 'Rutina quitada de Mis Rutinas.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async reorderMyRoutines(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const routineIds: number[] = Array.isArray(req.body?.routineIds)
+        ? req.body.routineIds.map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [];
+      const result = await WorkoutsService.reorderMyRoutines(userId, routineIds);
+      sendSuccess(res, result, 'Orden de Mis Rutinas actualizado.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async setCyclicRoutinesSetting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const enabled = Boolean(req.body?.enabled);
+      const result = await WorkoutsService.setCyclicRoutinesSetting(userId, enabled);
+      sendSuccess(res, result, 'Configuración de rutinas cíclicas actualizada.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getAllSessionsAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { page, limit, userId, status, search, date, month } = req.query;

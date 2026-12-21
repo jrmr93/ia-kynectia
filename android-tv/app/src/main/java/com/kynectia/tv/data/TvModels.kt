@@ -410,6 +410,59 @@ data class TvSaveExerciseThumbnailRequest(
 )
 
 @Serializable
+data class TvSyncStatusData(
+    val isUserActive: Boolean = true,
+    val checkedUserId: Int? = null,
+    val subscription: TvUserSubscriptionEntitlements? = null,
+    val uiTheme: String? = null,
+    val themeMode: String? = null,
+    val userType: String = "atleta",
+    val isDeveloper: Boolean = false,
+    val appConnectionMode: String = "internet",
+    val cyclicRoutinesEnabled: Boolean = false,
+    val lastCompletedRoutineId: Int? = null,
+    val lastCompletedRoutineName: String? = null
+)
+
+@Serializable
+data class TvMyRoutineOrderItem(
+    val routineId: Int,
+    val routineName: String = "",
+    val sortOrder: Int = 0,
+    val addedAt: String? = null
+)
+
+@Serializable
+data class TvMyRoutinesResponse(
+    val routineIds: List<Int> = emptyList(),
+    val items: List<TvMyRoutineOrderItem> = emptyList(),
+    val cyclicRoutinesEnabled: Boolean = false,
+    val lastCompletedRoutineId: Int? = null,
+    val lastCompletedRoutineName: String? = null,
+    val suggestedNextRoutineId: Int? = null,
+    val suggestedNextRoutineName: String? = null,
+    val suggestedNextPosition: Int? = null
+)
+
+@Serializable
+data class TvAddMyRoutineRequest(
+    val userId: Int? = null,
+    val routineId: Int
+)
+
+@Serializable
+data class TvReorderMyRoutinesRequest(
+    val userId: Int? = null,
+    val routineIds: List<Int>
+)
+
+@Serializable
+data class TvCyclicRoutinesSettingRequest(
+    val userId: Int? = null,
+    val enabled: Boolean
+)
+
+@Serializable
 data class TvSaveExerciseThumbnailResponse(
     val exerciseId: Int,
     val demoImageUrl: String,

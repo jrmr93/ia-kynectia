@@ -116,6 +116,8 @@ data class UserProfile(
     val fitnessGoal: String? = "Hipertrofia y Resistencia",
     val heightCm: Double? = 178.0,
     val weightKg: Double? = 76.5,
+    val userType: String = "atleta",
+    val isDeveloper: Boolean = false,
     val planName: String? = null,
     val badgeTier: String? = null,
     val subscription: UserSubscriptionEntitlements? = null
@@ -298,7 +300,51 @@ data class SyncStatusData(
     val subscription: UserSubscriptionEntitlements? = null,
     val uiTheme: String? = null,
     val themeMode: String? = null,
+    val userType: String = "atleta",
+    val isDeveloper: Boolean = false,
+    val appConnectionMode: String = "internet",
+    val cyclicRoutinesEnabled: Boolean = false,
+    val lastCompletedRoutineId: Int? = null,
+    val lastCompletedRoutineName: String? = null,
     val serverTime: Long = 0L
+)
+
+@Serializable
+data class MyRoutineOrderItem(
+    val routineId: Int,
+    val routineName: String = "",
+    val sortOrder: Int = 0,
+    val addedAt: String? = null
+)
+
+@Serializable
+data class MyRoutinesResponse(
+    val routineIds: List<Int> = emptyList(),
+    val items: List<MyRoutineOrderItem> = emptyList(),
+    val cyclicRoutinesEnabled: Boolean = false,
+    val lastCompletedRoutineId: Int? = null,
+    val lastCompletedRoutineName: String? = null,
+    val suggestedNextRoutineId: Int? = null,
+    val suggestedNextRoutineName: String? = null,
+    val suggestedNextPosition: Int? = null
+)
+
+@Serializable
+data class AddMyRoutineRequest(
+    val userId: Int? = null,
+    val routineId: Int
+)
+
+@Serializable
+data class ReorderMyRoutinesRequest(
+    val userId: Int? = null,
+    val routineIds: List<Int>
+)
+
+@Serializable
+data class CyclicRoutinesSettingRequest(
+    val userId: Int? = null,
+    val enabled: Boolean
 )
 
 @Serializable

@@ -15,6 +15,7 @@ class SessionManager(context: Context) {
     companion object {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_USE_INTERNET = "use_internet_connection"
+        private const val KEY_IS_DEVELOPER = "is_developer_user"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_PROFILE = "user_profile"
 
@@ -80,6 +81,12 @@ class SessionManager(context: Context) {
             ApiClient.reset()
         }
 
+    var isDeveloper: Boolean
+        get() = prefs.getBoolean(KEY_IS_DEVELOPER, getUserProfile().let { it.isDeveloper || it.userType.equals("desarrollador", ignoreCase = true) })
+        set(value) {
+            prefs.edit().putBoolean(KEY_IS_DEVELOPER, value).apply()
+        }
+
     var authToken: String?
         get() = prefs.getString(KEY_AUTH_TOKEN, null)
         set(value) {
@@ -108,6 +115,6 @@ class SessionManager(context: Context) {
     }
 
     fun clearSession() {
-        prefs.edit().remove(KEY_AUTH_TOKEN).remove(KEY_USER_PROFILE).apply()
+        prefs.edit().remove(KEY_AUTH_TOKEN).remove(KEY_USER_PROFILE).remove(KEY_IS_DEVELOPER).apply()
     }
 }

@@ -11,7 +11,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class TvTrainingRepository(private val context: Context) {
-    private val api = TvApiClient.getService()
+    private val api: TvApiService
+        get() = TvApiClient.getService()
 
     private val _cachedWorkouts: MutableStateFlow<List<WorkoutRoutine>>
     val cachedWorkouts: StateFlow<List<WorkoutRoutine>>
@@ -47,6 +48,15 @@ class TvTrainingRepository(private val context: Context) {
 
         private val _userSubscription = MutableStateFlow(TvUserSubscriptionEntitlements())
         val userSubscription: StateFlow<TvUserSubscriptionEntitlements> = _userSubscription.asStateFlow()
+
+        private val _isDeveloperAccount = MutableStateFlow(false)
+        val isDeveloperAccount: StateFlow<Boolean> = _isDeveloperAccount.asStateFlow()
+
+        private val _globalAppConnectionMode = MutableStateFlow("internet")
+        val globalAppConnectionMode: StateFlow<String> = _globalAppConnectionMode.asStateFlow()
+
+        private val _myRoutinesState = MutableStateFlow(TvMyRoutinesResponse())
+        val myRoutinesState: StateFlow<TvMyRoutinesResponse> = _myRoutinesState.asStateFlow()
 
         fun updateUserSubscription(sub: TvUserSubscriptionEntitlements?) {
             if (sub != null) {
@@ -236,8 +246,9 @@ class TvTrainingRepository(private val context: Context) {
             _cachedWorkouts.value = persisted
         } else {
             try {
+                val apiCategory = if (category.equals("Mis Rutinas", ignoreCase = true)) null else category
                 val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
-                    api.getWorkouts(search = search, difficultyLevel = difficultyLevel, category = category)
+                    api.getWorkouts(search = search, difficultyLevel = difficultyLevel, category = apiCategory)
                 }
                 if (response?.success == true && response.data != null) {
                     val customOnly = _cachedWorkouts.value.filter { it.is_custom }
@@ -277,7 +288,11 @@ class TvTrainingRepository(private val context: Context) {
         }
         if (!category.isNullOrBlank() && !category.equals("Todas", ignoreCase = true)) {
             if (category.equals("Mis Rutinas", ignoreCase = true)) {
-                list = list.filter { it.is_custom }
+                val myIds = _myRoutinesState.value.routineIds
+                val byId = list.associateBy { it.id }
+                val orderedSaved = myIds.mapNotNull { byId[it] }
+                val localCustom = list.filter { it.is_custom && !myIds.contains(it.id) }
+                list = orderedSaved + localCustom
             } else {
                 list = list.filter {
                     it.category.contains(category, ignoreCase = true) ||
@@ -286,6 +301,113 @@ class TvTrainingRepository(private val context: Context) {
             }
         }
         return@withContext list
+    }
+
+    suspend fun refreshSyncAccountMeta(userId: Int?, sessionId: String? = null) = withContext(Dispatchers.IO) {
+        if (_isLocalOnlyMode.value) return@withContext
+        try {
+            val res = withTimeoutOrNull(4500L) {
+                api.getSyncStatus(userId = userId, sessionId = sessionId)
+            }
+            if (res?.success == true && res.data != null) {
+                val data = res.data
+                val isDev = data.isDeveloper || data.userType.equals("desarrollador", ignoreCase = true)
+                _isDeveloperAccount.value = isDev
+                val remoteMode = if (data.appConnectionMode.equals("lan", ignoreCase = true)) "lan" else "internet"
+                _globalAppConnectionMode.value = remoteMode
+                // Para usuarios estándar (no desarrolladores), aplicar automáticamente la conexión configurada en Web Admin
+                if (!isDev) {
+                    val desiredInternet = remoteMode == "internet"
+                    if (TvApiClient.isInternetMode.value != desiredInternet) {
+                        TvApiClient.setInternetMode(context, desiredInternet)
+                    }
+                }
+                if (data.subscription != null) {
+                    _userSubscription.value = data.subscription
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo consultar sync/status en TV: ${e.message}")
+        }
+    }
+
+    suspend fun refreshMyRoutines(userId: Int?): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
+        if (_isLocalOnlyMode.value) return@withContext _myRoutinesState.value
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        try {
+            val res = withTimeoutOrNull(4500L) { api.getMyRoutines(userId = uid) }
+            if (res?.success == true && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error consultando Mis Rutinas en TV: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun addRoutineToMyRoutines(userId: Int?, routineId: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        try {
+            val res = api.addMyRoutine(TvAddMyRoutineRequest(userId = uid, routineId = routineId))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error agregando rutina $routineId a Mis Rutinas TV: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun removeRoutineFromMyRoutines(userId: Int?, routineId: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        try {
+            val res = api.removeMyRoutine(routineId = routineId, userId = uid)
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error quitando rutina $routineId de Mis Rutinas TV: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun moveMyRoutine(userId: Int?, routineId: Int, delta: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val currentIds = _myRoutinesState.value.routineIds.toMutableList()
+        val idx = currentIds.indexOf(routineId)
+        val targetIdx = idx + delta
+        if (idx < 0 || targetIdx !in currentIds.indices) return@withContext _myRoutinesState.value
+        val moved = currentIds.removeAt(idx)
+        currentIds.add(targetIdx, moved)
+        _myRoutinesState.value = _myRoutinesState.value.copy(routineIds = currentIds)
+        try {
+            val res = api.reorderMyRoutines(TvReorderMyRoutinesRequest(userId = uid, routineIds = currentIds))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error reordenando Mis Rutinas TV: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
+    }
+
+    suspend fun setCyclicRoutinesEnabled(userId: Int?, enabled: Boolean): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        _myRoutinesState.value = _myRoutinesState.value.copy(cyclicRoutinesEnabled = enabled)
+        try {
+            val res = api.setCyclicRoutinesSetting(TvCyclicRoutinesSettingRequest(userId = uid, enabled = enabled))
+            if (res.success && res.data != null) {
+                _myRoutinesState.value = res.data
+                return@withContext res.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error actualizando rutinas cíclicas TV: ${e.message}")
+        }
+        return@withContext _myRoutinesState.value
     }
 
     suspend fun getExercises(localOnly: Boolean = _isLocalOnlyMode.value): List<Exercise> = withContext(Dispatchers.IO) {

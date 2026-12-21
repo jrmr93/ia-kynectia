@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.*
@@ -44,7 +45,10 @@ fun SettingsScreen(
 
     val userProfile = remember { sessionManager.getUserProfile() }
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
+    val isDeveloper by TrainingRepository.isDeveloperAccount.collectAsState()
+    val myRoutinesState by TrainingRepository.myRoutinesState.collectAsState()
     val context = LocalContext.current
+    val repository = remember { TrainingRepository(context.applicationContext) }
 
     Scaffold(
         topBar = {
@@ -106,12 +110,32 @@ fun SettingsScreen(
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
-                            Text(
-                                text = userProfile.fullName ?: "Atleta Kynectia",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = userProfile.fullName ?: "Atleta Kynectia",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                if (isDeveloper) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = CianTech.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = "DESARROLLADOR",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = CianTech,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = userProfile.email,
                                 style = MaterialTheme.typography.bodySmall,
@@ -439,7 +463,73 @@ fun SettingsScreen(
                 }
             }
 
-            // Tarjeta de Conexión al Backend API (Switch Internet <-> Red Local LAN)
+            // Tarjeta de Rutinas Cíclicas
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, if (myRoutinesState.cyclicRoutinesEnabled) CianTech.copy(alpha = 0.6f) else DarkBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.size(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (myRoutinesState.cyclicRoutinesEnabled) CianTech.copy(alpha = 0.16f) else DarkSurfaceVariant
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = null,
+                                tint = CianTech,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rutinas cíclicas",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = buildString {
+                                append("Recuerda la última rutina terminada y registrada, y al abrir la app te sugiere la siguiente según tu orden en Mis Rutinas.")
+                                if (myRoutinesState.cyclicRoutinesEnabled && !myRoutinesState.suggestedNextRoutineName.isNullOrBlank()) {
+                                    append("\nSiguiente sugerida: #${myRoutinesState.suggestedNextPosition ?: 1} ${myRoutinesState.suggestedNextRoutineName}")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = myRoutinesState.cyclicRoutinesEnabled,
+                        onCheckedChange = { enabled ->
+                            coroutineScope.launch {
+                                repository.setCyclicRoutinesEnabled(enabled)
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Blanco,
+                            checkedTrackColor = CianTech,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = DarkSurfaceVariant
+                        )
+                    )
+                }
+            }
+
+            // Tarjeta de Conexión al Backend API (SOLO VISIBLE PARA USUARIOS TIPO DESARROLLADOR)
+            if (isDeveloper) {
             var useInternetConnection by remember { mutableStateOf(sessionManager.isInternetMode) }
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -615,6 +705,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
             }
 
             // Botón Cerrar Sesión
