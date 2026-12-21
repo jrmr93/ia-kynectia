@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kynectia.tv.data.SpotifyDeviceItem
 import com.kynectia.tv.data.TvSessionStorage
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.music.TvBluetoothAudioManager
@@ -44,6 +45,8 @@ import com.kynectia.tv.ui.workout.TvRemoteActionButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val SpotifyGreen = Color(0xFF1DB954)
 
 /**
  * Barra musical universal SIEMPRE VISIBLE en todas las pantallas de Android TV
@@ -59,9 +62,14 @@ fun TvPersistentMusicBar(
 ) {
     val context = LocalContext.current
     val musicState by TvMusicControlManager.state.collectAsState()
+    val controlTarget by TvMusicControlManager.controlTarget.collectAsState()
     val btState by TvBluetoothAudioManager.state.collectAsState()
     var showFullMusicDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
+    var showSpeakerPickerDialog by remember { mutableStateOf(false) }
+
+    val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
+        (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -217,7 +225,32 @@ fun TvPersistentMusicBar(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (musicState.isPlaying || !musicState.title.isNullOrBlank()) {
+                                if (isUsingSpotifyApi) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = SpotifyGreen.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f))
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.SpeakerGroup,
+                                                contentDescription = null,
+                                                tint = SpotifyGreen,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Text(
+                                                text = "API SPOTIFY",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = SpotifyGreen
+                                            )
+                                        }
+                                    }
+                                } else if (musicState.isPlaying || !musicState.title.isNullOrBlank()) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = if (isFromPhone) Color(0x2E2563EB) else Color(0x2EF59E0B)
@@ -314,6 +347,18 @@ fun TvPersistentMusicBar(
                                 .weight(1f)
                                 .height(42.dp)
                         )
+                        if (musicState.isSpotifyApiConnected) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.SpeakerGroup,
+                                label = "Parl.",
+                                contentColor = SpotifyGreen,
+                                compact = true,
+                                onClick = { showSpeakerPickerDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                            )
+                        }
                         TvRemoteActionButton(
                             icon = Icons.Default.LibraryMusic,
                             label = "Apps",
@@ -425,7 +470,32 @@ fun TvPersistentMusicBar(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (musicState.isPlaying || !musicState.title.isNullOrBlank()) {
+                            if (isUsingSpotifyApi) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = SpotifyGreen.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SpeakerGroup,
+                                            contentDescription = null,
+                                            tint = SpotifyGreen,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                        Text(
+                                            text = "API SPOTIFY",
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = SpotifyGreen
+                                        )
+                                    }
+                                }
+                            } else if (musicState.isPlaying || !musicState.title.isNullOrBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = if (isFromPhone) Color(0x2E2563EB) else Color(0x2EF59E0B)
@@ -501,6 +571,15 @@ fun TvPersistentMusicBar(
                         onClick = handleBluetoothShortPress,
                         onLongClick = handleBluetoothLongPress
                     )
+                    if (musicState.isSpotifyApiConnected) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.SpeakerGroup,
+                            label = "Parlante",
+                            contentColor = SpotifyGreen,
+                            compact = true,
+                            onClick = { showSpeakerPickerDialog = true }
+                        )
+                    }
                     TvRemoteActionButton(
                         icon = Icons.Default.LibraryMusic,
                         label = "Apps",
@@ -519,12 +598,20 @@ fun TvPersistentMusicBar(
             onOpenBluetooth = {
                 showFullMusicDialog = false
                 showBluetoothDialog = true
+            },
+            onOpenSpotifySpeakers = {
+                showFullMusicDialog = false
+                showSpeakerPickerDialog = true
             }
         )
     }
 
     if (showBluetoothDialog) {
         TvBluetoothAudioDialog(onDismiss = { showBluetoothDialog = false })
+    }
+
+    if (showSpeakerPickerDialog) {
+        TvSpotifySpeakerPickerDialog(onDismiss = { showSpeakerPickerDialog = false })
     }
 }
 
@@ -649,7 +736,8 @@ fun TvBluetoothHoldButton(
 @Composable
 fun TvExpandedMusicDialog(
     onDismiss: () -> Unit,
-    onOpenBluetooth: (() -> Unit)? = null
+    onOpenBluetooth: (() -> Unit)? = null,
+    onOpenSpotifySpeakers: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val orientation = LocalTvOrientation.current
@@ -658,9 +746,11 @@ fun TvExpandedMusicDialog(
     val btState by TvBluetoothAudioManager.state.collectAsState()
     val controlTarget by TvMusicControlManager.controlTarget.collectAsState()
     val isPaired = remember { TvSessionStorage.getSession()?.isPaired == true && !TvTrainingRepository.isLocalOnlyMode.value }
+    val isOnline = remember { !TvTrainingRepository.isLocalOnlyMode.value }
     val musicApps = remember { TvMusicControlManager.getMusicApps(context) }
     val playFocusRequester = remember { FocusRequester() }
     var showLocalBluetooth by remember { mutableStateOf(false) }
+    var showLocalSpeakers by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         TvMusicControlManager.refreshState(context)
@@ -719,21 +809,52 @@ fun TvExpandedMusicDialog(
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = musicState.title ?: "Control Musical Universal",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = musicState.title ?: "Control Musical Universal",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (musicState.isSpotifyConnectActive || controlTarget == TvMusicControlTarget.SPOTIFY_API) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = SpotifyGreen.copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.75f))
+                                    ) {
+                                        Text(
+                                            text = "API SPOTIFY",
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = SpotifyGreen,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = buildString {
-                                    append(if (musicState.activeOrigin == "mobile") "Desde Celular • " else "En Android TV • ")
+                                    when {
+                                        musicState.isSpotifyConnectActive -> {
+                                            append("API Spotify")
+                                            musicState.spotifyDeviceName?.takeIf { it.isNotBlank() }?.let {
+                                                append(" · $it")
+                                            }
+                                            append(" • ")
+                                        }
+                                        musicState.activeOrigin == "mobile" -> append("Desde Celular • ")
+                                        else -> append("En Android TV • ")
+                                    }
                                     append(musicState.artist ?: musicState.sourceAppName ?: "Spotify / YouTube Music / Apple Music")
                                 },
                                 fontSize = 11.sp,
-                                color = CianTech,
+                                color = if (musicState.isSpotifyConnectActive) SpotifyGreen else CianTech,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -748,39 +869,71 @@ fun TvExpandedMusicDialog(
                     )
                 }
 
-                // Selector de dispositivo a controlar (Auto / Esta TV / Celular)
-                if (isPaired) {
+                // Selector de modo de reproducción (Auto / Esta TV / Celular / API Spotify)
+                if (isOnline) {
+                    val availableTargets = buildList {
+                        add(TvMusicControlTarget.AUTO)
+                        add(TvMusicControlTarget.TV)
+                        if (isPaired) add(TvMusicControlTarget.MOBILE)
+                        add(TvMusicControlTarget.SPOTIFY_API)
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "DISPOSITIVO A CONTROLAR",
+                            text = "MODO DE REPRODUCCIÓN / CONTROL",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             color = TextMuted,
                             letterSpacing = 0.8.sp
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TvMusicControlTarget.entries.forEach { target ->
-                                val selected = controlTarget == target
-                                TvRemoteActionButton(
-                                    icon = when (target) {
-                                        TvMusicControlTarget.AUTO -> Icons.Default.Sync
-                                        TvMusicControlTarget.TV -> Icons.Default.Tv
-                                        TvMusicControlTarget.MOBILE -> Icons.Default.Smartphone
-                                    },
-                                    label = target.label,
-                                    isPrimary = selected,
-                                    compact = true,
-                                    onClick = {
-                                        TvMusicControlManager.setControlTarget(target)
-                                        TvMusicControlManager.refreshState(context)
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
+                        val rows = if (isVertical) availableTargets.chunked(2) else listOf(availableTargets)
+                        rows.forEach { rowTargets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowTargets.forEach { target ->
+                                    val selected = controlTarget == target
+                                    TvRemoteActionButton(
+                                        icon = when (target) {
+                                            TvMusicControlTarget.AUTO -> Icons.Default.Sync
+                                            TvMusicControlTarget.TV -> Icons.Default.Tv
+                                            TvMusicControlTarget.MOBILE -> Icons.Default.Smartphone
+                                            TvMusicControlTarget.SPOTIFY_API -> Icons.Default.SpeakerGroup
+                                        },
+                                        label = target.label,
+                                        isPrimary = selected,
+                                        contentColor = if (target == TvMusicControlTarget.SPOTIFY_API && !selected) SpotifyGreen else TextPrimary,
+                                        compact = true,
+                                        onClick = {
+                                            TvMusicControlManager.setControlTarget(target)
+                                            TvMusicControlManager.refreshState(context)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (isVertical && rowTargets.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
+                    }
+
+                    // Acceso directo al selector de parlantes Spotify Connect
+                    if (musicState.isSpotifyApiConnected || controlTarget == TvMusicControlTarget.SPOTIFY_API) {
+                        val speakerLabel = musicState.spotifyDeviceName?.takeIf { it.isNotBlank() }
+                            ?.let { "Cambiar parlante Spotify ($it)" }
+                            ?: "Cambiar parlante Spotify Connect"
+                        TvRemoteActionButton(
+                            icon = Icons.Default.SpeakerGroup,
+                            label = speakerLabel,
+                            contentColor = SpotifyGreen,
+                            compact = true,
+                            onClick = {
+                                if (onOpenSpotifySpeakers != null) onOpenSpotifySpeakers()
+                                else showLocalSpeakers = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
 
@@ -920,5 +1073,282 @@ fun TvExpandedMusicDialog(
 
     if (showLocalBluetooth) {
         TvBluetoothAudioDialog(onDismiss = { showLocalBluetooth = false })
+    }
+
+    if (showLocalSpeakers) {
+        TvSpotifySpeakerPickerDialog(onDismiss = { showLocalSpeakers = false })
+    }
+}
+
+/**
+ * Selector de parlantes Spotify Connect optimizado para navegación con control remoto D-Pad
+ * y orientación Horizontal / Vertical.
+ */
+@Composable
+fun TvSpotifySpeakerPickerDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val orientation = LocalTvOrientation.current
+    val isVertical = orientation.isVerticalLayout
+    val devices by TvMusicControlManager.spotifyDevices.collectAsState()
+    val isLoading by TvMusicControlManager.isLoadingSpotifyDevices.collectAsState()
+    val statusMsg by TvMusicControlManager.spotifyStatusMessage.collectAsState()
+    val musicState by TvMusicControlManager.state.collectAsState()
+    val firstFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        TvMusicControlManager.clearSpotifyStatusMessage()
+        TvMusicControlManager.refreshSpotifyDevices()
+        delay(180)
+        try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.5.dp, SpotifyGreen.copy(alpha = 0.75f)),
+            modifier = Modifier
+                .fillMaxWidth(if (isVertical) 0.94f else 0.58f)
+                .widthIn(max = 580.dp)
+                .heightIn(max = if (isVertical) 780.dp else 560.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(if (isVertical) 16.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SpotifyGreen.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SpeakerGroup,
+                                contentDescription = null,
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Parlantes Spotify Connect",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = musicState.spotifyDeviceName?.let { "Activo: $it" }
+                                    ?: "Elige dónde reproducir tu música",
+                                fontSize = 11.sp,
+                                color = SpotifyGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Refresh,
+                            label = if (isVertical) "" else "Actualizar",
+                            compact = true,
+                            contentColor = SpotifyGreen,
+                            onClick = { TvMusicControlManager.refreshSpotifyDevices() },
+                            modifier = Modifier.focusRequester(firstFocusRequester)
+                        )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Close,
+                            label = if (isVertical) "" else "Cerrar",
+                            compact = true,
+                            onClick = onDismiss
+                        )
+                    }
+                }
+
+                if (!statusMsg.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SpotifyGreen.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = statusMsg!!,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SpotifyGreen,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                if (isLoading && devices.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = SpotifyGreen
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Buscando parlantes Spotify Connect...",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                } else if (devices.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = DarkSurfaceVariant,
+                        border = BorderStroke(1.dp, DarkBorder)
+                    ) {
+                        Text(
+                            text = "No se encontraron dispositivos activos en tu cuenta de Spotify. Abre Spotify en un parlante, Alexa o TV y pulsa Actualizar.",
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val sorted = devices.sortedByDescending { it.isActive }
+                        sorted.forEach { device ->
+                            TvSpotifyDeviceRow(
+                                device = device,
+                                onSelect = {
+                                    TvMusicControlManager.transferSpotifyDevice(context, device)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSpotifyDeviceRow(
+    device: SpotifyDeviceItem,
+    onSelect: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val icon = when (device.type.lowercase()) {
+        "tv" -> Icons.Default.Tv
+        "smartphone" -> Icons.Default.Smartphone
+        "computer" -> Icons.Default.Computer
+        else -> Icons.Default.Speaker
+    }
+
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(12.dp),
+        color = when {
+            isFocused -> KynectiaBlue
+            device.isActive -> SpotifyGreen.copy(alpha = 0.16f)
+            else -> DarkSurfaceVariant
+        },
+        border = BorderStroke(
+            width = if (isFocused) 2.5.dp else 1.dp,
+            color = when {
+                isFocused -> Color.White
+                device.isActive -> SpotifyGreen
+                else -> DarkBorder
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = when {
+                    isFocused -> Color.White
+                    device.isActive -> SpotifyGreen
+                    else -> CianTech
+                },
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isFocused) Color.White else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = buildString {
+                        append(device.type)
+                        device.volumePercent?.let { append(" • Vol. $it%") }
+                    },
+                    fontSize = 10.sp,
+                    color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextSecondary,
+                    maxLines = 1
+                )
+            }
+            if (device.isActive) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isFocused) Color.White.copy(alpha = 0.22f) else SpotifyGreen.copy(alpha = 0.22f)
+                ) {
+                    Text(
+                        text = "ACTIVO",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (isFocused) Color.White else SpotifyGreen,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            } else if (isFocused) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.22f)
+                ) {
+                    Text(
+                        text = "OK",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
     }
 }

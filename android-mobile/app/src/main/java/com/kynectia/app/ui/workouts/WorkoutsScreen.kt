@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.WorkoutRoutine
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
@@ -652,9 +653,10 @@ fun WorkoutRoutineCard(
                     .fillMaxWidth()
                     .height(140.dp)
             ) {
-                if (!routine.cover_image_url.isNullOrBlank()) {
+                val resolvedCover = ApiClient.resolveMediaUrl(LocalContext.current, routine.cover_image_url)
+                if (!resolvedCover.isNullOrBlank()) {
                     AsyncImage(
-                        model = routine.cover_image_url,
+                        model = resolvedCover,
                         contentDescription = routine.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop

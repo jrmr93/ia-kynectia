@@ -79,10 +79,16 @@ fun WorkoutPlayerScreen(
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
     var showExerciseGuideDialog by remember { mutableStateOf(false) }
+    var hasNavigatedOut by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isWorkoutFinished, state.summaryResult) {
-        if (state.isWorkoutFinished && state.summaryResult != null) {
-            onWorkoutFinished(state.summaryResult!!)
+        if (state.isWorkoutFinished && !hasNavigatedOut) {
+            hasNavigatedOut = true
+            if (state.summaryResult != null) {
+                onWorkoutFinished(state.summaryResult!!)
+            } else {
+                onBack()
+            }
         }
     }
 
@@ -819,7 +825,6 @@ fun WorkoutPlayerScreen(
                     onClick = {
                         showExitConfirmDialog = false
                         viewModel.cancelWorkout()
-                        onBack()
                     }
                 ) {
                     Text("Abandonar", color = ErrorRed)
@@ -834,27 +839,51 @@ fun WorkoutPlayerScreen(
         )
     }
 
-    // Diálogo de confirmación para terminar entrenamiento y guardar historial
+    // Diálogo de confirmación para terminar entrenamiento (con opción de guardar o terminar sin guardar)
     if (showFinishConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showFinishConfirmDialog = false },
-            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = KynectiaLime) },
+            icon = { Icon(Icons.Default.Flag, contentDescription = null, tint = KynectiaLime) },
             title = { Text("¿Terminar Entrenamiento?", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = { Text("Se guardarán todas las series completadas, pesos levantados y repeticiones en tu historial para el cálculo de tu progreso.", color = TextSecondary) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showFinishConfirmDialog = false
-                        viewModel.finishWorkout()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117))
-                ) {
-                    Text("Guardar y Finalizar", fontWeight = FontWeight.Bold)
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Elige si deseas guardar el progreso de esta sesión en tu historial o terminar sin guardar el registro.",
+                        color = TextSecondary
+                    )
+                    Button(
+                        onClick = {
+                            showFinishConfirmDialog = false
+                            viewModel.finishWorkout()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Color(0xFF0D1117)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Guardar y Finalizar", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showFinishConfirmDialog = false
+                            viewModel.cancelWorkout()
+                        },
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ErrorRed.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Terminar sin guardar", fontWeight = FontWeight.Bold)
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showFinishConfirmDialog = false }) {
-                    Text("Continuar", color = TextSecondary)
+                    Text("Seguir entrenando", color = TextSecondary)
                 }
             },
             containerColor = DarkSurface

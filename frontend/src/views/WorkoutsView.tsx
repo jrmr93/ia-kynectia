@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { apiRequest } from '../api/client';
+import { apiRequest, getMediaUrl } from '../api/client';
 import type { WorkoutRoutine, Exercise, RoutineExercise } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ImageUpload } from '../components/ImageUpload';
 import {
   CalendarCheck2,
   Plus,
@@ -380,7 +381,7 @@ export const WorkoutsView: React.FC = () => {
                           height: '42px',
                           borderRadius: '8px',
                           background: r.cover_image_url
-                            ? `url(${r.cover_image_url}) center/cover`
+                            ? `url(${getMediaUrl(r.cover_image_url)}) center/cover`
                             : 'rgba(245, 158, 11, 0.1)',
                           border: '1px solid var(--border-subtle)',
                           display: 'flex',
@@ -595,16 +596,13 @@ export const WorkoutsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label">URL de Imagen de Portada</label>
-            <input
-              type="url"
-              className="form-input"
-              value={formData.coverImageUrl}
-              onChange={(e) => setFormData({ ...formData, coverImageUrl: e.target.value })}
-              placeholder="https://images.unsplash.com/photo-..."
-            />
-          </div>
+          <ImageUpload
+            label="Imagen de Portada"
+            value={formData.coverImageUrl}
+            onChange={(url) => setFormData({ ...formData, coverImageUrl: url })}
+            recommendedDimensions="1280 × 720 px (proporción 16:9 horizontal, mín. 800 × 450 px)"
+            helperText="Formatos soportados: JPG, PNG o WEBP. Máx. 10 MB."
+          />
 
           <div className="form-group">
             <label className="form-label">Descripción de la Rutina</label>
@@ -788,7 +786,7 @@ export const WorkoutsView: React.FC = () => {
             <div style={{ display: 'flex', gap: '16px', marginBottom: '20px', flexWrap: 'wrap' }}>
               {detailRoutine.cover_image_url && (
                 <img
-                  src={detailRoutine.cover_image_url}
+                  src={getMediaUrl(detailRoutine.cover_image_url)}
                   alt={detailRoutine.name}
                   style={{ width: '240px', height: '140px', objectFit: 'cover', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}
                 />

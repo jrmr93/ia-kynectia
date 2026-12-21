@@ -23,6 +23,7 @@ import auditRoutes from './modules/audit/audit.routes';
 import tvRoutes from './modules/tv/tv.routes';
 import syncRoutes from './modules/sync/sync.routes';
 import alexaRoutes from './modules/alexa/alexa.routes';
+import spotifyRoutes from './modules/spotify/spotify.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -66,7 +67,7 @@ export const createApp = (): Application => {
     max: 10000,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.originalUrl.includes('/tv/') || req.originalUrl.includes('/sync/') || req.originalUrl.includes('/alexa'),
+    skip: (req) => req.originalUrl.includes('/tv/') || req.originalUrl.includes('/sync/') || req.originalUrl.includes('/alexa') || req.originalUrl.includes('/spotify/'),
     message: { success: false, message: 'Demasiadas solicitudes desde esta IP, por favor intenta más tarde.' },
   });
   app.use(limiter);
@@ -111,6 +112,7 @@ export const createApp = (): Application => {
   apiV1.use('/tv', tvRoutes);
   apiV1.use('/sync', syncRoutes);
   apiV1.use('/alexa', alexaRoutes);
+  apiV1.use('/spotify', spotifyRoutes);
 
   app.use('/api/v1', apiV1);
 

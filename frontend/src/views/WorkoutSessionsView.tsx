@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { apiRequest } from '../api/client';
+import { apiRequest, getMediaUrl } from '../api/client';
 import type { WorkoutSession } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
@@ -705,7 +705,7 @@ export const WorkoutSessionsView: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         {session.cover_image_url ? (
                           <img
-                            src={session.cover_image_url}
+                            src={getMediaUrl(session.cover_image_url)}
                             alt=""
                             style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover' }}
                           />
@@ -900,7 +900,7 @@ export const WorkoutSessionsView: React.FC = () => {
             >
               {detailSession.cover_image_url ? (
                 <img
-                  src={detailSession.cover_image_url}
+                  src={getMediaUrl(detailSession.cover_image_url)}
                   alt=""
                   style={{ width: '64px', height: '64px', borderRadius: '10px', objectFit: 'cover' }}
                 />

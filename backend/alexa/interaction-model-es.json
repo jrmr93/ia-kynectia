@@ -1,7 +1,7 @@
 {
   "interactionModel": {
     "languageModel": {
-      "invocationName": "kynectia",
+      "invocationName": "mi entrenador",
       "intents": [
         {
           "name": "AMAZON.CancelIntent",
@@ -18,6 +18,26 @@
         {
           "name": "AMAZON.FallbackIntent",
           "samples": []
+        },
+        {
+          "name": "StartRoutineIntent",
+          "slots": [
+            {
+              "name": "routineName",
+              "type": "KYNECTIA_ROUTINE_NAME"
+            }
+          ],
+          "samples": [
+            "empieza rutina {routineName}",
+            "empieza la rutina {routineName}",
+            "empezar rutina {routineName}",
+            "inicia rutina {routineName}",
+            "inicia la rutina {routineName}",
+            "inicia entrenamiento {routineName}",
+            "empieza entrenamiento {routineName}",
+            "comienza rutina {routineName}",
+            "comienza la rutina {routineName}"
+          ]
         },
         {
           "name": "NextSetIntent",
@@ -271,6 +291,23 @@
             { "name": { "value": "pon" } },
             { "name": { "value": "sube" } },
             { "name": { "value": "baja" } }
+          ]
+        },
+        {
+          "name": "KYNECTIA_ROUTINE_NAME",
+          "values": [
+            { "name": { "value": "pecho y triceps" } },
+            { "name": { "value": "pecho triceps" } },
+            { "name": { "value": "pecho" } },
+            { "name": { "value": "espalda y biceps" } },
+            { "name": { "value": "espalda" } },
+            { "name": { "value": "pierna" } },
+            { "name": { "value": "piernas" } },
+            { "name": { "value": "hombros" } },
+            { "name": { "value": "brazos" } },
+            { "name": { "value": "full body" } },
+            { "name": { "value": "cuerpo completo" } },
+            { "name": { "value": "cardio" } }
           ]
         }
       ]

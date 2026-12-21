@@ -328,38 +328,64 @@ object MusicControlManager {
         audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
+    private fun sendMediaButtonToController(controller: MediaController, keyCode: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val down = controller.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        val up = controller.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        return down || up
+    }
+
     /** Ejecuta una acción directamente en el teléfono (usado también cuando la TV envía comando remoto) */
     fun executeLocalAction(context: Context, action: String) {
+        val controller = getActiveController(context)
+        val isRemotePlayback = controller?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
         when (action.uppercase()) {
             "PLAY_PAUSE" -> {
-                val controller = getActiveController(context)
                 if (controller != null) {
-                    if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) {
-                        controller.transportControls.pause()
-                    } else {
-                        controller.transportControls.play()
+                    val pb = controller.playbackState
+                    val actions = pb?.actions ?: 0L
+                    when {
+                        pb?.state == PlaybackState.STATE_PLAYING && (actions and PlaybackState.ACTION_PAUSE) != 0L -> {
+                            controller.transportControls.pause()
+                        }
+                        pb?.state != PlaybackState.STATE_PLAYING && pb?.state != PlaybackState.STATE_NONE &&
+                            (actions and PlaybackState.ACTION_PLAY) != 0L -> {
+                            controller.transportControls.play()
+                        }
+                        else -> {
+                            if (!sendMediaButtonToController(controller, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                                if (pb?.state == PlaybackState.STATE_PLAYING) controller.transportControls.pause()
+                                else controller.transportControls.play()
+                            }
+                        }
                     }
                 } else {
                     dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                 }
             }
             "NEXT" -> {
-                val controller = getActiveController(context)
                 if (controller != null) controller.transportControls.skipToNext()
                 else dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
             }
             "PREVIOUS" -> {
-                val controller = getActiveController(context)
                 if (controller != null) controller.transportControls.skipToPrevious()
                 else dispatchMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             }
             "VOLUME_UP" -> {
-                val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                if (controller != null && isRemotePlayback && controller.playbackInfo?.volumeControl != 0) {
+                    controller.adjustVolume(AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                } else {
+                    val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                }
             }
             "VOLUME_DOWN" -> {
-                val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                if (controller != null && isRemotePlayback && controller.playbackInfo?.volumeControl != 0) {
+                    controller.adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                } else {
+                    val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                }
             }
         }
         refreshState(context, publishToRemote = TvCastManager.isTvConnected.value)

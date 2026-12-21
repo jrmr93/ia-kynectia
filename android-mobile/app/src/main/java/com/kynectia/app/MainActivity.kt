@@ -100,6 +100,16 @@ class MainActivity : ComponentActivity() {
         isInPipModeFlow.value = isInPictureInPictureMode
     }
 
+    override fun onStart() {
+        super.onStart()
+        TvCastManager.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        TvCastManager.setAppInForeground(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (isFinishing) {
             WorkoutKeepAliveService.stop(applicationContext)

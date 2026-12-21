@@ -193,6 +193,7 @@ data class TvLiveWorkoutPayload(
     val elapsedWorkoutSeconds: Int,
     val isPaused: Boolean,
     val isFinished: Boolean,
+    val controllerSource: String = "mobile",
     val clientSeq: Long = 0L,
     val summary: TvWorkoutSummaryPayload? = null
 )
@@ -360,13 +361,22 @@ data class CancelWorkoutSessionRequest(
 )
 
 @Serializable
+data class LastExerciseSetPerformance(
+    val set_number: Int = 1,
+    val weight_kg: Double = 0.0,
+    val reps: Int = 10,
+    val rest_seconds: Int = 60
+)
+
+@Serializable
 data class LastExercisePerformance(
     val exercise_id: Int? = null,
     val exercise_name: String,
     val last_weight_kg: Double = 0.0,
     val last_reps: Int = 10,
     val last_rest_seconds: Int = 60,
-    val completed_at: String? = null
+    val completed_at: String? = null,
+    val last_sets: List<LastExerciseSetPerformance> = emptyList()
 )
 
 @Serializable

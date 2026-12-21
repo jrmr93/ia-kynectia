@@ -175,6 +175,9 @@ class MainActivity : ComponentActivity() {
                                         onDeleteSession = { sessionId ->
                                             viewModel.deleteWorkoutSession(sessionId)
                                         },
+                                        onDeleteSessions = { sessionIds ->
+                                            viewModel.deleteWorkoutSessions(sessionIds)
+                                        },
                                         onOpenPairing = {
                                             viewModel.requestPairingFromCatalog()
                                         },
@@ -236,6 +239,14 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onFinishWorkout = {
                                             if (state.isStandalone) viewModel.finishStandaloneWorkout() else viewModel.sendRemoteCommand("FINISH_WORKOUT")
+                                        },
+                                        onDiscardWorkout = {
+                                            if (state.isStandalone) {
+                                                viewModel.discardStandaloneWorkout()
+                                            } else {
+                                                viewModel.sendRemoteCommand("DISCARD_WORKOUT")
+                                                viewModel.exitCompanionWorkoutToCatalog()
+                                            }
                                         },
                                         onLogSet = {
                                             if (state.isStandalone) viewModel.logStandaloneSet() else viewModel.sendRemoteCommand("LOG_SET")

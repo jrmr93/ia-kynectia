@@ -82,6 +82,7 @@ fun TvLiveWorkoutScreen(
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
     onFinishWorkout: () -> Unit = {},
+    onDiscardWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
     onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
@@ -94,11 +95,20 @@ fun TvLiveWorkoutScreen(
 ) {
     var showExerciseGuideDialog by remember(state.exerciseName) { mutableStateOf(false) }
     var showMusicDialog by remember { mutableStateOf(false) }
+    var showFinishDialog by remember { mutableStateOf(false) }
     val rotateFocusRequester = remember { FocusRequester() }
+    val primaryActionFocusRequester = remember { FocusRequester() }
     var keepRotateFocusTick by remember { mutableIntStateOf(0) }
     val handleRotateClick: () -> Unit = {
         keepRotateFocusTick++
         onRotateScreen()
+    }
+    val hasLiveModal = showExerciseGuideDialog || showMusicDialog || showFinishDialog
+    LaunchedEffect(hasLiveModal) {
+        if (!hasLiveModal && keepRotateFocusTick == 0) {
+            kotlinx.coroutines.delay(150)
+            try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
     }
     LaunchedEffect(orientationMode, keepRotateFocusTick) {
         if (keepRotateFocusTick > 0) {
@@ -117,13 +127,14 @@ fun TvLiveWorkoutScreen(
                 isStandalone = isStandalone,
                 onRotateScreen = handleRotateClick,
                 rotateFocusRequester = rotateFocusRequester,
+                primaryActionFocusRequester = primaryActionFocusRequester,
                 onToggleSound = onToggleSound,
                 onTogglePause = onTogglePause,
                 onSkipRest = onSkipRest,
                 onNextExercise = onNextExercise,
                 onPrevExercise = onPrevExercise,
                 onDisconnect = onDisconnect,
-                onFinishWorkout = onFinishWorkout,
+                onFinishWorkout = { showFinishDialog = true },
                 onLogSet = onLogSet,
                 onAddSet = onAddSet,
                 onIncreaseWeight = onIncreaseWeight,
@@ -145,13 +156,14 @@ fun TvLiveWorkoutScreen(
                 isStandalone = isStandalone,
                 onRotateScreen = handleRotateClick,
                 rotateFocusRequester = rotateFocusRequester,
+                primaryActionFocusRequester = primaryActionFocusRequester,
                 onToggleSound = onToggleSound,
                 onTogglePause = onTogglePause,
                 onSkipRest = onSkipRest,
                 onNextExercise = onNextExercise,
                 onPrevExercise = onPrevExercise,
                 onDisconnect = onDisconnect,
-                onFinishWorkout = onFinishWorkout,
+                onFinishWorkout = { showFinishDialog = true },
                 onLogSet = onLogSet,
                 onAddSet = onAddSet,
                 onIncreaseWeight = onIncreaseWeight,
@@ -169,6 +181,21 @@ fun TvLiveWorkoutScreen(
         if (showMusicDialog) {
             TvExpandedMusicDialog(
                 onDismiss = { showMusicDialog = false }
+            )
+        }
+
+        if (showFinishDialog) {
+            TvFinishWorkoutDialog(
+                routineName = state.routineName.ifBlank { "Entrenamiento" },
+                onSaveAndFinish = {
+                    showFinishDialog = false
+                    onFinishWorkout()
+                },
+                onDiscardWithoutSaving = {
+                    showFinishDialog = false
+                    onDiscardWorkout()
+                },
+                onDismiss = { showFinishDialog = false }
             )
         }
 
@@ -211,6 +238,7 @@ private fun TvLiveWorkoutHorizontalContent(
     isStandalone: Boolean = false,
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester = remember { FocusRequester() },
+    primaryActionFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
     onSkipRest: () -> Unit,
@@ -218,6 +246,7 @@ private fun TvLiveWorkoutHorizontalContent(
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
     onFinishWorkout: () -> Unit = {},
+    onDiscardWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
     onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
@@ -638,6 +667,7 @@ private fun TvLiveWorkoutHorizontalContent(
             onPrevExercise = onPrevExercise,
             onRotateScreen = onRotateScreen,
             rotateFocusRequester = rotateFocusRequester,
+            primaryActionFocusRequester = primaryActionFocusRequester,
             onToggleSound = onToggleSound,
             onDisconnect = onDisconnect,
             onFinishWorkout = onFinishWorkout,
@@ -660,6 +690,7 @@ private fun TvLiveWorkoutVerticalContent(
     isStandalone: Boolean = false,
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester = remember { FocusRequester() },
+    primaryActionFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
     onSkipRest: () -> Unit,
@@ -667,6 +698,7 @@ private fun TvLiveWorkoutVerticalContent(
     onPrevExercise: () -> Unit,
     onDisconnect: () -> Unit,
     onFinishWorkout: () -> Unit = {},
+    onDiscardWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
     onAddSet: () -> Unit = {},
     onIncreaseWeight: () -> Unit = {},
@@ -2225,9 +2257,11 @@ private fun TvRemoteControlBar(
     onPrevExercise: () -> Unit,
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester = remember { FocusRequester() },
+    primaryActionFocusRequester: FocusRequester = remember { FocusRequester() },
     onToggleSound: () -> Unit,
     onDisconnect: () -> Unit,
     onFinishWorkout: () -> Unit = {},
+    onDiscardWorkout: () -> Unit = {},
     onLogSet: () -> Unit = {},
     onAddSet: () -> Unit = {},
     onOpenMusicControl: () -> Unit = {},
@@ -2258,7 +2292,9 @@ private fun TvRemoteControlBar(
                         onClick = { if (isResting) onSkipRest() else onLogSet() },
                         isPrimary = true,
                         compact = true,
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .focusRequester(primaryActionFocusRequester)
                     )
 
                     TvRemoteActionButton(
@@ -2358,7 +2394,8 @@ private fun TvRemoteControlBar(
                         icon = if (isResting) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Check,
                         label = if (isResting) "Saltar" else "Registrar Serie",
                         onClick = { if (isResting) onSkipRest() else onLogSet() },
-                        isPrimary = true
+                        isPrimary = true,
+                        modifier = Modifier.focusRequester(primaryActionFocusRequester)
                     )
 
                     TvRemoteActionButton(
@@ -2474,7 +2511,7 @@ fun TvRemoteActionButton(
     }
 
     val borderColor = when {
-        isFocused -> CianTech
+        isFocused -> Color.White
         isPrimary -> AzulElectrico.copy(alpha = 0.85f)
         else -> DarkBorder
     }
@@ -2488,7 +2525,7 @@ fun TvRemoteActionButton(
         shape = RoundedCornerShape(10.dp),
         color = containerColor,
         border = androidx.compose.foundation.BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
+            width = if (isFocused) 2.5.dp else 1.dp,
             color = borderColor
         )
     ) {
@@ -2808,6 +2845,80 @@ private fun TvGuideSafetyPanel(
                     text = "Controla la bajada, activa el core y evita cargas que comprometan tu postura.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvFinishWorkoutDialog(
+    routineName: String,
+    onSaveAndFinish: () -> Unit,
+    onDiscardWithoutSaving: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val saveFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(90)
+        try { saveFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.6f)),
+            modifier = Modifier.widthIn(min = 340.dp, max = 500.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Flag,
+                    contentDescription = null,
+                    tint = SuccessGreen,
+                    modifier = Modifier.size(40.dp)
+                )
+                Text(
+                    text = "¿TERMINAR ENTRENAMIENTO?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Elige si deseas guardar el progreso de \"$routineName\" en tu historial o terminar sin guardar el registro.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                TvRemoteActionButton(
+                    icon = Icons.Default.CheckCircle,
+                    label = "Guardar y Finalizar",
+                    isPrimary = true,
+                    contentColor = SuccessGreen,
+                    onClick = onSaveAndFinish,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(saveFocusRequester)
+                )
+                TvRemoteActionButton(
+                    icon = Icons.Default.DeleteOutline,
+                    label = "Terminar sin guardar",
+                    contentColor = ErrorRed,
+                    onClick = onDiscardWithoutSaving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TvRemoteActionButton(
+                    icon = Icons.Default.Close,
+                    label = "Seguir entrenando",
+                    contentColor = TextSecondary,
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

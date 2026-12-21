@@ -15,6 +15,7 @@ object ApiClient {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+        encodeDefaults = true
     }
 
     fun getService(context: Context): KynectiaApiService {

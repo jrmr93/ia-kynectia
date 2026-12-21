@@ -4,6 +4,7 @@ import https from 'https';
 import { URL } from 'url';
 import { TvService, TvSession } from '../tv/tv.routes';
 import { sendSuccess } from '../../utils/response';
+import { pool } from '../../database/pool';
 import {
   AlexaTimerContext,
   cancelRestTimer,
@@ -262,6 +263,84 @@ function resolveSessionForAlexa(): TvSession | null {
   );
 }
 
+function normalizeRoutineText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(de|del|la|el|los|las|y|con|para|rutina|entrenamiento|mi)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function findRoutineBySpokenName(
+  spokenName: string,
+  session: TvSession | null
+): Promise<{ match: { id: number; name: string } | null; available: string[] }> {
+  const candidates: Array<{ id: number; name: string }> = [];
+
+  // 1. Rutinas personalizadas del usuario sincronizadas desde el móvil
+  if (Array.isArray(session?.userRoutines)) {
+    for (const r of session!.userRoutines!) {
+      if (r && typeof r.id === 'number' && typeof r.name === 'string' && r.name.trim()) {
+        candidates.push({ id: r.id, name: r.name.trim() });
+      }
+    }
+  }
+
+  // 2. Rutinas universales activas en PostgreSQL
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name FROM workout_routines WHERE is_active = true ORDER BY id ASC LIMIT 100;`
+    );
+    for (const row of rows) {
+      if (!candidates.some((c) => c.id === row.id)) {
+        candidates.push({ id: Number(row.id), name: String(row.name).trim() });
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ Error consultando rutinas para Alexa:', err);
+  }
+
+  const available = candidates.map((c) => c.name);
+  const target = normalizeRoutineText(spokenName);
+  if (!target || candidates.length === 0) {
+    return { match: null, available };
+  }
+
+  // Coincidencia exacta normalizada
+  const exact = candidates.find((c) => normalizeRoutineText(c.name) === target);
+  if (exact) return { match: exact, available };
+
+  // Coincidencia por inclusión (ej. "pecho" -> "Pecho y Triceps")
+  const includesMatch = candidates.find((c) => {
+    const norm = normalizeRoutineText(c.name);
+    return norm.includes(target) || target.includes(norm);
+  });
+  if (includesMatch) return { match: includesMatch, available };
+
+  // Coincidencia por puntuación de palabras compartidas
+  const targetWords = target.split(' ').filter((w) => w.length >= 2);
+  let best: { id: number; name: string } | null = null;
+  let bestScore = 0;
+  for (const c of candidates) {
+    const words = normalizeRoutineText(c.name).split(' ').filter((w) => w.length >= 2);
+    let score = 0;
+    for (const tw of targetWords) {
+      if (words.some((w) => w === tw || w.startsWith(tw) || tw.startsWith(w))) {
+        score += 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+
+  return { match: bestScore > 0 ? best : null, available };
+}
+
 /**
  * GET /api/v1/alexa/status
  * Permite verificar rápidamente por HTTPS si el endpoint de Alexa está activo y qué sesión controla.
@@ -276,9 +355,12 @@ router.get('/status', (_req: Request, res: Response) => {
       hasPairedSession: Boolean(session),
       sessionId: session?.sessionId || null,
       athleteName: session?.pairedAthleteName || null,
+      hasActiveMobile: session ? TvService.hasActiveMobileClient(session.sessionId) : false,
+      hasActiveTv: session ? TvService.hasActiveTvClient(session.sessionId) : false,
       hasActiveWorkout: Boolean(state && !state.isFinished),
       activeWorkout: state && !state.isFinished
         ? {
+            controllerSource: state.controllerSource || 'mobile',
             routineName: state.routineName,
             exerciseName: state.exerciseName,
             currentSetNumber: state.currentSetNumber,
@@ -371,7 +453,7 @@ router.post('/', async (req: Request, res: Response) => {
     }
     return res.status(200).json(
       buildAlexaResponse(
-        'Bienvenido a Kynectia. Cuando inicies un entrenamiento en tu celular vinculado a la TV, podrás decirme siguiente serie, siguiente ejercicio, salta descanso o cambiar peso y repeticiones.',
+        'Bienvenido a Kynectia. Puedes decirme empieza rutina y el nombre de tu rutina, o iniciar un entrenamiento en tu TV o celular para controlar series, descansos, peso y repeticiones.',
         false,
         '¿En qué te ayudo con tu entrenamiento?'
       )
@@ -408,7 +490,44 @@ router.post('/', async (req: Request, res: Response) => {
     );
   }
 
-  // Comandos que solo requieren TV vinculada (rotar pantalla y música)
+  // Comandos que solo requieren TV vinculada (iniciar rutina, rotar pantalla y música)
+  if (intentName === 'StartRoutineIntent') {
+    if (!session) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una sesión de Kynectia vinculada. Abre la app en tu TV o celular primero.', true)
+      );
+    }
+    if (live) {
+      return res.status(200).json(
+        buildAlexaResponse(
+          `Ya tienes en curso la rutina ${live.routineName}. Termina el entrenamiento actual antes de empezar otra rutina.`,
+          true
+        )
+      );
+    }
+    const spokenRoutine = (slots?.routineName?.value || '').trim();
+    if (!spokenRoutine) {
+      return res.status(200).json(
+        buildAlexaResponse('Dime el nombre de la rutina que quieres empezar, por ejemplo: empieza rutina pecho y tríceps.', false)
+      );
+    }
+
+    const { match, available } = await findRoutineBySpokenName(spokenRoutine, session);
+    if (!match) {
+      const listHint = available.length > 0
+        ? ` Tus rutinas disponibles son: ${available.slice(0, 5).join(', ')}.`
+        : '';
+      return res.status(200).json(
+        buildAlexaResponse(`No encontré una rutina llamada ${spokenRoutine}.${listHint}`, true)
+      );
+    }
+
+    TvService.startRoutineRemotely(session.sessionId, match.id, match.name);
+    return res.status(200).json(
+      buildAlexaResponse(`Empezando rutina ${match.name}. ¡Mucho éxito!`, true)
+    );
+  }
+
   if (intentName === 'RotateTvIntent') {
     if (!session) {
       return res.status(200).json(buildAlexaResponse('No encuentro una pantalla Kynectia TV vinculada.', true));
@@ -447,7 +566,7 @@ router.post('/', async (req: Request, res: Response) => {
   if (!session || !live) {
     return res.status(200).json(
       buildAlexaResponse(
-        'No encuentro un entrenamiento activo en Kynectia en este momento. Inicia una rutina en tu teléfono vinculado a la TV e inténtalo de nuevo.',
+        'No encuentro un entrenamiento activo en Kynectia en este momento. Inicia una rutina en tu TV o en tu celular, o dime empieza rutina y el nombre.',
         true
       )
     );
@@ -477,15 +596,12 @@ router.post('/', async (req: Request, res: Response) => {
         setPendingRestForPermission(session.sessionId, restSec, live.exerciseName);
         return res.status(200).json(
           buildAskTimerPermissionResponse(
-            `Serie ${live.currentSetNumber} registrada. Para mostrar el descanso en tu pantalla y avisarte al terminar, autoriza el permiso de temporizadores.`
+            'Empieza descanso. Autoriza el permiso de temporizadores para verlo en pantalla.'
           )
         );
       }
 
-      const msg = isLastSet
-        ? `Última serie de ${live.exerciseName} registrada. Descansa ${restSec} segundos.`
-        : `Serie ${live.currentSetNumber} de ${live.totalSets} registrada. Descansa ${restSec} segundos.`;
-      return res.status(200).json(buildAlexaResponse(msg, true));
+      return res.status(200).json(buildAlexaResponse('Empieza descanso.', true));
     }
 
     case 'SkipRestIntent': {

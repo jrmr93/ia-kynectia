@@ -143,7 +143,11 @@ class TvTrainingRepository(private val context: Context) {
                 _cachedExercises.value
             }
 
-            // 4. Sincronizar últimos pesos/reps y el historial del usuario vinculado para tener progreso local
+            // 4. Subir primero cualquier entrenamiento offline pendiente (id < 0) a PostgreSQL
+            // para que tanto la TV como la app móvil compartan siempre los datos del último entrenamiento
+            syncPendingOfflineSessions(athleteId)
+
+            // Sincronizar últimos pesos/reps y el historial del usuario vinculado para tener progreso local
             try {
                 val logsRes = withTimeoutOrNull(4000L) { api.getLastExerciseLogs(userId = athleteId) }
                 if (logsRes?.success == true && logsRes.data != null) {
@@ -351,6 +355,58 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext TvOfflineCacheStorage.getLastExerciseLogs()
     }
 
+    /**
+     * Sube a PostgreSQL cualquier entrenamiento completado en la TV sin conexión (`id < 0`)
+     * para que el último progreso de pesos, repeticiones y descansos quede disponible también en el móvil.
+     */
+    suspend fun syncPendingOfflineSessions(athleteId: Int? = null) = withContext(Dispatchers.IO) {
+        if (_isLocalOnlyMode.value) return@withContext
+        val pending = TvOfflineCacheStorage.getCachedHistory().filter { it.id < 0 }
+        if (pending.isEmpty()) return@withContext
+
+        for (item in pending) {
+            try {
+                val targetUserId = athleteId ?: item.user_id.takeIf { it > 0 } ?: continue
+                val flatSets = if (item.sets.isNotEmpty()) {
+                    item.sets
+                } else {
+                    item.exercises.flatMap { it.sets }
+                }
+                val payloadSets = flatSets.map { s ->
+                    TvCompletedSetPayload(
+                        exerciseId = s.exercise_id,
+                        exerciseName = s.exercise_name.ifBlank { "Ejercicio" },
+                        exerciseImageUrl = s.exercise_image_url,
+                        setNumber = s.set_number,
+                        reps = s.reps,
+                        weightKg = s.weight_kg,
+                        restSeconds = s.rest_seconds,
+                        isCompleted = s.is_completed
+                    )
+                }
+                val req = TvFinishWorkoutSessionRequest(
+                    userId = targetUserId,
+                    routineId = item.routine_id,
+                    routineName = item.routine_name,
+                    coverImageUrl = item.cover_image_url,
+                    durationSeconds = item.duration_seconds,
+                    totalSetsCompleted = item.total_sets_completed,
+                    totalVolumeKg = item.total_volume_kg,
+                    source = "tv",
+                    notes = item.notes ?: "Sincronizado desde Android TV (Modo Offline)",
+                    sets = payloadSets
+                )
+                val res = withTimeoutOrNull(4000L) { api.finishWorkoutSession(req) }
+                if (res?.success == true) {
+                    TvOfflineCacheStorage.deleteLocalHistorySession(item.id)
+                    Log.i(TAG, "Sesión offline de TV (${item.routine_name}) sincronizada en PostgreSQL.")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo subir sesión offline ${item.id}: ${e.message}")
+            }
+        }
+    }
+
     suspend fun finishWorkoutSession(
         request: TvFinishWorkoutSessionRequest,
         localOnly: Boolean = _isLocalOnlyMode.value
@@ -414,15 +470,29 @@ class TvTrainingRepository(private val context: Context) {
                 api.finishWorkoutSession(request)
             }
             if (response?.success == true) {
-                // Refrescar historial local con la sesión recién guardada
-                TvOfflineCacheStorage.appendLocalHistorySession(localHistoryItem)
+                // El servidor ya guardó la sesión con su ID real: NO insertar copia con id negativo
+                // para evitar duplicados; refrescar el caché offline directamente desde el servidor.
+                getUserWorkoutHistory(userId = request.userId, localOnly = false)
                 return@withContext true
             }
         } catch (_: Exception) {}
 
-        // Respaldo offline automático si no hubo conexión al finalizar
+        // Respaldo offline automático únicamente si NO hubo conexión al finalizar
         TvOfflineCacheStorage.appendLocalHistorySession(localHistoryItem)
         return@withContext false
+    }
+
+    private fun parseIsoEpochSeconds(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            java.time.Instant.parse(raw).epochSecond
+        } catch (_: Exception) {
+            try {
+                java.time.OffsetDateTime.parse(raw).toEpochSecond()
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     suspend fun getUserWorkoutHistory(
@@ -435,9 +505,26 @@ class TvTrainingRepository(private val context: Context) {
                     api.getWorkoutHistory(userId = userId)
                 }
                 if (response?.success == true && response.data != null) {
-                    // Combinar historial remoto con sesiones creadas localmente aún no sincronizadas (id < 0)
-                    val localOnlyItems = TvOfflineCacheStorage.getCachedHistory().filter { it.id < 0 }
-                    val merged = localOnlyItems + response.data
+                    val remoteList = response.data
+                    // Conservar únicamente sesiones locales (id < 0) que NO existan ya en el servidor
+                    val localOnlyItems = TvOfflineCacheStorage.getCachedHistory()
+                        .filter { it.id < 0 }
+                        .filter { local ->
+                            val localSec = parseIsoEpochSeconds(local.ended_at ?: local.started_at ?: local.created_at)
+                            val alreadyInRemote = remoteList.any { remote ->
+                                val sameRoutine = remote.routine_name.equals(local.routine_name, ignoreCase = true)
+                                val sameSets = remote.total_sets_completed == local.total_sets_completed
+                                val remoteSec = parseIsoEpochSeconds(remote.ended_at ?: remote.started_at ?: remote.created_at)
+                                val closeInTime = if (localSec != null && remoteSec != null) {
+                                    kotlin.math.abs(localSec - remoteSec) <= 180L
+                                } else {
+                                    false
+                                }
+                                sameRoutine && sameSets && closeInTime
+                            }
+                            !alreadyInRemote
+                        }
+                    val merged = localOnlyItems + remoteList
                     TvOfflineCacheStorage.saveCachedHistory(merged)
                     return@withContext merged
                 }

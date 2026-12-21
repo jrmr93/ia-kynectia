@@ -97,6 +97,7 @@ export interface TvWorkoutState {
   elapsedWorkoutSeconds: number;
   isPaused: boolean;
   isFinished: boolean;
+  controllerSource?: 'mobile' | 'tv';
   summary?: {
     totalDurationSeconds: number;
     totalSetsCompleted: number;
@@ -126,10 +127,14 @@ export interface TvSession {
   userRoutines?: any[];
   currentState?: TvWorkoutState;
   pendingCommands?: TvRemoteCommand[];
+  pendingTvCommands?: TvRemoteCommand[];
   rotateCount?: number;
   orientation?: string;
   themeMode?: 'light' | 'dark';
   unpairedByMobile?: boolean;
+  mediaState?: TvMediaNowPlaying;
+  lastMobilePollAt?: number;
+  lastTvHeartbeatAt?: number;
   mobileMedia?: TvMediaNowPlaying;
   tvMedia?: TvMediaNowPlaying;
   activeMedia?: TvMediaNowPlaying;
@@ -390,6 +395,9 @@ export class TvService {
       loadSessionsFromDisk();
       session = tvSessions.get(sessionId);
     }
+    if (!session && sessionId.startsWith('mobile_user_')) {
+      session = this.ensureMobileVirtualSession(sessionId) || undefined;
+    }
     if (!session) {
       session = {
         sessionId,
@@ -429,20 +437,28 @@ export class TvService {
       prev.isPaused !== state.isPaused ||
       prev.isFinished !== state.isFinished;
 
+    const controllerSource: 'mobile' | 'tv' = state.controllerSource === 'tv' ? 'tv' : 'mobile';
+
     session.currentState = {
       ...state,
+      controllerSource,
       serverTimestamp: now,
       lastUpdated: now,
     };
     session.expiresAt = now + 10 * 365 * 24 * 60 * 60 * 1000;
 
-    // Empujar INMEDIATAMENTE a la TV conectada por SSE (<15ms)
-    broadcastSse(tvStreamClients, sessionId, 'state', {
-      sessionId,
-      athleteName: session.pairedAthleteName || 'Atleta Kynectia',
-      state: session.currentState,
-      serverNow: now,
-    });
+    if (controllerSource === 'tv') {
+      session.lastTvHeartbeatAt = now;
+    } else {
+      session.lastMobilePollAt = now;
+      // Empujar INMEDIATAMENTE a la TV conectada por SSE (<15ms) cuando el origen es el móvil
+      broadcastSse(tvStreamClients, sessionId, 'state', {
+        sessionId,
+        athleteName: session.pairedAthleteName || 'Atleta Kynectia',
+        state: session.currentState,
+        serverNow: now,
+      });
+    }
 
     // Sincronizar transiciones de descanso con Alexa / Echo Spot si hay sesión Alexa reciente
     syncRestTransitionFromWorkoutState(sessionId, prev, session.currentState);
@@ -452,11 +468,39 @@ export class TvService {
     return { updated: true };
   }
 
+  static ensureMobileVirtualSession(sessionId: string): TvSession | null {
+    if (!sessionId.startsWith('mobile_user_')) return null;
+    const existing = tvSessions.get(sessionId);
+    if (existing) return existing;
+
+    const rawId = sessionId.substring('mobile_user_'.length);
+    const athleteId = parseInt(rawId, 10);
+    if (Number.isNaN(athleteId) || athleteId <= 0) return null;
+
+    const now = Date.now();
+    const virtualSession: TvSession = {
+      sessionId,
+      pinCode: '000000',
+      qrPayload: '',
+      createdAt: now,
+      expiresAt: now + 10 * 365 * 24 * 60 * 60 * 1000,
+      isPaired: true,
+      pairedAthleteId: athleteId,
+      pairedAthleteName: 'Atleta Kynectia',
+      lastMobilePollAt: now,
+    };
+    tvSessions.set(sessionId, virtualSession);
+    return virtualSession;
+  }
+
   static getSession(sessionId: string): TvSession | null {
     let session = tvSessions.get(sessionId);
     if (!session) {
       loadSessionsFromDisk();
       session = tvSessions.get(sessionId);
+    }
+    if (!session && sessionId.startsWith('mobile_user_')) {
+      session = this.ensureMobileVirtualSession(sessionId) || undefined;
     }
     if (!session || (!session.isPaired && session.expiresAt < Date.now())) return null;
     return session;
@@ -503,6 +547,7 @@ export class TvService {
     if (!session) return false;
     session.currentState = undefined;
     session.pendingCommands = [];
+    session.pendingTvCommands = [];
     saveSessionsToDisk(true);
     void cancelRestTimer(sessionId);
 
@@ -525,12 +570,9 @@ export class TvService {
       timestamp: now,
     };
 
-    if (!session.pendingCommands) session.pendingCommands = [];
-    session.pendingCommands.push(cmdObj);
-    // Limitar cola de comandos pendientes a 30 máximo por higiene
-    if (session.pendingCommands.length > 30) {
-      session.pendingCommands = session.pendingCommands.slice(-30);
-    }
+    const routeToTv =
+      session.currentState?.controllerSource === 'tv' ||
+      (!this.hasActiveMobileClient(sessionId) && this.hasActiveTvClient(sessionId));
 
     // Actualización optimista inmediata del estado en memoria
     if (session.currentState) {
@@ -551,23 +593,116 @@ export class TvService {
         if (!isNaN(r)) {
           session.currentState.reps = Math.max(1, r);
         }
+      } else if (command.startsWith('SET_REST:')) {
+        const sec = parseInt(command.substring('SET_REST:'.length), 10);
+        if (!isNaN(sec) && !session.currentState.isResting) {
+          const clamped = Math.max(5, Math.min(600, sec));
+          session.currentState.restSecondsTotal = clamped;
+          session.currentState.restSecondsRemaining = clamped;
+        }
       }
       session.currentState.serverTimestamp = now;
       session.currentState.lastUpdated = now;
     }
 
-    // Empujar comando INSTANTÁNEAMENTE al móvil por SSE (<15ms)
-    broadcastSse(mobileCommandClients, sessionId, 'command', cmdObj);
+    if (routeToTv) {
+      if (!session.pendingTvCommands) session.pendingTvCommands = [];
+      session.pendingTvCommands.push(cmdObj);
+      if (session.pendingTvCommands.length > 30) {
+        session.pendingTvCommands = session.pendingTvCommands.slice(-30);
+      }
+      broadcastSse(tvStreamClients, sessionId, 'command', cmdObj);
+    } else {
+      if (!session.pendingCommands) session.pendingCommands = [];
+      session.pendingCommands.push(cmdObj);
+      if (session.pendingCommands.length > 30) {
+        session.pendingCommands = session.pendingCommands.slice(-30);
+      }
+      // Empujar comando INSTANTÁNEAMENTE al móvil por SSE (<15ms)
+      broadcastSse(mobileCommandClients, sessionId, 'command', cmdObj);
+    }
 
     return true;
   }
 
   static popPendingCommands(sessionId: string): TvRemoteCommand[] {
     const session = this.getSession(sessionId);
-    if (!session || !session.pendingCommands) return [];
+    if (!session) return [];
+    session.lastMobilePollAt = Date.now();
+    if (!session.pendingCommands) return [];
     const commands = [...session.pendingCommands];
     session.pendingCommands = [];
     return commands;
+  }
+
+  static popPendingTvCommands(sessionId: string): TvRemoteCommand[] {
+    const session = this.getSession(sessionId);
+    if (!session) return [];
+    session.lastTvHeartbeatAt = Date.now();
+    if (!session.pendingTvCommands) return [];
+    const commands = [...session.pendingTvCommands];
+    session.pendingTvCommands = [];
+    return commands;
+  }
+
+  static hasActiveMobileClient(sessionId: string): boolean {
+    const sseCount = mobileCommandClients.get(sessionId)?.size || 0;
+    if (sseCount > 0) return true;
+    const session = this.getSession(sessionId);
+    if (!session || !session.lastMobilePollAt) return false;
+    return Date.now() - session.lastMobilePollAt < 8000;
+  }
+
+  static hasActiveTvClient(sessionId: string): boolean {
+    const sseCount = tvStreamClients.get(sessionId)?.size || 0;
+    if (sseCount > 0) return true;
+    const session = this.getSession(sessionId);
+    if (!session || !session.lastTvHeartbeatAt) return false;
+    return Date.now() - session.lastTvHeartbeatAt < 10000;
+  }
+
+  /**
+   * Inicia una rutina por nombre/ID de forma remota (p. ej. desde Amazon Alexa):
+   * - Si la app móvil está activa/conectada, le envía START_ROUTINE:<id> para arrancar en Móvil (y Modo Monitor si la TV está abierta).
+   * - Si el móvil no está abierto y la TV sí, envía `start_routine` por SSE + cola `pendingTvCommands` directo a la TV.
+   */
+  static startRoutineRemotely(
+    sessionId: string,
+    routineId: number,
+    routineName: string
+  ): { started: boolean; target: 'mobile' | 'tv' } {
+    const session = this.getSession(sessionId);
+    if (!session) return { started: false, target: 'tv' };
+
+    if (this.hasActiveMobileClient(sessionId)) {
+      const now = Date.now();
+      const cmdObj: TvRemoteCommand = {
+        id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
+        command: `START_ROUTINE:${routineId}`,
+        timestamp: now,
+      };
+      if (!session.pendingCommands) session.pendingCommands = [];
+      session.pendingCommands.push(cmdObj);
+      broadcastSse(mobileCommandClients, sessionId, 'command', cmdObj);
+      return { started: true, target: 'mobile' };
+    }
+
+    const now = Date.now();
+    const tvCmd: TvRemoteCommand = {
+      id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
+      command: `START_ROUTINE:${routineId}`,
+      timestamp: now,
+    };
+    if (!session.pendingTvCommands) session.pendingTvCommands = [];
+    session.pendingTvCommands.push(tvCmd);
+    broadcastSse(tvStreamClients, sessionId, 'start_routine', {
+      sessionId,
+      routineId,
+      routineName,
+      id: tvCmd.id,
+      serverNow: now,
+    });
+    return { started: true, target: 'tv' };
   }
 
   static rotateScreen(sessionId: string, orientation?: string): { rotateCount: number; orientation?: string } | null {
@@ -648,13 +783,17 @@ export class TvService {
       return activeWorkouts[0];
     }
 
-    // 2. Respaldo: última sesión vinculada con cliente SSE conectado o más reciente
-    const withClients = allPaired
-      .filter((s) => (mobileCommandClients.get(s.sessionId)?.size || 0) > 0 || (tvStreamClients.get(s.sessionId)?.size || 0) > 0)
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    // 2. Respaldo: sesión con cliente SSE o latido reciente (móvil o TV), priorizando el más recientemente activo
+    const activeClients = allPaired
+      .filter((s) => this.hasActiveMobileClient(s.sessionId) || this.hasActiveTvClient(s.sessionId))
+      .sort((a, b) => {
+        const aActivity = Math.max(a.lastMobilePollAt || 0, a.lastTvHeartbeatAt || 0, a.createdAt || 0);
+        const bActivity = Math.max(b.lastMobilePollAt || 0, b.lastTvHeartbeatAt || 0, b.createdAt || 0);
+        return bActivity - aActivity;
+      });
 
-    if (withClients.length > 0) {
-      return withClients[0];
+    if (activeClients.length > 0) {
+      return activeClients[0];
     }
 
     return allPaired.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
@@ -760,6 +899,7 @@ router.get('/stream/:sessionId', (req: Request, res: Response) => {
   const session = TvService.getSession(sessionId);
   const now = Date.now();
   if (session) {
+    session.lastTvHeartbeatAt = now;
     const initPayload = {
       sessionId: session.sessionId,
       isPaired: session.isPaired,
@@ -772,6 +912,11 @@ router.get('/stream/:sessionId', (req: Request, res: Response) => {
       serverNow: now,
     };
     res.write(`event: init\ndata: ${JSON.stringify(initPayload)}\n\n`);
+    // Entregar cualquier comando de TV que estuviera en cola
+    const pendingTv = TvService.popPendingTvCommands(sessionId);
+    for (const cmd of pendingTv) {
+      res.write(`event: command\ndata: ${JSON.stringify(cmd)}\n\n`);
+    }
   } else {
     res.write(`event: not_found\ndata: ${JSON.stringify({ sessionId, serverNow: now })}\n\n`);
   }
@@ -931,20 +1076,21 @@ const updateStateSchema = z.object({
   demoVideoUrl: z.string().nullable().optional(),
   executionInstructions: z.string().nullable().optional(),
   safetyRecommendations: z.string().nullable().optional(),
-  currentExerciseIndex: z.number().int(),
-  totalExercises: z.number().int(),
-  currentSetNumber: z.number().int(),
-  totalSets: z.number().int(),
+  currentExerciseIndex: z.number().int().default(0),
+  totalExercises: z.number().int().default(1),
+  currentSetNumber: z.number().int().default(1),
+  totalSets: z.number().int().default(3),
   completedSetsCount: z.number().int().optional(),
   completedSetNumbers: z.array(z.number().int()).optional(),
-  reps: z.number().int(),
-  weightKg: z.number(),
-  isResting: z.boolean(),
-  restSecondsRemaining: z.number().int(),
-  restSecondsTotal: z.number().int(),
-  elapsedWorkoutSeconds: z.number().int(),
-  isPaused: z.boolean(),
-  isFinished: z.boolean(),
+  reps: z.number().int().default(10),
+  weightKg: z.number().default(0),
+  isResting: z.boolean().default(false),
+  restSecondsRemaining: z.number().int().default(0),
+  restSecondsTotal: z.number().int().default(60),
+  elapsedWorkoutSeconds: z.number().int().default(0),
+  isPaused: z.boolean().default(false),
+  isFinished: z.boolean().default(false),
+  controllerSource: z.enum(['mobile', 'tv']).optional(),
   clientSeq: z.number().int().optional(),
   summary: z.object({
     totalDurationSeconds: z.number().int(),
@@ -992,6 +1138,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   }
 
   const versions = syncManager.getVersions();
+  const tvCommands = req.query.source === 'tv' ? TvService.popPendingTvCommands(session.sessionId) : [];
 
   sendSuccess(res, {
     sessionId: session.sessionId,
@@ -1009,6 +1156,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     userRoutines: session.userRoutines || [],
     state: session.currentState || null,
     pendingCommands: session.pendingCommands || [],
+    tvCommands,
     rotateCount: session.rotateCount || 0,
     orientation: session.orientation || null,
     themeMode: session.themeMode || null,

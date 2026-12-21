@@ -8,6 +8,7 @@ interface ImageUploadProps {
   onChange: (url: string) => void;
   label?: string;
   helperText?: string;
+  recommendedDimensions?: string;
   disabled?: boolean;
 }
 
@@ -16,6 +17,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   onChange,
   label = 'Imagen Ilustrativa',
   helperText = 'Formatos soportados: JPG, PNG, WEBP o GIF. Máx. 10MB.',
+  recommendedDimensions,
   disabled = false,
 }) => {
   const { showToast } = useToast();
@@ -26,6 +28,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
+  const [detectedDims, setDetectedDims] = useState<{ width: number; height: number } | null>(null);
 
   const previewUrl = value ? getMediaUrl(value) : '';
 
@@ -69,6 +72,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
         }
 
         onChange(res.data.file_path);
+        setDetectedDims(null);
         showToast('success', 'Imagen subida exitosamente al directorio uploads.');
       }
     } catch (err: any) {
@@ -117,6 +121,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
       }
       onChange('');
       setPreviewError(false);
+      setDetectedDims(null);
     } catch (err: any) {
       showToast('error', err.message || 'Error al eliminar el archivo del servidor.');
       // Aún así limpiamos el campo si el usuario lo desea
@@ -128,7 +133,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
 
   return (
     <div className="form-group" style={{ marginBottom: '18px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: recommendedDimensions ? '6px' : '8px' }}>
         <label className="form-label" style={{ marginBottom: 0 }}>{label}</label>
         <button
           type="button"
@@ -146,6 +151,28 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
           {showUrlInput ? 'Volver a Subir Archivo' : 'O ingresar URL externa'}
         </button>
       </div>
+
+      {recommendedDimensions && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            marginBottom: '8px',
+            padding: '5px 10px',
+            borderRadius: '6px',
+            background: 'rgba(0, 242, 254, 0.08)',
+            border: '1px solid rgba(0, 242, 254, 0.22)',
+            fontSize: '0.76rem',
+            color: 'var(--accent-cyan)',
+          }}
+        >
+          <ImageIcon size={13} />
+          <span>
+            <strong>Dimensiones sugeridas:</strong> {recommendedDimensions}
+          </span>
+        </div>
+      )}
 
       {showUrlInput ? (
         <div>
@@ -234,6 +261,12 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
                     src={previewUrl}
                     alt="Preview"
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        setDetectedDims({ width: img.naturalWidth, height: img.naturalHeight });
+                      }
+                    }}
                     onError={() => setPreviewError(true)}
                   />
                 ) : (
@@ -251,6 +284,19 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
                   <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#ffffff' }}>
                     {value.includes('/uploads/') ? 'Archivo en uploads/' : 'Imagen configurada'}
                   </span>
+                  {detectedDims && (
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        color: 'var(--accent-cyan)',
+                        background: 'rgba(0, 242, 254, 0.1)',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                      }}
+                    >
+                      {detectedDims.width} × {detectedDims.height} px
+                    </span>
+                  )}
                 </div>
                 <p
                   style={{

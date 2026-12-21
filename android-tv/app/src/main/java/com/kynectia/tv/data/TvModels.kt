@@ -58,6 +58,72 @@ data class TvMediaNowPlayingPayload(
 )
 
 @Serializable
+data class SpotifyNowPlayingData(
+    val connected: Boolean = false,
+    val configured: Boolean = false,
+    val isActive: Boolean = false,
+    val isPlaying: Boolean = false,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val artworkUrl: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val deviceType: String? = null,
+    val volumePercent: Int? = null,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class SpotifyControlRequest(
+    val userId: Int = 1,
+    val action: String,
+    val deviceId: String? = null
+)
+
+@Serializable
+data class SpotifyControlResponse(
+    val ok: Boolean = false,
+    val isPlaying: Boolean? = null,
+    val deviceName: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class SpotifyDeviceItem(
+    val id: String = "",
+    val name: String = "",
+    val type: String = "Speaker",
+    val isActive: Boolean = false,
+    val isRestricted: Boolean = false,
+    val volumePercent: Int? = null
+)
+
+@Serializable
+data class SpotifyDevicesResponse(
+    val devices: List<SpotifyDeviceItem> = emptyList()
+)
+
+@Serializable
+data class SpotifyTransferRequest(
+    val userId: Int = 1,
+    val deviceId: String
+)
+
+@Serializable
+data class SpotifyTransferResponse(
+    val transferred: Boolean = false,
+    val deviceId: String = ""
+)
+
+@Serializable
+data class TvRemoteCommandItem(
+    val id: String = "",
+    val command: String = "",
+    val timestamp: Long = 0L
+)
+
+@Serializable
 data class TvSessionStatus(
     val sessionId: String,
     val pinCode: String,
@@ -73,6 +139,7 @@ data class TvSessionStatus(
     val exercisesVersion: Long = 0L,
     val userRoutines: List<WorkoutRoutine>? = null,
     val state: TvLiveWorkoutState? = null,
+    val tvCommands: List<TvRemoteCommandItem>? = null,
     val rotateCount: Int = 0,
     val orientation: String? = null,
     val themeMode: String? = null,
@@ -102,6 +169,7 @@ data class TvLiveWorkoutState(
     val elapsedWorkoutSeconds: Int = 0,
     val isPaused: Boolean = false,
     val isFinished: Boolean = false,
+    val controllerSource: String? = null,
     val clientSeq: Long = 0L,
     val serverTimestamp: Long = 0L,
     val summary: TvWorkoutSummary? = null,
@@ -119,6 +187,32 @@ data class TvWorkoutSummary(
 data class TvCommandRequest(
     val sessionId: String,
     val command: String
+)
+
+@Serializable
+data class TvStatePushRequest(
+    val sessionId: String,
+    val routineName: String,
+    val exerciseName: String,
+    val demoImageUrl: String? = null,
+    val demoVideoUrl: String? = null,
+    val executionInstructions: String? = null,
+    val safetyRecommendations: String? = null,
+    val currentExerciseIndex: Int = 0,
+    val totalExercises: Int = 1,
+    val currentSetNumber: Int = 1,
+    val totalSets: Int = 3,
+    val completedSetsCount: Int = 0,
+    val completedSetNumbers: List<Int> = emptyList(),
+    val reps: Int = 10,
+    val weightKg: Double = 0.0,
+    val isResting: Boolean = false,
+    val restSecondsRemaining: Int = 0,
+    val restSecondsTotal: Int = 60,
+    val elapsedWorkoutSeconds: Int = 0,
+    val isPaused: Boolean = false,
+    val isFinished: Boolean = false,
+    val controllerSource: String = "tv"
 )
 
 @Serializable
@@ -252,13 +346,22 @@ data class TvFinishWorkoutSessionRequest(
 )
 
 @Serializable
+data class TvLastExerciseSetPerformance(
+    val set_number: Int = 1,
+    val weight_kg: Double = 0.0,
+    val reps: Int = 10,
+    val rest_seconds: Int = 60
+)
+
+@Serializable
 data class TvLastExercisePerformance(
     val exercise_id: Int? = null,
     val exercise_name: String,
     val last_weight_kg: Double = 0.0,
     val last_reps: Int = 10,
     val last_rest_seconds: Int = 60,
-    val completed_at: String? = null
+    val completed_at: String? = null,
+    val last_sets: List<TvLastExerciseSetPerformance> = emptyList()
 )
 
 @Serializable

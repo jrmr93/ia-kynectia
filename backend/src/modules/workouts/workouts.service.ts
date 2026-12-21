@@ -558,11 +558,47 @@ export class WorkoutsService {
 
   static async getLastExerciseLogs(userId: number) {
     const query = `
-      SELECT DISTINCT ON (exercise_name)
-        exercise_id, exercise_name, weight_kg as last_weight_kg, reps as last_reps, rest_seconds as last_rest_seconds, completed_at
-      FROM workout_session_sets
-      WHERE user_id = $1 AND is_completed = true
-      ORDER BY exercise_name, completed_at DESC, id DESC;
+      WITH latest_per_ex AS (
+        SELECT DISTINCT ON (exercise_name)
+          session_id,
+          exercise_id,
+          exercise_name,
+          weight_kg AS last_weight_kg,
+          reps AS last_reps,
+          rest_seconds AS last_rest_seconds,
+          completed_at
+        FROM workout_session_sets
+        WHERE user_id = $1 AND is_completed = true
+        ORDER BY exercise_name, completed_at DESC, id DESC
+      )
+      SELECT
+        l.exercise_id,
+        l.exercise_name,
+        l.last_weight_kg,
+        l.last_reps,
+        l.last_rest_seconds,
+        l.completed_at,
+        COALESCE((
+          SELECT json_agg(
+            json_build_object(
+              'set_number', s.set_number,
+              'weight_kg', s.weight_kg,
+              'reps', s.reps,
+              'rest_seconds', s.rest_seconds
+            ) ORDER BY s.set_number ASC, s.id DESC
+          )
+          FROM (
+            SELECT DISTINCT ON (set_number)
+              set_number, weight_kg, reps, rest_seconds, id
+            FROM workout_session_sets
+            WHERE session_id = l.session_id
+              AND user_id = $1
+              AND exercise_name = l.exercise_name
+              AND is_completed = true
+            ORDER BY set_number ASC, id DESC
+          ) s
+        ), '[]'::json) AS last_sets
+      FROM latest_per_ex l;
     `;
     const { rows } = await pool.query(query, [userId]);
     return rows;

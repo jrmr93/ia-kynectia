@@ -18,7 +18,10 @@ interface TvApiService {
     suspend fun createSession(): ApiResponse<TvSessionData>
 
     @GET("tv/session/{sessionId}")
-    suspend fun getSessionStatus(@Path("sessionId") sessionId: String): ApiResponse<TvSessionStatus>
+    suspend fun getSessionStatus(
+        @Path("sessionId") sessionId: String,
+        @Query("source") source: String = "tv"
+    ): ApiResponse<TvSessionStatus>
 
     @POST("tv/disconnect/{sessionId}")
     suspend fun disconnect(@Path("sessionId") sessionId: String): ApiResponse<Unit>
@@ -29,11 +32,34 @@ interface TvApiService {
     @POST("tv/command")
     suspend fun sendRemoteCommand(@Body body: TvCommandRequest): ApiResponse<TvCommandResponse>
 
+    @POST("tv/state")
+    suspend fun updateTvState(@Body body: TvStatePushRequest): ApiResponse<JsonElement?>
+
     @POST("tv/media-state/{sessionId}")
     suspend fun publishMediaState(
         @Path("sessionId") sessionId: String,
         @Body body: TvMediaNowPlayingPayload
     ): ApiResponse<TvMediaNowPlayingPayload>
+
+    @GET("spotify/now-playing")
+    suspend fun getSpotifyNowPlaying(
+        @Query("userId") userId: Int = 1
+    ): ApiResponse<SpotifyNowPlayingData>
+
+    @POST("spotify/control")
+    suspend fun controlSpotifyPlayback(
+        @Body body: SpotifyControlRequest
+    ): ApiResponse<SpotifyControlResponse>
+
+    @GET("spotify/devices")
+    suspend fun getSpotifyDevices(
+        @Query("userId") userId: Int = 1
+    ): ApiResponse<SpotifyDevicesResponse>
+
+    @POST("spotify/transfer")
+    suspend fun transferSpotifyPlayback(
+        @Body body: SpotifyTransferRequest
+    ): ApiResponse<SpotifyTransferResponse>
 
     @GET("workouts")
     suspend fun getWorkouts(
@@ -89,6 +115,7 @@ object TvApiClient {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+        encodeDefaults = true
     }
 
     fun getService(): TvApiService {

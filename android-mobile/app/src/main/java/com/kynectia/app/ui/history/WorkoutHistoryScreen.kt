@@ -3,9 +3,11 @@ package com.kynectia.app.ui.history
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -85,7 +87,7 @@ private fun formatDateTime(raw: String?): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun WorkoutHistoryScreen(
     repository: TrainingRepository,
@@ -96,6 +98,9 @@ fun WorkoutHistoryScreen(
     var isLoading by remember { mutableStateOf(true) }
     var expandedSessionId by remember { mutableStateOf<Int?>(null) }
     var sessionToDelete by remember { mutableStateOf<WorkoutHistoryItem?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedSessionIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
 
     // Estado del calendario gráfico
@@ -195,6 +200,67 @@ fun WorkoutHistoryScreen(
             dismissButton = {
                 TextButton(
                     onClick = { sessionToDelete = null },
+                    enabled = !isDeleting
+                ) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    if (showBulkDeleteDialog && selectedSessionIds.isNotEmpty()) {
+        val countToDelete = selectedSessionIds.size
+        AlertDialog(
+            onDismissRequest = { if (!isDeleting) showBulkDeleteDialog = false },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = ErrorRed) },
+            title = {
+                Text(
+                    "¿Eliminar $countToDelete ${if (countToDelete == 1) "sesión" else "sesiones"}?",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Se eliminarán permanentemente $countToDelete ${if (countToDelete == 1) "registro seleccionado" else "registros seleccionados"} de tu historial. Esta acción no se puede deshacer.",
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val idsToRemove = selectedSessionIds.toList()
+                        isDeleting = true
+                        coroutineScope.launch {
+                            try {
+                                val deletedIds = mutableSetOf<Int>()
+                                for (id in idsToRemove) {
+                                    if (repository.deleteWorkoutSession(id)) {
+                                        deletedIds.add(id)
+                                    }
+                                }
+                                if (deletedIds.isNotEmpty()) {
+                                    historyItems = historyItems.filter { it.id !in deletedIds }
+                                }
+                            } finally {
+                                isDeleting = false
+                                showBulkDeleteDialog = false
+                                selectedSessionIds = emptySet()
+                                isSelectionMode = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = Blanco),
+                    enabled = !isDeleting
+                ) {
+                    Text(if (isDeleting) "Borrando..." else "Eliminar ($countToDelete)")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBulkDeleteDialog = false },
                     enabled = !isDeleting
                 ) {
                     Text("Cancelar", color = TextSecondary)
@@ -425,23 +491,108 @@ fun WorkoutHistoryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (selectedDate != null) {
+                            text = if (isSelectionMode) {
+                                "${selectedSessionIds.size} ${if (selectedSessionIds.size == 1) "SELECCIONADA" else "SELECCIONADAS"}"
+                            } else if (selectedDate != null) {
                                 "SESIONES DEL DÍA ($totalWorkouts)"
                             } else {
                                 "HISTORIAL DE SESIONES ($totalWorkouts)"
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextSecondary,
+                            color = if (isSelectionMode) CianTech else TextSecondary,
                             letterSpacing = 0.5.sp
                         )
-                        if (selectedDate != null) {
-                            TextButton(
-                                onClick = { selectedDate = null },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("Ver todas", color = CianTech, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (!isSelectionMode) {
+                                if (selectedDate != null) {
+                                    TextButton(
+                                        onClick = { selectedDate = null },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Ver todas", color = CianTech, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (filteredHistory.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            isSelectionMode = true
+                                            selectedSessionIds = emptySet()
+                                            expandedSessionId = null
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckBox,
+                                            contentDescription = null,
+                                            tint = CianTech,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Seleccionar", color = CianTech, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            } else {
+                                val visibleIds = filteredHistory.map { it.id }.toSet()
+                                val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedSessionIds }
+                                TextButton(
+                                    onClick = {
+                                        selectedSessionIds = if (allVisibleSelected) {
+                                            selectedSessionIds - visibleIds
+                                        } else {
+                                            selectedSessionIds + visibleIds
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        if (allVisibleSelected) "Ninguna" else "Todas",
+                                        color = CianTech,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        isSelectionMode = false
+                                        selectedSessionIds = emptySet()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Cancelar", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
+                        }
+                    }
+
+                    if (isSelectionMode) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = { showBulkDeleteDialog = true },
+                            enabled = selectedSessionIds.isNotEmpty() && !isDeleting,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ErrorRed,
+                                contentColor = Blanco,
+                                disabledContainerColor = DarkSurfaceVariant,
+                                disabledContentColor = TextMuted
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (selectedSessionIds.isEmpty()) {
+                                    "Selecciona sesiones para eliminar"
+                                } else {
+                                    "Eliminar seleccionadas (${selectedSessionIds.size})"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
@@ -486,7 +637,8 @@ fun WorkoutHistoryScreen(
                 }
 
                 items(filteredHistory, key = { it.id }) { session ->
-                    val isExpanded = expandedSessionId == session.id
+                    val isSelected = session.id in selectedSessionIds
+                    val isExpanded = !isSelectionMode && expandedSessionId == session.id
                     val durationMin = session.duration_seconds / 60
                     val durationSec = session.duration_seconds % 60
                     val formattedDuration = String.format("%02d:%02d min", durationMin, durationSec)
@@ -505,14 +657,35 @@ fun WorkoutHistoryScreen(
                             .fillMaxWidth()
                             .animateContentSize()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                expandedSessionId = if (isExpanded) null else session.id
-                            },
+                            .combinedClickable(
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        selectedSessionIds = if (isSelected) {
+                                            selectedSessionIds - session.id
+                                        } else {
+                                            selectedSessionIds + session.id
+                                        }
+                                    } else {
+                                        expandedSessionId = if (isExpanded) null else session.id
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!isSelectionMode) {
+                                        isSelectionMode = true
+                                        expandedSessionId = null
+                                        selectedSessionIds = setOf(session.id)
+                                    }
+                                }
+                            ),
                         shape = RoundedCornerShape(16.dp),
-                        color = DarkSurface,
+                        color = if (isSelected) ErrorRed.copy(alpha = 0.12f) else DarkSurface,
                         border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isExpanded) KynectiaLime.copy(alpha = 0.5f) else DarkBorder
+                            if (isSelected) 1.5.dp else 1.dp,
+                            when {
+                                isSelected -> ErrorRed.copy(alpha = 0.8f)
+                                isExpanded -> KynectiaLime.copy(alpha = 0.5f)
+                                else -> DarkBorder
+                            }
                         )
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -520,10 +693,29 @@ fun WorkoutHistoryScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (isSelectionMode) {
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedSessionIds = if (checked) {
+                                                selectedSessionIds + session.id
+                                            } else {
+                                                selectedSessionIds - session.id
+                                            }
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = ErrorRed,
+                                            uncheckedColor = TextSecondary,
+                                            checkmarkColor = Blanco
+                                        ),
+                                        modifier = Modifier.padding(end = 4.dp)
+                                    )
+                                }
                                 // Miniatura de la rutina o portada
-                                if (!session.cover_image_url.isNullOrBlank()) {
+                                val resolvedCover = ApiClient.resolveMediaUrl(LocalContext.current, session.cover_image_url)
+                                if (!resolvedCover.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = session.cover_image_url,
+                                        model = resolvedCover,
                                         contentDescription = session.routine_name,
                                         modifier = Modifier
                                             .size(52.dp)
@@ -644,24 +836,26 @@ fun WorkoutHistoryScreen(
                                             color = KynectiaLime
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    IconButton(
-                                        onClick = { sessionToDelete = session },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
+                                    if (!isSelectionMode) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        IconButton(
+                                            onClick = { sessionToDelete = session },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "Borrar sesión",
+                                                tint = TextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                         Icon(
-                                            Icons.Default.DeleteOutline,
-                                            contentDescription = "Borrar sesión",
-                                            tint = TextMuted,
-                                            modifier = Modifier.size(18.dp)
+                                            if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = null,
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    Icon(
-                                        if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = null,
-                                        tint = TextSecondary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
                                 }
                             }
 

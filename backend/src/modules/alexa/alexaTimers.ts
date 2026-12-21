@@ -12,15 +12,65 @@ export type TimerOperationResult =
   | { ok: true; timerId?: string }
   | { ok: false; needsPermission?: boolean; statusCode?: number; error?: string };
 
+// Tiempo tras llegar a 00:00 para dejar que Alexa termine de decir "Termina descanso" y luego auto-apagar el timer
+const AUTO_STOP_AFTER_RING_MS = (() => {
+  const parsed = parseInt(process.env.ALEXA_TIMER_RING_MS || '4500', 10);
+  return Number.isFinite(parsed) && parsed >= 2000 ? parsed : 4500;
+})();
+
 interface SessionTimerTracking {
   context?: AlexaTimerContext;
   activeTimerId?: string;
+  autoDismissHandle?: NodeJS.Timeout;
+  timerStartedAtMs?: number;
+  timerRemainingMs?: number;
   pendingRestSeconds?: number;
   pendingExerciseName?: string;
   lastCreatedAtMs?: number;
+  creatingInFlight?: boolean;
 }
 
 const sessionTimers = new Map<string, SessionTimerTracking>();
+
+function clearAutoDismiss(tracking: SessionTimerTracking) {
+  if (tracking.autoDismissHandle) {
+    clearTimeout(tracking.autoDismissHandle);
+    tracking.autoDismissHandle = undefined;
+  }
+}
+
+function scheduleAutoDismiss(sessionId: string, timerId: string, remainingMs: number) {
+  const tracking = getTracking(sessionId);
+  clearAutoDismiss(tracking);
+
+  const safeRemainingMs = Math.max(0, remainingMs);
+  tracking.timerStartedAtMs = Date.now();
+  tracking.timerRemainingMs = safeRemainingMs;
+
+  const delayMs = safeRemainingMs + AUTO_STOP_AFTER_RING_MS;
+  tracking.autoDismissHandle = setTimeout(async () => {
+    const current = sessionTimers.get(sessionId);
+    if (!current || current.activeTimerId !== timerId) return;
+    current.autoDismissHandle = undefined;
+    current.activeTimerId = undefined;
+    current.timerStartedAtMs = undefined;
+    current.timerRemainingMs = undefined;
+
+    const ctx = current.context;
+    if (!ctx) return;
+    try {
+      // Borrar todos los temporizadores activos de la skill para garantizar que no quede ninguno sonando
+      const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'DELETE', '/v1/alerts/timers');
+      console.log(`🔕 [AlexaTimer] Temporizador ${timerId} auto-apagado tras anunciar fin de descanso (HTTP ${res.statusCode})`);
+    } catch (err: any) {
+      console.warn(`⚠️ [AlexaTimer] Error al auto-apagar temporizador ${timerId}:`, err?.message);
+    }
+  }, delayMs);
+
+  if (tracking.autoDismissHandle.unref) {
+    tracking.autoDismissHandle.unref();
+  }
+}
 
 function getTracking(sessionId: string): SessionTimerTracking {
   let t = sessionTimers.get(sessionId);
@@ -149,30 +199,33 @@ export async function cancelRestTimer(sessionId: string, overrideCtx?: AlexaTime
   if (!ctx) return { ok: false, error: 'Sin contexto Alexa activo' };
 
   const tracking = getTracking(sessionId);
+  clearAutoDismiss(tracking);
   const timerId = tracking.activeTimerId;
   tracking.activeTimerId = undefined;
+  tracking.timerStartedAtMs = undefined;
+  tracking.timerRemainingMs = undefined;
 
   try {
-    const path = timerId ? `/v1/alerts/timers/${encodeURIComponent(timerId)}` : '/v1/alerts/timers';
-    const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'DELETE', path);
+    // Borrar siempre todos los temporizadores de esta skill para evitar duplicados huérfanos
+    const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'DELETE', '/v1/alerts/timers');
     if (res.statusCode === 401 || res.statusCode === 403) {
       return { ok: false, needsPermission: true, statusCode: res.statusCode };
     }
-    return { ok: res.statusCode >= 200 && res.statusCode < 300 || res.statusCode === 404, statusCode: res.statusCode };
+    return { ok: (res.statusCode >= 200 && res.statusCode < 300) || res.statusCode === 404, statusCode: res.statusCode };
   } catch (err: any) {
     return { ok: false, error: err?.message };
   }
 }
 
 /**
- * Crea (o reemplaza) un temporizador VISIBLE en la pantalla del Echo Spot / Echo Show
- * que anuncia automáticamente "Fin del descanso" al llegar a 00:00.
+ * Crea (o reemplaza) un único temporizador VISIBLE en la pantalla del Echo Spot / Echo Show
+ * que al llegar a 00:00 dice "Termina descanso" y luego se auto-apaga sin intervención.
  */
 export async function createOrReplaceRestTimer(
   sessionId: string,
   restSeconds: number,
   exerciseName?: string,
-  isLastSet = false,
+  _isLastSet = false,
   overrideCtx?: AlexaTimerContext
 ): Promise<TimerOperationResult> {
   const ctx = resolveContext(sessionId, overrideCtx);
@@ -181,41 +234,46 @@ export async function createOrReplaceRestTimer(
   const clampedSec = Math.max(5, Math.round(restSeconds));
   const tracking = getTracking(sessionId);
 
-  // Cancelar cualquier temporizador anterior de Kynectia antes de iniciar uno nuevo
-  if (tracking.activeTimerId) {
-    await cancelRestTimer(sessionId, ctx);
+  // Evitar doble creación simultánea (race condition entre comando de voz y tv/state SSE)
+  if (tracking.creatingInFlight) {
+    return { ok: true, timerId: tracking.activeTimerId };
   }
-
-  const announceText = isLastSet
-    ? 'Fin del descanso. Vamos con el siguiente ejercicio.'
-    : 'Fin del descanso. Vamos con la siguiente serie.';
-
-  const label = exerciseName
-    ? `Descanso ${exerciseName}`.slice(0, 40)
-    : 'Descanso Kynectia';
-
-  const body = {
-    duration: formatIsoDuration(clampedSec),
-    timerLabel: label,
-    creationBehavior: {
-      displayExperience: {
-        visibility: 'VISIBLE',
-      },
-    },
-    triggeringBehavior: {
-      operation: {
-        type: 'ANNOUNCE',
-        textToAnnounce: [
-          { locale: ctx.locale || 'es-US', text: announceText },
-        ],
-      },
-      notificationConfig: {
-        playAudible: true,
-      },
-    },
-  };
+  tracking.creatingInFlight = true;
+  tracking.lastCreatedAtMs = Date.now();
+  clearAutoDismiss(tracking);
 
   try {
+    // Garantizar que nunca haya más de un temporizador activo en el Echo Spot
+    await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'DELETE', '/v1/alerts/timers').catch(() => {});
+    tracking.activeTimerId = undefined;
+
+    const label = exerciseName
+      ? `Descanso ${exerciseName}`.slice(0, 40)
+      : 'Descanso';
+
+    const body = {
+      duration: formatIsoDuration(clampedSec),
+      timerLabel: label,
+      creationBehavior: {
+        displayExperience: {
+          visibility: 'VISIBLE',
+        },
+      },
+      triggeringBehavior: {
+        operation: {
+          type: 'ANNOUNCE',
+          textToAnnounce: [
+            { locale: ctx.locale || 'es-MX', text: 'Termina descanso.' },
+          ],
+        },
+        notificationConfig: {
+          // playAudible: false hace que Alexa diga "Termina descanso." inmediatamente al llegar a 00:00
+          // sin quedarse pitando esperando "Alexa, para"
+          playAudible: false,
+        },
+      },
+    };
+
     const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'POST', '/v1/alerts/timers', body);
     if (res.statusCode === 401 || res.statusCode === 403) {
       return { ok: false, needsPermission: true, statusCode: res.statusCode };
@@ -224,6 +282,10 @@ export async function createOrReplaceRestTimer(
       const id = res.body?.id;
       tracking.activeTimerId = id;
       tracking.lastCreatedAtMs = Date.now();
+      console.log(`⏱️ [AlexaTimer] Único temporizador creado (${clampedSec}s, id=${id})`);
+      if (id) {
+        scheduleAutoDismiss(sessionId, id, clampedSec * 1000);
+      }
       return { ok: true, timerId: id };
     }
     console.warn(`⚠️ Alexa Timers API respondió HTTP ${res.statusCode}:`, JSON.stringify(res.body));
@@ -231,13 +293,24 @@ export async function createOrReplaceRestTimer(
   } catch (err: any) {
     console.warn(`⚠️ Error creando temporizador en Alexa:`, err?.message);
     return { ok: false, error: err?.message };
+  } finally {
+    tracking.creatingInFlight = false;
   }
 }
 
 export async function pauseRestTimer(sessionId: string, overrideCtx?: AlexaTimerContext): Promise<TimerOperationResult> {
   const ctx = resolveContext(sessionId, overrideCtx);
-  const timerId = sessionTimers.get(sessionId)?.activeTimerId;
-  if (!ctx || !timerId) return { ok: false };
+  const tracking = sessionTimers.get(sessionId);
+  const timerId = tracking?.activeTimerId;
+  if (!ctx || !tracking || !timerId) return { ok: false };
+
+  clearAutoDismiss(tracking);
+  if (tracking.timerStartedAtMs && tracking.timerRemainingMs !== undefined) {
+    const elapsed = Math.max(0, Date.now() - tracking.timerStartedAtMs);
+    tracking.timerRemainingMs = Math.max(0, tracking.timerRemainingMs - elapsed);
+    tracking.timerStartedAtMs = undefined;
+  }
+
   try {
     const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'POST', `/v1/alerts/timers/${encodeURIComponent(timerId)}/pause`);
     return { ok: res.statusCode >= 200 && res.statusCode < 300, statusCode: res.statusCode };
@@ -248,10 +321,14 @@ export async function pauseRestTimer(sessionId: string, overrideCtx?: AlexaTimer
 
 export async function resumeRestTimer(sessionId: string, overrideCtx?: AlexaTimerContext): Promise<TimerOperationResult> {
   const ctx = resolveContext(sessionId, overrideCtx);
-  const timerId = sessionTimers.get(sessionId)?.activeTimerId;
-  if (!ctx || !timerId) return { ok: false };
+  const tracking = sessionTimers.get(sessionId);
+  const timerId = tracking?.activeTimerId;
+  if (!ctx || !tracking || !timerId) return { ok: false };
   try {
     const res = await alexaApiRequest(ctx.apiEndpoint, ctx.apiAccessToken, 'POST', `/v1/alerts/timers/${encodeURIComponent(timerId)}/resume`);
+    if (res.statusCode >= 200 && res.statusCode < 300 && tracking.timerRemainingMs !== undefined) {
+      scheduleAutoDismiss(sessionId, timerId, tracking.timerRemainingMs);
+    }
     return { ok: res.statusCode >= 200 && res.statusCode < 300, statusCode: res.statusCode };
   } catch (err: any) {
     return { ok: false, error: err?.message };
@@ -271,8 +348,10 @@ export function syncRestTransitionFromWorkoutState(
   if (!tracking?.context) return;
   if (Date.now() - tracking.context.updatedAt > 10 * 60 * 1000) return;
 
-  // Evitar duplicar si Alexa acaba de crear el timer hace < 2.5 segundos por comando de voz
-  const justCreatedByVoice = tracking.lastCreatedAtMs && Date.now() - tracking.lastCreatedAtMs < 2500;
+  // Evitar duplicar si Alexa acaba de crear (o está creando) el timer por comando de voz
+  const justCreatedByVoice =
+    Boolean(tracking.creatingInFlight) ||
+    Boolean(tracking.lastCreatedAtMs && Date.now() - tracking.lastCreatedAtMs < 8000);
 
   if (next.isFinished) {
     if (tracking.activeTimerId) {
@@ -290,11 +369,10 @@ export function syncRestTransitionFromWorkoutState(
 
   // Transición: terminó o se saltó el descanso desde móvil/TV
   if (prev?.isResting && !next.isResting && tracking.activeTimerId) {
-    // Solo cancelar si quedaban > 2s (si llegó a 00:00 naturalmente, dejar que Alexa anuncie "Fin del descanso")
+    // Si se saltó manualmente (>2s restantes), cancelar de inmediato.
+    // Si llegó a 00:00 naturalmente, dejar que autoDismissHandle lo apague tras los 3 tonos.
     if ((prev.restSecondsRemaining || 0) > 2) {
       void cancelRestTimer(sessionId);
-    } else {
-      tracking.activeTimerId = undefined;
     }
     return;
   }

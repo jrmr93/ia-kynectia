@@ -19,6 +19,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.kynectia.app.data.model.WorkoutSummaryResult
 import com.kynectia.app.data.repository.TrainingRepository
+import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.ui.auth.LoginScreen
 import com.kynectia.app.ui.common.MobileUserDeactivatedOverlay
 import com.kynectia.app.ui.common.OfflineModeIndicator
@@ -39,10 +40,25 @@ fun MainNavigation() {
 
     val isOffline by TrainingRepository.isOfflineOrFallback.collectAsState()
     val isUserDeactivated by TrainingRepository.isUserDeactivated.collectAsState()
+    val pendingStartRoutineId by TvCastManager.pendingStartRoutineId.collectAsState()
 
     // Comprobación inicial no bloqueante de conectividad con el servidor backend
     LaunchedEffect(Unit) {
         repository.checkServerConnection()
+    }
+
+    // Inicio automático de rutina solicitado de forma remota (p. ej. desde Amazon Alexa)
+    LaunchedEffect(pendingStartRoutineId, isUserDeactivated) {
+        val routineId = pendingStartRoutineId ?: return@LaunchedEffect
+        if (isUserDeactivated || !sessionManager.isLoggedIn) {
+            TvCastManager.consumePendingStartRoutineId()
+            return@LaunchedEffect
+        }
+        val alreadyPlaying = backStack.any { it is Player }
+        TvCastManager.consumePendingStartRoutineId()
+        if (!alreadyPlaying) {
+            backStack.add(Player(routineId))
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -98,7 +114,9 @@ fun MainNavigation() {
                     WorkoutPlayerScreen(
                         viewModel = playerViewModel,
                         onWorkoutFinished = { result ->
-                            backStack.removeLastOrNull()
+                            if (backStack.size > 1 && backStack.lastOrNull() is Player) {
+                                backStack.removeLastOrNull()
+                            }
                             backStack.add(
                                 Summary(
                                     routineId = result.routineId,
@@ -109,7 +127,11 @@ fun MainNavigation() {
                                 )
                             )
                         },
-                        onBack = { backStack.removeLastOrNull() }
+                        onBack = {
+                            if (backStack.size > 1 && backStack.lastOrNull() is Player) {
+                                backStack.removeLastOrNull()
+                            }
+                        }
                     )
                 }
 

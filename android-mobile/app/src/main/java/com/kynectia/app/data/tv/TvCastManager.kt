@@ -13,6 +13,7 @@ import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
 import com.kynectia.app.data.model.TvThemeRequest
 import com.kynectia.app.music.MusicControlManager
+import com.kynectia.app.music.WorkoutKeepAliveService
 import com.kynectia.app.theme.ThemeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,12 +62,16 @@ object TvCastManager {
     init {
         scope.launch {
             for ((ctx, payload) in stateSendChannel) {
-                val sessionId = _pairedSessionId.value ?: continue
-                if (!_isTvConnected.value) continue
+                val sessionId = getEffectiveSessionId(ctx) ?: continue
                 try {
-                    ApiClient.getService(ctx).updateTvState(payload.copy(sessionId = sessionId))
+                    ApiClient.getService(ctx).updateTvState(
+                        payload.copy(
+                            sessionId = sessionId,
+                            controllerSource = "mobile"
+                        )
+                    )
                 } catch (e: Exception) {
-                    Log.w(TAG, "No se pudo actualizar estado en TV: ${e.message}")
+                    Log.w(TAG, "No se pudo actualizar estado en servidor/TV: ${e.message}")
                 }
             }
         }
@@ -76,7 +81,32 @@ object TvCastManager {
     private var appContext: Context? = null
 
     @Volatile
+    private var isAppInForeground: Boolean = true
+
+    @Volatile
     private var mediaSyncJob: kotlinx.coroutines.Job? = null
+
+    fun setAppInForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+    }
+
+    /**
+     * Devuelve el sessionId efectivo para sincronización con Alexa / servidor:
+     * - Si hay TV vinculada: usa el sessionId compartido de la TV (soporta Modo Monitor y Móvil solo).
+     * - Si NO hay TV vinculada: usa una sesión virtual `mobile_user_<id>` para que Móvil + Alexa
+     *   funcionen de manera totalmente independiente sin requerir TV emparejada.
+     */
+    fun getEffectiveSessionId(context: Context? = null): String? {
+        val paired = _pairedSessionId.value
+        if (_isTvConnected.value && !paired.isNullOrBlank()) {
+            return paired
+        }
+        val ctx = context?.applicationContext ?: appContext ?: return null
+        val sm = SessionManager.getInstance(ctx)
+        if (!sm.isLoggedIn) return null
+        val userId = sm.getUserProfile().id
+        return if (userId > 0) "mobile_user_$userId" else null
+    }
 
     private val _isTvConnected = MutableStateFlow(false)
     val isTvConnected: StateFlow<Boolean> = _isTvConnected.asStateFlow()
@@ -96,6 +126,13 @@ object TvCastManager {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _pendingStartRoutineId = MutableStateFlow<Int?>(null)
+    val pendingStartRoutineId: StateFlow<Int?> = _pendingStartRoutineId.asStateFlow()
+
+    fun consumePendingStartRoutineId() {
+        _pendingStartRoutineId.value = null
+    }
+
     fun initialize(context: Context) {
         if (appContext == null) {
             appContext = context.applicationContext
@@ -111,27 +148,43 @@ object TvCastManager {
             while (isActive) {
                 try {
                     MusicControlManager.refreshState(context, publishToRemote = _isTvConnected.value)
-                    val sessionId = _pairedSessionId.value
                     val now = System.currentTimeMillis()
-                    if (_isTvConnected.value && !sessionId.isNullOrBlank() && now - lastPollMs >= 2500L) {
+                    // Solo hacer polling de estado y comandos de inicio remoto mientras la app móvil
+                    // esté en primer plano; así, si el móvil está cerrado/minimizado, Alexa envía
+                    // las órdenes directamente a la TV autónoma sin interferencia.
+                    if (isAppInForeground && now - lastPollMs >= 2500L) {
                         lastPollMs = now
                         val api = ApiClient.getService(context)
-                        val status = api.getTvSessionStatus(sessionId)
-                        if (status.success && status.data != null) {
-                            status.data.mediaState?.let { remoteMedia ->
-                                MusicControlManager.applyRemoteMediaState(remoteMedia)
+                        val pairedSid = _pairedSessionId.value
+                        if (_isTvConnected.value && !pairedSid.isNullOrBlank()) {
+                            val status = api.getTvSessionStatus(pairedSid)
+                            if (status.success && status.data != null) {
+                                status.data.mediaState?.let { remoteMedia ->
+                                    MusicControlManager.applyRemoteMediaState(remoteMedia)
+                                }
                             }
                         }
-                        // Consumir comandos musicales remotos enviados desde la TV (ej. Play/Pausa/Sig/Ant en barra de TV)
-                        val cmds = api.consumeTvCommands(sessionId)
-                        if (cmds.success && cmds.data != null) {
-                            cmds.data.commands.forEach { cmd ->
-                                when (cmd.command.uppercase()) {
-                                    "MEDIA_PLAY_PAUSE" -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
-                                    "MEDIA_NEXT" -> MusicControlManager.executeLocalAction(context, "NEXT")
-                                    "MEDIA_PREVIOUS" -> MusicControlManager.executeLocalAction(context, "PREVIOUS")
-                                    "MEDIA_VOLUME_UP" -> MusicControlManager.executeLocalAction(context, "VOLUME_UP")
-                                    "MEDIA_VOLUME_DOWN" -> MusicControlManager.executeLocalAction(context, "VOLUME_DOWN")
+                        // Consumir comandos remotos (música e inicio remoto de rutina desde Alexa) solo cuando NO hay
+                        // un entrenamiento activo (durante un entrenamiento los consume WorkoutPlayerViewModel por SSE)
+                        val effectiveSid = getEffectiveSessionId(context)
+                        if (!effectiveSid.isNullOrBlank() && !WorkoutKeepAliveService.pipState.value.isWorkoutActive) {
+                            val cmds = api.consumeTvCommands(effectiveSid)
+                            if (cmds.success && cmds.data != null) {
+                                cmds.data.commands.forEach { cmd ->
+                                    val raw = cmd.command.trim()
+                                    when {
+                                        raw.startsWith("START_ROUTINE:", ignoreCase = true) -> {
+                                            val rId = raw.substringAfter(":").toIntOrNull()
+                                            if (rId != null && rId > 0) {
+                                                _pendingStartRoutineId.value = rId
+                                            }
+                                        }
+                                        raw.equals("MEDIA_PLAY_PAUSE", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
+                                        raw.equals("MEDIA_NEXT", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "NEXT")
+                                        raw.equals("MEDIA_PREVIOUS", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PREVIOUS")
+                                        raw.equals("MEDIA_VOLUME_UP", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_UP")
+                                        raw.equals("MEDIA_VOLUME_DOWN", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_DOWN")
+                                    }
                                 }
                             }
                         }
@@ -357,23 +410,22 @@ object TvCastManager {
 
     fun broadcastWorkoutState(payload: TvLiveWorkoutPayload, context: Context? = null) {
         val targetContext = context?.applicationContext ?: appContext ?: return
-        val sessionId = _pairedSessionId.value ?: return
-        if (!_isTvConnected.value) return
+        val sessionId = getEffectiveSessionId(targetContext) ?: return
 
         val sequenced = payload.copy(
             sessionId = sessionId,
+            controllerSource = "mobile",
             clientSeq = clientSequence.incrementAndGet()
         )
         stateSendChannel.trySend(targetContext to sequenced)
     }
 
     /**
-     * Limpia el entrenamiento activo en la pantalla TV conservando la vinculación de la cuenta.
+     * Limpia el entrenamiento activo en el servidor/TV conservando la vinculación de la cuenta.
      */
     fun resetWorkout(context: Context? = null) {
         val targetContext = context?.applicationContext ?: appContext ?: return
-        val sessionId = _pairedSessionId.value ?: return
-        if (!_isTvConnected.value) return
+        val sessionId = getEffectiveSessionId(targetContext) ?: return
 
         // Vaciar cualquier estado pendiente en el canal antes de limpiar
         while (stateSendChannel.tryReceive().isSuccess) { /* drenar */ }
@@ -383,7 +435,7 @@ object TvCastManager {
             try {
                 ApiClient.getService(targetContext).resetTvWorkout(sessionId)
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudo limpiar entrenamiento en TV: ${e.message}")
+                Log.w(TAG, "No se pudo limpiar entrenamiento en servidor/TV: ${e.message}")
             }
         }
     }
@@ -411,8 +463,7 @@ object TvCastManager {
 
     suspend fun consumePendingCommands(context: Context? = null): List<TvRemoteCommandItem> {
         val targetContext = context?.applicationContext ?: appContext ?: return emptyList()
-        val sessionId = _pairedSessionId.value ?: return emptyList()
-        if (!_isTvConnected.value) return emptyList()
+        val sessionId = getEffectiveSessionId(targetContext) ?: return emptyList()
 
         return try {
             val response = ApiClient.getService(targetContext).consumeTvCommands(sessionId)
@@ -427,8 +478,8 @@ object TvCastManager {
     }
 
     /**
-     * Escucha comandos del control remoto de la TV en tiempo real mediante Server-Sent Events (SSE).
-     * Se reconecta automáticamente mientras la corrutina esté activa.
+     * Escucha comandos remotos (control de TV o Amazon Alexa) en tiempo real mediante Server-Sent Events (SSE).
+     * Funciona tanto con TV vinculada como en modo móvil independiente (`mobile_user_<id>`).
      */
     suspend fun streamCommands(
         context: Context,
@@ -436,8 +487,8 @@ object TvCastManager {
     ) = withContext(Dispatchers.IO) {
         val ctx = context.applicationContext
         while (currentCoroutineContext().isActive) {
-            val sessionId = _pairedSessionId.value
-            if (!_isTvConnected.value || sessionId.isNullOrBlank()) {
+            val sessionId = getEffectiveSessionId(ctx)
+            if (sessionId.isNullOrBlank()) {
                 delay(1000)
                 continue
             }

@@ -74,6 +74,7 @@ class WorkoutPlayerViewModel(
     // Descanso monotónico exacto
     private var restRemainingMs: Long = 0L
     private var lastRestTickRealtimeMs: Long = 0L
+    private var lastLoggedSetIndex: Int = -1
 
     // Deduplicación de comandos SSE + fallback polling
     private val processedCommandIds: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
@@ -90,15 +91,17 @@ class WorkoutPlayerViewModel(
                 routine.exercises.forEach { ex ->
                     val setsCount = if (ex.sets > 0) ex.sets else 5
                     val lastPerf = lastPerfMap[ex.exercise_name]
-                    val defaultWeight = lastPerf?.last_weight_kg?.takeIf { it > 0.0 } ?: (ex.recommended_weight_kg ?: 60.0)
-                    val defaultReps = lastPerf?.last_reps?.takeIf { it > 0 } ?: (if (ex.reps > 0) ex.reps else 8)
-                    val defaultRest = lastPerf?.last_rest_seconds?.takeIf { it > 0 } ?: (if (ex.rest_seconds > 0) ex.rest_seconds else 60)
+                    val fallbackWeight = lastPerf?.last_weight_kg?.takeIf { it > 0.0 } ?: (ex.recommended_weight_kg ?: 60.0)
+                    val fallbackReps = lastPerf?.last_reps?.takeIf { it > 0 } ?: (if (ex.reps > 0) ex.reps else 8)
+                    val fallbackRest = lastPerf?.last_rest_seconds?.takeIf { it > 0 } ?: (if (ex.rest_seconds > 0) ex.rest_seconds else 60)
+                    val perSetMap = lastPerf?.last_sets?.associateBy { it.set_number } ?: emptyMap()
                     val sets = (1..setsCount).map { s ->
+                        val pastSet = perSetMap[s]
                         ExerciseSetState(
                             setNumber = s,
-                            weightKg = defaultWeight,
-                            reps = defaultReps,
-                            restSeconds = defaultRest,
+                            weightKg = pastSet?.weight_kg?.takeIf { it > 0.0 } ?: fallbackWeight,
+                            reps = pastSet?.reps?.takeIf { it > 0 } ?: fallbackReps,
+                            restSeconds = pastSet?.rest_seconds?.takeIf { it > 0 } ?: fallbackRest,
                             isCompleted = false
                         )
                     }
@@ -108,14 +111,14 @@ class WorkoutPlayerViewModel(
                 val firstExercise = routine.exercises.first()
                 val firstExerciseSets = initialSetsMap[firstExercise.exercise_id] ?: emptyList()
                 val initialSet = firstExerciseSets.firstOrNull()
-                val firstLastPerf = lastPerfMap[firstExercise.exercise_name]
-                val firstRest = firstLastPerf?.last_rest_seconds?.takeIf { it > 0 }
+                val firstRest = initialSet?.restSeconds?.takeIf { it > 0 }
                     ?: (if (firstExercise.rest_seconds > 0) firstExercise.rest_seconds else 60)
 
                 accumulatedWorkoutMs = 0L
                 lastWorkoutTickRealtimeMs = SystemClock.elapsedRealtime()
                 restRemainingMs = firstRest * 1000L
                 lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
+                lastLoggedSetIndex = -1
                 processedCommandIds.clear()
 
                 _uiState.update {
@@ -195,6 +198,7 @@ class WorkoutPlayerViewModel(
             "PREV_EXERCISE" -> previousExercise()
             "ADD_SET" -> addSet()
             "FINISH_WORKOUT" -> finishWorkout()
+            "DISCARD_WORKOUT" -> cancelWorkout()
             else -> {
                 if (cmd.command.startsWith("SET_WEIGHT:")) {
                     val w = cmd.command.substringAfter("SET_WEIGHT:").toDoubleOrNull()
@@ -211,8 +215,12 @@ class WorkoutPlayerViewModel(
                         if (_uiState.value.isResting) {
                             addRestTime(delta)
                         } else {
-                            val currentRest = _uiState.value.restSecondsTotal
-                            updateSetRestSeconds(_uiState.value.selectedSetIndex, (currentRest + delta).coerceIn(5, 600))
+                            val st = _uiState.value
+                            val currentEx = st.routine?.exercises?.getOrNull(st.currentExerciseIndex)
+                            val activeSetRest = currentEx?.let { ex ->
+                                st.exerciseSetsMap[ex.exercise_id]?.getOrNull(st.selectedSetIndex)?.restSeconds
+                            } ?: st.restSecondsTotal
+                            updateSetRestSeconds(st.selectedSetIndex, (activeSetRest + delta).coerceIn(5, 600))
                         }
                     }
                 } else if (cmd.command.startsWith("SELECT_SET:")) {
@@ -236,12 +244,12 @@ class WorkoutPlayerViewModel(
             }
         }
 
-        // 2. Respaldo de polling por si la red Wi-Fi cierra temporalmente el SSE
+        // 2. Respaldo de polling por si la red Wi-Fi cierra temporalmente el SSE (funciona con o sin TV vinculada)
         tvRemoteCommandsFallbackJob?.cancel()
         tvRemoteCommandsFallbackJob = viewModelScope.launch {
             while (true) {
                 delay(1500)
-                if (TvCastManager.isTvConnected.value && !_uiState.value.isWorkoutFinished) {
+                if (TvCastManager.getEffectiveSessionId(appContext) != null && !_uiState.value.isWorkoutFinished) {
                     try {
                         val commands = TvCastManager.consumePendingCommands(appContext)
                         for (cmd in commands) {
@@ -473,7 +481,9 @@ class WorkoutPlayerViewModel(
                 selectedSetIndex = newSelectedIndex,
                 currentSetNumber = selected.setNumber,
                 weightKgInput = selected.weightKg,
-                completedRepsInput = selected.reps
+                completedRepsInput = selected.reps,
+                restSecondsTotal = if (!it.isResting) selected.restSeconds else it.restSecondsTotal,
+                restSecondsRemaining = if (!it.isResting) selected.restSeconds else it.restSecondsRemaining
             )
         }
         syncStateToTv()
@@ -505,7 +515,9 @@ class WorkoutPlayerViewModel(
                 selectedSetIndex = newSelectedIndex,
                 currentSetNumber = selected.setNumber,
                 weightKgInput = selected.weightKg,
-                completedRepsInput = selected.reps
+                completedRepsInput = selected.reps,
+                restSecondsTotal = if (!it.isResting) selected.restSeconds else it.restSecondsTotal,
+                restSecondsRemaining = if (!it.isResting) selected.restSeconds else it.restSecondsRemaining
             )
         }
         syncStateToTv()
@@ -551,6 +563,7 @@ class WorkoutPlayerViewModel(
             triggerVibration()
 
             val restDurationSec = current.restSeconds.coerceAtLeast(5)
+            lastLoggedSetIndex = activeIndex
             restRemainingMs = restDurationSec * 1000L
             lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
 
@@ -613,6 +626,7 @@ class WorkoutPlayerViewModel(
 
             if (newCompleted) {
                 val restDurationSec = item.restSeconds.coerceAtLeast(5)
+                lastLoggedSetIndex = setIndex
                 restRemainingMs = restDurationSec * 1000L
                 lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
                 _uiState.update {
@@ -676,7 +690,18 @@ class WorkoutPlayerViewModel(
             }
             if (_uiState.value.isResting && restRemainingMs <= 0L && !_uiState.value.isWorkoutFinished) {
                 triggerVibration()
-                _uiState.update { it.copy(isResting = false, restSecondsRemaining = 0) }
+                val latest = _uiState.value
+                val currentEx = latest.routine?.exercises?.getOrNull(latest.currentExerciseIndex)
+                val nextSetRest = currentEx?.let { ex ->
+                    latest.exerciseSetsMap[ex.exercise_id]?.getOrNull(latest.selectedSetIndex)?.restSeconds
+                } ?: (currentEx?.rest_seconds?.takeIf { it > 0 } ?: 60)
+                _uiState.update {
+                    it.copy(
+                        isResting = false,
+                        restSecondsTotal = nextSetRest,
+                        restSecondsRemaining = nextSetRest
+                    )
+                }
                 syncStateToTv()
                 onTimerFinished()
             }
@@ -686,7 +711,11 @@ class WorkoutPlayerViewModel(
     fun addRestTime(seconds: Int) {
         val state = _uiState.value
         if (!state.isResting) {
-            updateSetRestSeconds(state.selectedSetIndex, (state.restSecondsTotal + seconds).coerceIn(5, 600))
+            val currentEx = state.routine?.exercises?.getOrNull(state.currentExerciseIndex)
+            val activeRest = currentEx?.let { ex ->
+                state.exerciseSetsMap[ex.exercise_id]?.getOrNull(state.selectedSetIndex)?.restSeconds
+            } ?: state.restSecondsTotal
+            updateSetRestSeconds(state.selectedSetIndex, (activeRest + seconds).coerceIn(5, 600))
             return
         }
         val newRemainingMs = (restRemainingMs + seconds * 1000L).coerceAtLeast(0L)
@@ -697,9 +726,22 @@ class WorkoutPlayerViewModel(
         restRemainingMs = newRemainingMs
         lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
         val newRemainingSec = ((newRemainingMs + 999L) / 1000L).toInt()
-        val newTotal = if (seconds > 0) maxOf(state.restSecondsTotal, newRemainingSec) else maxOf(state.restSecondsTotal, newRemainingSec)
+        val newTotal = (state.restSecondsTotal + seconds).coerceIn(maxOf(5, newRemainingSec), 600)
+
+        // Actualizar únicamente el descanso recordado de la serie que se acaba de registrar (nunca el de la siguiente serie)
+        val updatedMap = state.exerciseSetsMap.toMutableMap()
+        val currentEx = state.routine?.exercises?.getOrNull(state.currentExerciseIndex)
+        if (currentEx != null && lastLoggedSetIndex >= 0) {
+            val sets = updatedMap[currentEx.exercise_id]?.toMutableList()
+            if (sets != null && lastLoggedSetIndex in sets.indices) {
+                sets[lastLoggedSetIndex] = sets[lastLoggedSetIndex].copy(restSeconds = newTotal)
+                updatedMap[currentEx.exercise_id] = sets
+            }
+        }
+
         _uiState.update {
             it.copy(
+                exerciseSetsMap = updatedMap,
                 restSecondsTotal = newTotal,
                 restSecondsRemaining = newRemainingSec
             )
@@ -752,7 +794,18 @@ class WorkoutPlayerViewModel(
     fun skipRest() {
         restTimerJob?.cancel()
         restRemainingMs = 0L
-        _uiState.update { it.copy(isResting = false, restSecondsRemaining = 0) }
+        val latest = _uiState.value
+        val currentEx = latest.routine?.exercises?.getOrNull(latest.currentExerciseIndex)
+        val nextSetRest = currentEx?.let { ex ->
+            latest.exerciseSetsMap[ex.exercise_id]?.getOrNull(latest.selectedSetIndex)?.restSeconds
+        } ?: (currentEx?.rest_seconds?.takeIf { it > 0 } ?: 60)
+        _uiState.update {
+            it.copy(
+                isResting = false,
+                restSecondsTotal = nextSetRest,
+                restSecondsRemaining = nextSetRest
+            )
+        }
         syncStateToTv()
         advanceIfExerciseCompleted()
     }
@@ -763,11 +816,13 @@ class WorkoutPlayerViewModel(
         if (index in routine.exercises.indices) {
             restTimerJob?.cancel()
             restRemainingMs = 0L
+            lastLoggedSetIndex = -1
             val nextExercise = routine.exercises[index]
             val sets = state.exerciseSetsMap[nextExercise.exercise_id] ?: emptyList()
             val firstUncompleted = sets.indexOfFirst { !it.isCompleted }.takeIf { it != -1 } ?: 0
             val activeSet = sets.getOrNull(firstUncompleted)
-            val nextRest = if (nextExercise.rest_seconds > 0) nextExercise.rest_seconds else state.restSecondsTotal
+            val nextRest = activeSet?.restSeconds?.takeIf { it > 0 }
+                ?: (if (nextExercise.rest_seconds > 0) nextExercise.rest_seconds else 60)
 
             _uiState.update {
                 it.copy(
@@ -996,7 +1051,7 @@ class WorkoutPlayerViewModel(
             WorkoutKeepAliveService.clearWorkoutPipState()
         }
 
-        if (!TvCastManager.isTvConnected.value) return
+        if (TvCastManager.getEffectiveSessionId(appContext) == null) return
         if (routine == null) return
         val completedNumbers = currentSets.filter { it.isCompleted }.map { it.setNumber }
         val completedCount = completedNumbers.size
