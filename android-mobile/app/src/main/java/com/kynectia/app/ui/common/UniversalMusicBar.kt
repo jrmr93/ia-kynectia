@@ -9,8 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -31,11 +33,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kynectia.app.data.model.SpotifyDeviceItem
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.BluetoothAudioManager
 import com.kynectia.app.music.MusicControlManager
+import com.kynectia.app.music.MusicControlTarget
 import com.kynectia.app.theme.*
 import kotlinx.coroutines.delay
+
+private val SpotifyGreen = Color(0xFF1DB954)
 
 /**
  * Barra universal de música siempre visible (Spotify, Apple Music, YouTube Music, etc.).
@@ -51,10 +57,15 @@ fun UniversalMusicBar(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val musicState by MusicControlManager.state.collectAsState()
+    val controlTarget by MusicControlManager.controlTarget.collectAsState()
     val btState by BluetoothAudioManager.state.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
     var showMusicSheet by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
+    var showSpeakerPickerDialog by remember { mutableStateOf(false) }
+
+    val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
+        (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -217,7 +228,21 @@ fun UniversalMusicBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (originTag != null) {
+                        if (isUsingSpotifyApi) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SpotifyGreen.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = "API SPOTIFY",
+                                    color = SpotifyGreen,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (originTag != null) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (originTag == "TV") Color(0x2EF59E0B) else Color(0x2E2563EB)
@@ -334,13 +359,32 @@ fun UniversalMusicBar(
                     }
                 }
 
+                if (musicState.isSpotifyApiConnected) {
+                    Surface(
+                        onClick = { showSpeakerPickerDialog = true },
+                        shape = CircleShape,
+                        color = SpotifyGreen.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.65f)),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.SpeakerGroup,
+                                contentDescription = "Cambiar parlante Spotify",
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
                 IconButton(
                     onClick = { showMusicSheet = true },
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.LibraryMusic,
-                        contentDescription = "Elegir app de música",
+                        contentDescription = "Elegir app o modo de música",
                         tint = CianTech,
                         modifier = Modifier.size(17.dp)
                     )
@@ -351,6 +395,10 @@ fun UniversalMusicBar(
 
     if (showBluetoothDialog) {
         MobileBluetoothAudioDialog(onDismiss = { showBluetoothDialog = false })
+    }
+
+    if (showSpeakerPickerDialog) {
+        MobileSpotifySpeakerPickerDialog(onDismiss = { showSpeakerPickerDialog = false })
     }
 
     if (showMusicSheet) {
@@ -387,19 +435,40 @@ fun UniversalMusicBar(
                             else -> Icon(Icons.Default.MusicNote, contentDescription = null, tint = CianTech)
                         }
                     }
-                    Column {
-                        Text(
-                            text = musicState.title ?: "Control Musical Universal",
-                            fontFamily = Exo2,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = musicState.title ?: "Control Musical Universal",
+                                fontFamily = Exo2,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isUsingSpotifyApi) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = SpotifyGreen.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = "API SPOTIFY",
+                                        color = SpotifyGreen,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = subtitle,
-                            color = TextSecondary,
+                            color = if (isUsingSpotifyApi) SpotifyGreen else TextSecondary,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -408,49 +477,114 @@ fun UniversalMusicBar(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Selector de destino cuando hay TV vinculada (Automático / Teléfono / Pantalla TV)
-                    if (isTvConnected) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Selector de modo de reproducción (Auto / Celular / TV / API Spotify)
+                    Text(
+                        text = "MODO DE REPRODUCCIÓN / CONTROL",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = TextMuted
+                    )
+                    val targets = buildList {
+                        add(MusicControlTarget.AUTO)
+                        add(MusicControlTarget.MOBILE)
+                        if (isTvConnected) add(MusicControlTarget.TV)
+                        add(MusicControlTarget.SPOTIFY_API)
+                    }
+                    targets.chunked(2).forEach { rowTargets ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
-                                selected = musicState.manualTargetTv == null,
-                                onClick = { MusicControlManager.setControlTvTarget(null) },
-                                label = { Text("Auto", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = KynectiaLime,
-                                    selectedLabelColor = Blanco,
-                                    containerColor = DarkSurfaceVariant,
-                                    labelColor = TextSecondary
-                                ),
-                                modifier = Modifier.weight(0.8f)
-                            )
-                            FilterChip(
-                                selected = musicState.manualTargetTv == false,
-                                onClick = { MusicControlManager.setControlTvTarget(false) },
-                                label = { Text("Celular", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = KynectiaLime,
-                                    selectedLabelColor = Blanco,
-                                    containerColor = DarkSurfaceVariant,
-                                    labelColor = TextSecondary
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = musicState.manualTargetTv == true,
-                                onClick = { MusicControlManager.setControlTvTarget(true) },
-                                label = { Text("TV", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = KynectiaLime,
-                                    selectedLabelColor = Blanco,
-                                    containerColor = DarkSurfaceVariant,
-                                    labelColor = TextSecondary
-                                ),
-                                modifier = Modifier.weight(0.8f)
-                            )
+                            rowTargets.forEach { target ->
+                                val selected = controlTarget == target
+                                val isSpotifyTarget = target == MusicControlTarget.SPOTIFY_API
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        MusicControlManager.setControlTarget(context, target)
+                                        MusicControlManager.refreshState(context, publishToRemote = isTvConnected)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = target.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (isSpotifyTarget) SpotifyGreen else KynectiaLime,
+                                        selectedLabelColor = Blanco,
+                                        containerColor = DarkSurfaceVariant,
+                                        labelColor = if (isSpotifyTarget) SpotifyGreen else TextSecondary
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowTargets.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    // Acceso directo al selector de parlantes Spotify Connect
+                    if (musicState.isSpotifyApiConnected || controlTarget == MusicControlTarget.SPOTIFY_API) {
+                        Surface(
+                            onClick = {
+                                showMusicSheet = false
+                                showSpeakerPickerDialog = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = SpotifyGreen.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SpeakerGroup,
+                                        contentDescription = null,
+                                        tint = SpotifyGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Parlantes Spotify Connect",
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            text = musicState.spotifyDeviceName?.let { "Activo: $it" }
+                                                ?: "Elegir parlante (Echo, TV, PC, etc.)",
+                                            color = SpotifyGreen,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Cambiar",
+                                    color = SpotifyGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
                         }
                     }
 
@@ -619,4 +753,180 @@ fun UniversalMusicBar(
             }
         )
     }
+}
+
+@Composable
+private fun MobileSpotifySpeakerPickerDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val devices by MusicControlManager.spotifyDevices.collectAsState()
+    val isLoading by MusicControlManager.isLoadingSpotifyDevices.collectAsState()
+    val statusMsg by MusicControlManager.spotifyStatusMessage.collectAsState()
+    val musicState by MusicControlManager.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        MusicControlManager.clearSpotifyStatusMessage()
+        MusicControlManager.refreshSpotifyDevices(context)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DarkSurface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SpotifyGreen.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.SpeakerGroup, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Parlantes Spotify Connect",
+                        fontFamily = Exo2,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = musicState.spotifyDeviceName?.let { "Activo: $it" } ?: "Elige dónde reproducir",
+                        color = SpotifyGreen,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = { MusicControlManager.refreshSpotifyDevices(context) },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!statusMsg.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SpotifyGreen.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = statusMsg!!,
+                            color = SpotifyGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                if (isLoading && devices.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = SpotifyGreen)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Buscando parlantes Spotify...", color = TextSecondary, fontSize = 12.sp)
+                    }
+                } else if (devices.isEmpty()) {
+                    Text(
+                        text = "No se encontraron dispositivos Spotify Connect activos. Abre Spotify en tu parlante, Echo o TV y pulsa Actualizar.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    devices.sortedByDescending { it.isActive }.forEach { device: SpotifyDeviceItem ->
+                        val icon = when (device.type.lowercase()) {
+                            "tv" -> Icons.Default.Tv
+                            "smartphone" -> Icons.Default.Smartphone
+                            "computer" -> Icons.Default.Computer
+                            else -> Icons.Default.Speaker
+                        }
+                        Surface(
+                            onClick = { MusicControlManager.transferSpotifyDevice(context, device) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (device.isActive) SpotifyGreen.copy(alpha = 0.16f) else DarkSurfaceVariant,
+                            border = BorderStroke(1.dp, if (device.isActive) SpotifyGreen else DarkBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (device.isActive) SpotifyGreen else CianTech,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = device.name,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(device.type)
+                                            device.volumePercent?.let { append(" • Vol. $it%") }
+                                        },
+                                        color = TextSecondary,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                if (device.isActive) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = SpotifyGreen.copy(alpha = 0.22f)
+                                    ) {
+                                        Text(
+                                            text = "ACTIVO",
+                                            color = SpotifyGreen,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Blanco)
+            ) {
+                Text("Cerrar", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

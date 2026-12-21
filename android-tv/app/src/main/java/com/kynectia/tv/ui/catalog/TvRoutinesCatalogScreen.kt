@@ -12,8 +12,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -129,10 +131,13 @@ fun TvRoutinesCatalogScreen(
         onRotateScreen()
     }
 
+    var showThemeDialog by remember { mutableStateOf(false) }
+
     val hasAnyModal = pendingRoutineToStart != null ||
         planLimitNotice != null ||
         blockedRoutineAttempt != null ||
         showHistory ||
+        showThemeDialog ||
         !offlineWarning.isNullOrBlank() ||
         showSignOutDialog
 
@@ -185,7 +190,7 @@ fun TvRoutinesCatalogScreen(
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
-                onToggleTheme = onToggleTheme,
+                onToggleTheme = { showThemeDialog = true },
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -214,7 +219,7 @@ fun TvRoutinesCatalogScreen(
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = handleRotateClick,
                 onToggleSound = onToggleSound,
-                onToggleTheme = onToggleTheme,
+                onToggleTheme = { showThemeDialog = true },
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -362,7 +367,13 @@ fun TvRoutinesCatalogScreen(
         }
 
         // HISTORIAL DE SESIONES EN PANTALLA TV
-        if (showHistory) {
+        if (showThemeDialog) {
+        TvVisualThemePickerDialog(
+            onDismiss = { showThemeDialog = false }
+        )
+    }
+
+    if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
                 onClose = onCloseHistory,
@@ -589,8 +600,8 @@ private fun TvRoutinesCatalogVerticalContent(
             )
 
             TvRemoteActionButton(
-                icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                icon = Icons.Default.Palette,
+                label = "Temas",
                 onClick = onToggleTheme,
                 compact = true,
                 modifier = Modifier
@@ -1111,8 +1122,8 @@ private fun TvRoutinesCatalogHorizontalContent(
                 )
 
                 TvRemoteActionButton(
-                    icon = if (TvThemeManager.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    label = if (TvThemeManager.isDarkTheme) "Claro" else "Oscuro",
+                    icon = Icons.Default.Palette,
+                    label = "Temas",
                     compact = true,
                     onClick = onToggleTheme,
                     modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
@@ -2983,5 +2994,218 @@ private fun formatTvDateTimeString(isoString: String?): String {
         dt.format(formatter)
     } catch (_: Exception) {
         isoString.take(16).replace("T", " ")
+    }
+}
+
+/**
+ * Selector de Tema Visual y Modo Claro/Oscuro en Android TV (sincronizado por cuenta con Mobile).
+ * Los temas solo cambian la apariencia visual (colores y estilos) sin alterar funcionalidades.
+ */
+@Composable
+private fun TvVisualThemePickerDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val orientation = LocalTvOrientation.current
+    val isVertical = orientation.isVerticalLayout
+    val isDark = TvThemeManager.isDarkTheme
+    val selectedTheme = TvThemeManager.selectedVisualTheme
+    val firstFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth(if (isVertical) 0.94f else 0.56f)
+                .widthIn(max = 580.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(if (isVertical) 16.dp else 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CianTech.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Palette, contentDescription = null, tint = CianTech, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Temas y Apariencia",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Solo cambia colores y estilos. Sincronizado con tu cuenta en TV y Mobile.",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = if (isVertical) "" else "Cerrar",
+                        compact = true,
+                        onClick = onDismiss
+                    )
+                }
+
+                Text(
+                    text = "MODO DE COLOR",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TvRemoteActionButton(
+                        icon = Icons.Default.LightMode,
+                        label = "Modo Claro",
+                        isPrimary = !isDark,
+                        compact = true,
+                        onClick = { TvThemeManager.setDarkTheme(context, false, syncToAccount = true) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(firstFocusRequester)
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.DarkMode,
+                        label = "Modo Oscuro",
+                        isPrimary = isDark,
+                        compact = true,
+                        onClick = { TvThemeManager.setDarkTheme(context, true, syncToAccount = true) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider(color = DarkBorder)
+
+                Text(
+                    text = "TEMA VISUAL DE LA INTERFAZ",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvVisualTheme.entries.forEach { theme ->
+                        val isSelected = selectedTheme == theme
+                        var isFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            onClick = { TvThemeManager.setVisualTheme(context, theme, syncToAccount = true) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = when {
+                                isFocused -> KynectiaBlue
+                                isSelected -> CianTech.copy(alpha = 0.14f)
+                                else -> DarkSurfaceVariant
+                            },
+                            border = BorderStroke(
+                                width = if (isFocused || isSelected) 2.dp else 1.dp,
+                                color = when {
+                                    isFocused -> Color.White
+                                    isSelected -> CianTech
+                                    else -> DarkBorder
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isFocused = it.isFocused }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Surface(
+                                        modifier = Modifier.size(18.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = theme.previewSurface,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                                    ) {}
+                                    Surface(
+                                        modifier = Modifier.size(18.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = theme.previewPrimary
+                                    ) {}
+                                    Surface(
+                                        modifier = Modifier.size(18.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = theme.previewAccent
+                                    ) {}
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = theme.displayName,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isFocused) Color.White else TextPrimary,
+                                            fontSize = 13.sp
+                                        )
+                                        if (theme.isDefault) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isFocused) Color.White.copy(alpha = 0.22f) else CianTech.copy(alpha = 0.18f)
+                                            ) {
+                                                Text(
+                                                    text = "POR DEFECTO",
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = if (isFocused) Color.White else CianTech,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = theme.subtitle,
+                                        fontSize = 11.sp,
+                                        color = if (isFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (isFocused) Color.White else if (isSelected) CianTech else TextMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

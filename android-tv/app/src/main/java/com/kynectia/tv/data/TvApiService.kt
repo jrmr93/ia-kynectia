@@ -61,6 +61,11 @@ interface TvApiService {
         @Body body: SpotifyTransferRequest
     ): ApiResponse<SpotifyTransferResponse>
 
+    @POST("sync/user-theme")
+    suspend fun updateUserTheme(
+        @Body body: TvUpdateUserThemeRequest
+    ): ApiResponse<TvUpdateUserThemeResponse>
+
     @GET("workouts")
     suspend fun getWorkouts(
         @Query("search") search: String? = null,

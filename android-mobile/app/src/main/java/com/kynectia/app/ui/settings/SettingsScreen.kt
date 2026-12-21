@@ -253,6 +253,123 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(color = DarkBorder)
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Selector de Tema Visual por cuenta (sincronizado con Android TV)
+                    val selectedTheme = ThemeManager.selectedVisualTheme
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tema Visual de la Interfaz",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Cambia solo colores y estilos sin afectar funcionalidades. Se guarda en tu cuenta y se sincroniza entre Mobile y TV.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppVisualTheme.entries.forEach { theme ->
+                            val isSelected = selectedTheme == theme
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        ThemeManager.setVisualTheme(context, theme)
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) AzulElectrico.copy(alpha = 0.14f) else DarkSurfaceVariant,
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) CianTech else DarkBorder
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    // Muestras de color del tema
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(
+                                            modifier = Modifier.size(18.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = theme.previewSurface,
+                                            border = BorderStroke(1.dp, DarkBorder)
+                                        ) {}
+                                        Surface(
+                                            modifier = Modifier.size(18.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = theme.previewPrimary
+                                        ) {}
+                                        Surface(
+                                            modifier = Modifier.size(18.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = theme.previewAccent
+                                        ) {}
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = theme.displayName,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TextPrimary,
+                                                fontSize = 13.sp
+                                            )
+                                            if (theme.isDefault) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = CianTech.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "POR DEFECTO",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = CianTech,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = theme.subtitle,
+                                            color = TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (isSelected) CianTech else TextMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

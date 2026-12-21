@@ -9,6 +9,7 @@ import com.kynectia.app.data.local.ActiveSessionInfo
 import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.*
+import com.kynectia.app.theme.ThemeManager
 import com.kynectia.app.utils.VideoThumbnailManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +93,13 @@ class TrainingRepository(private val context: Context) {
                         _isOfflineOrFallback.value = false
                         if (data.subscription != null) {
                             _userSubscription.value = data.subscription
+                        }
+                        if (sessionManager.isLoggedIn) {
+                            ThemeManager.applyRemoteAccountTheme(
+                                context = context.applicationContext,
+                                uiThemeId = data.uiTheme,
+                                themeMode = data.themeMode
+                            )
                         }
 
                         if (data.routinesVersion > 0L) {

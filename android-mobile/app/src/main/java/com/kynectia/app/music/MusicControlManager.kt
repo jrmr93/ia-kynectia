@@ -15,12 +15,30 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
+import com.kynectia.app.data.api.ApiClient
+import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.model.SpotifyControlRequest
+import com.kynectia.app.data.model.SpotifyDeviceItem
+import com.kynectia.app.data.model.SpotifyNowPlayingData
+import com.kynectia.app.data.model.SpotifyTransferRequest
 import com.kynectia.app.data.model.TvMediaNowPlayingPayload
 import com.kynectia.app.data.tv.TvCastManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+
+enum class MusicControlTarget(val label: String) {
+    AUTO("Auto"),
+    MOBILE("Celular"),
+    TV("TV"),
+    SPOTIFY_API("API Spotify")
+}
 
 data class MusicAppOption(
     val id: String,
@@ -40,7 +58,10 @@ data class MusicPlaybackState(
     val artworkUrl: String? = null,
     val activeOrigin: String = "mobile", // "mobile" o "tv"
     val hasNotificationAccess: Boolean = false,
-    val manualTargetTv: Boolean? = null // null = automático según dónde suene
+    val manualTargetTv: Boolean? = null, // mantenido por compatibilidad
+    val isSpotifyConnectActive: Boolean = false,
+    val isSpotifyApiConnected: Boolean = false,
+    val spotifyDeviceName: String? = null
 )
 
 /**
@@ -50,6 +71,27 @@ data class MusicPlaybackState(
 object MusicControlManager {
     private val _state = MutableStateFlow(MusicPlaybackState())
     val state: StateFlow<MusicPlaybackState> = _state.asStateFlow()
+
+    private val _controlTarget = MutableStateFlow(MusicControlTarget.AUTO)
+    val controlTarget: StateFlow<MusicControlTarget> = _controlTarget.asStateFlow()
+
+    private val _spotifyDevices = MutableStateFlow<List<SpotifyDeviceItem>>(emptyList())
+    val spotifyDevices: StateFlow<List<SpotifyDeviceItem>> = _spotifyDevices.asStateFlow()
+
+    private val _isLoadingSpotifyDevices = MutableStateFlow(false)
+    val isLoadingSpotifyDevices: StateFlow<Boolean> = _isLoadingSpotifyDevices.asStateFlow()
+
+    private val _spotifyStatusMessage = MutableStateFlow<String?>(null)
+    val spotifyStatusMessage: StateFlow<String?> = _spotifyStatusMessage.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var spotifyConnectState: SpotifyNowPlayingData? = null
+    @Volatile
+    private var lastSpotifyPollMs: Long = 0L
+    @Volatile
+    private var spotifyPollInFlight: Boolean = false
 
     @Volatile
     private var remoteMediaState: TvMediaNowPlayingPayload? = null
@@ -72,14 +114,125 @@ object MusicControlManager {
         Triple("tidal", "TIDAL", "com.aspiro.tidal" to "https://listen.tidal.com")
     )
 
+    fun setControlTarget(context: Context, target: MusicControlTarget) {
+        _controlTarget.value = target
+        _state.value = _state.value.copy(
+            manualTargetTv = when (target) {
+                MusicControlTarget.TV -> true
+                MusicControlTarget.MOBILE -> false
+                else -> null
+            }
+        )
+        if (target == MusicControlTarget.SPOTIFY_API) {
+            pollSpotifyConnectIfNeeded(context, force = true, preferFast = true)
+            refreshSpotifyDevices(context)
+        }
+    }
+
     fun setControlTvTarget(targetTv: Boolean?) {
+        _controlTarget.value = when (targetTv) {
+            true -> MusicControlTarget.TV
+            false -> MusicControlTarget.MOBILE
+            null -> MusicControlTarget.AUTO
+        }
         _state.value = _state.value.copy(manualTargetTv = targetTv)
     }
 
+    fun clearSpotifyStatusMessage() {
+        _spotifyStatusMessage.value = null
+    }
+
+    private fun resolveUserId(context: Context): Int {
+        return SessionManager.getInstance(context.applicationContext).getUserProfile().id.takeIf { it > 0 } ?: 1
+    }
+
+    private fun pollSpotifyConnectIfNeeded(context: Context, force: Boolean = false, preferFast: Boolean = false) {
+        if (spotifyPollInFlight) return
+        val now = System.currentTimeMillis()
+        val prev = spotifyConnectState
+        val intervalMs = when {
+            force -> 0L
+            prev == null -> 4_000L
+            !prev.connected -> 15_000L
+            preferFast -> 3_000L
+            else -> 12_000L
+        }
+        if (now - lastSpotifyPollMs < intervalMs) return
+        lastSpotifyPollMs = now
+        spotifyPollInFlight = true
+        val appCtx = context.applicationContext
+        val uid = resolveUserId(appCtx)
+        scope.launch {
+            try {
+                val res = ApiClient.getService(appCtx).getSpotifyNowPlaying(userId = uid)
+                if (res.success && res.data != null) {
+                    spotifyConnectState = res.data
+                }
+            } catch (_: Exception) {
+            } finally {
+                spotifyPollInFlight = false
+            }
+        }
+    }
+
+    fun refreshSpotifyDevices(context: Context) {
+        val appCtx = context.applicationContext
+        val uid = resolveUserId(appCtx)
+        _isLoadingSpotifyDevices.value = true
+        scope.launch {
+            try {
+                val res = ApiClient.getService(appCtx).getSpotifyDevices(userId = uid)
+                if (res.success && res.data != null) {
+                    _spotifyDevices.value = res.data.devices
+                }
+            } catch (_: Exception) {
+            } finally {
+                _isLoadingSpotifyDevices.value = false
+            }
+        }
+    }
+
+    fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
+        if (device.id.isBlank()) return
+        val appCtx = context.applicationContext
+        val uid = resolveUserId(appCtx)
+        _spotifyStatusMessage.value = "Cambiando a ${device.name}..."
+        scope.launch {
+            try {
+                val res = ApiClient.getService(appCtx).transferSpotifyPlayback(
+                    SpotifyTransferRequest(userId = uid, deviceId = device.id)
+                )
+                if (res.success && res.data?.transferred == true) {
+                    _spotifyDevices.value = _spotifyDevices.value.map {
+                        it.copy(isActive = it.id == device.id)
+                    }
+                    _spotifyStatusMessage.value = "Reproduciendo en ${device.name}"
+                    _controlTarget.value = MusicControlTarget.SPOTIFY_API
+                    delay(650)
+                    pollSpotifyConnectIfNeeded(appCtx, force = true, preferFast = true)
+                    delay(350)
+                    refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
+                    refreshSpotifyDevices(appCtx)
+                } else {
+                    _spotifyStatusMessage.value = res.message ?: "No se pudo cambiar a ${device.name}"
+                }
+            } catch (e: Exception) {
+                _spotifyStatusMessage.value = "Error cambiando parlante: ${e.localizedMessage ?: "sin conexión"}"
+            }
+        }
+    }
+
     fun isControllingTvNow(): Boolean {
+        if (_controlTarget.value == MusicControlTarget.SPOTIFY_API) return false
+        if (_state.value.isSpotifyConnectActive && _controlTarget.value == MusicControlTarget.AUTO) return false
         if (!TvCastManager.isTvConnected.value) return false
         val s = _state.value
-        return s.manualTargetTv ?: (s.activeOrigin == "tv")
+        return when (_controlTarget.value) {
+            MusicControlTarget.TV -> true
+            MusicControlTarget.MOBILE -> false
+            MusicControlTarget.SPOTIFY_API -> false
+            MusicControlTarget.AUTO -> s.activeOrigin == "tv"
+        }
     }
 
     fun hasNotificationListenerPermission(context: Context): Boolean {
@@ -257,10 +410,52 @@ object MusicControlManager {
             localPlaying = pbState?.state == PlaybackState.STATE_PLAYING
         }
 
+        val localIsRemoteCast = controller != null && (
+            controller.playbackInfo.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE ||
+                controller.playbackState?.state == PlaybackState.STATE_NONE
+        )
         val hasLocalRealTrack = controller != null && (localPlaying || !localTitle.isNullOrBlank())
+        val hasActiveLocalPlayback = hasLocalRealTrack && !localIsRemoteCast
+
+        // Consultar Spotify Connect en segundo plano para soportar control de cualquier parlante (Echo, TV, PC, etc.)
+        val forceSpotifyApi = _controlTarget.value == MusicControlTarget.SPOTIFY_API
+        val forceMobile = _controlTarget.value == MusicControlTarget.MOBILE
+        val forceTv = _controlTarget.value == MusicControlTarget.TV
+
+        pollSpotifyConnectIfNeeded(
+            appCtx,
+            force = false,
+            preferFast = forceSpotifyApi || localIsRemoteCast || !hasActiveLocalPlayback
+        )
+
+        val sp = spotifyConnectState
+        val spotifyConnected = sp?.connected == true
+        val useSpotifyConnect = !forceMobile && !forceTv && spotifyConnected && (
+            (forceSpotifyApi && (sp.isActive || !sp.title.isNullOrBlank())) ||
+                (sp.isActive && !sp.title.isNullOrBlank() && (!hasActiveLocalPlayback || localIsRemoteCast))
+        )
+
+        if (useSpotifyConnect && sp != null) {
+            val deviceSuffix = sp.deviceName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+            _state.value = _state.value.copy(
+                isPlaying = sp.isPlaying,
+                title = sp.title,
+                artist = sp.artist,
+                sourceAppName = "Spotify$deviceSuffix",
+                sourcePackageName = "com.spotify.music",
+                artwork = null,
+                artworkUrl = sp.artworkUrl,
+                activeOrigin = "mobile",
+                hasNotificationAccess = hasAccess,
+                isSpotifyConnectActive = true,
+                isSpotifyApiConnected = true,
+                spotifyDeviceName = sp.deviceName
+            )
+            return
+        }
 
         // Publicar estado local hacia el backend/TV SOLO si hay una pista musical real (nunca videos de ejercicio)
-        if (publishToRemote && hasLocalRealTrack && !localTitle.isNullOrBlank() && TvCastManager.isTvConnected.value) {
+        if (publishToRemote && hasActiveLocalPlayback && !localTitle.isNullOrBlank() && TvCastManager.isTvConnected.value) {
             val sig = "$localPlaying|$localTitle|$localArtist|$localApp|${localArtwork != null}|$localArtUri"
             val now = System.currentTimeMillis()
             val shouldPublish = sig != lastPublishedSignature || (localPlaying && now - lastPublishedAtMs > 10_000L)
@@ -291,7 +486,7 @@ object MusicControlManager {
             (remote.origin == "mobile" && !hasLocalRealTrack && remote.isPlaying)
         )
 
-        if (useRemote && remote != null) {
+        if (useRemote) {
             _state.value = _state.value.copy(
                 isPlaying = remote.isPlaying,
                 title = remote.title,
@@ -300,7 +495,10 @@ object MusicControlManager {
                 artwork = decodeArtworkBase64(remote.artworkBase64),
                 artworkUrl = remote.artworkUrl,
                 activeOrigin = remote.origin,
-                hasNotificationAccess = hasAccess
+                hasNotificationAccess = hasAccess,
+                isSpotifyConnectActive = forceSpotifyApi && spotifyConnected,
+                isSpotifyApiConnected = spotifyConnected,
+                spotifyDeviceName = sp?.deviceName
             )
         } else {
             val serverEnrichedArtUrl = remoteMediaState
@@ -315,7 +513,10 @@ object MusicControlManager {
                 artwork = localArtwork,
                 artworkUrl = localArtUri ?: serverEnrichedArtUrl,
                 activeOrigin = "mobile",
-                hasNotificationAccess = hasAccess
+                hasNotificationAccess = hasAccess,
+                isSpotifyConnectActive = forceSpotifyApi && spotifyConnected,
+                isSpotifyApiConnected = spotifyConnected,
+                spotifyDeviceName = sp?.deviceName
             )
         }
     }
@@ -335,8 +536,43 @@ object MusicControlManager {
         return down || up
     }
 
-    /** Ejecuta una acción directamente en el teléfono (usado también cuando la TV envía comando remoto) */
+    /** Ejecuta una acción directamente en el teléfono (o en cualquier parlante vía Spotify Connect si aplica) */
     fun executeLocalAction(context: Context, action: String) {
+        val sp = spotifyConnectState
+        val forceSpotifyApi = _controlTarget.value == MusicControlTarget.SPOTIFY_API
+        val shouldUseSpotifyConnect = _controlTarget.value != MusicControlTarget.MOBILE &&
+            _controlTarget.value != MusicControlTarget.TV &&
+            sp != null && sp.connected &&
+            (forceSpotifyApi || (sp.isActive && _state.value.isSpotifyConnectActive))
+
+        if (shouldUseSpotifyConnect && sp != null) {
+            val appCtx = context.applicationContext
+            val uid = resolveUserId(appCtx)
+            val normalizedAction = action.uppercase()
+            if (normalizedAction == "PLAY_PAUSE") {
+                _state.value = _state.value.copy(isPlaying = !_state.value.isPlaying)
+            }
+            scope.launch {
+                try {
+                    val res = ApiClient.getService(appCtx).controlSpotifyPlayback(
+                        SpotifyControlRequest(
+                            userId = uid,
+                            action = normalizedAction,
+                            deviceId = sp.deviceId
+                        )
+                    )
+                    if (res.success && res.data?.isPlaying != null) {
+                        _state.value = _state.value.copy(isPlaying = res.data.isPlaying)
+                    }
+                    delay(450)
+                    pollSpotifyConnectIfNeeded(appCtx, force = true, preferFast = true)
+                    delay(250)
+                    refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
+                } catch (_: Exception) {}
+            }
+            return
+        }
+
         val controller = getActiveController(context)
         val isRemotePlayback = controller?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
         when (action.uppercase()) {

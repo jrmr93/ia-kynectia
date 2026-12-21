@@ -117,6 +117,20 @@ data class SpotifyTransferResponse(
 )
 
 @Serializable
+data class TvUpdateUserThemeRequest(
+    val userId: Int,
+    val uiTheme: String? = null,
+    val themeMode: String? = null
+)
+
+@Serializable
+data class TvUpdateUserThemeResponse(
+    val userId: Int = 0,
+    val uiTheme: String = "default",
+    val themeMode: String = "dark"
+)
+
+@Serializable
 data class TvRemoteCommandItem(
     val id: String = "",
     val command: String = "",
@@ -143,6 +157,7 @@ data class TvSessionStatus(
     val rotateCount: Int = 0,
     val orientation: String? = null,
     val themeMode: String? = null,
+    val uiTheme: String? = null,
     val mediaState: TvMediaNowPlayingPayload? = null,
     val serverNow: Long = 0L
 )

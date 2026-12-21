@@ -131,6 +131,7 @@ export interface TvSession {
   rotateCount?: number;
   orientation?: string;
   themeMode?: 'light' | 'dark';
+  uiTheme?: string;
   unpairedByMobile?: boolean;
   mediaState?: TvMediaNowPlaying;
   lastMobilePollAt?: number;
@@ -738,10 +739,42 @@ export class TvService {
 
     broadcastSse(tvStreamClients, sessionId, 'theme', {
       themeMode,
+      uiTheme: session.uiTheme || 'default',
       serverNow: Date.now(),
     });
 
+    if (session.pairedAthleteId) {
+      pool
+        .query('UPDATE users SET theme_mode = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL;', [
+          themeMode,
+          session.pairedAthleteId,
+        ])
+        .catch(() => {});
+    }
+
     return { themeMode };
+  }
+
+  static syncAccountTheme(userId: number, uiTheme: string, themeMode?: 'light' | 'dark'): void {
+    const now = Date.now();
+    let changed = false;
+    for (const session of tvSessions.values()) {
+      if (session.isPaired && session.pairedAthleteId === userId) {
+        session.uiTheme = uiTheme;
+        if (themeMode === 'light' || themeMode === 'dark') {
+          session.themeMode = themeMode;
+        }
+        changed = true;
+        broadcastSse(tvStreamClients, session.sessionId, 'theme', {
+          themeMode: session.themeMode || themeMode || 'dark',
+          uiTheme: session.uiTheme,
+          serverNow: now,
+        });
+      }
+    }
+    if (changed) {
+      saveSessionsToDisk(true);
+    }
   }
 
   static sendMediaControl(
@@ -908,6 +941,7 @@ router.get('/stream/:sessionId', (req: Request, res: Response) => {
       rotateCount: session.rotateCount || 0,
       orientation: session.orientation || null,
       themeMode: session.themeMode || null,
+      uiTheme: session.uiTheme || 'default',
       mediaState: session.activeMedia || null,
       serverNow: now,
     };
@@ -1122,13 +1156,22 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
 
   let isPairedUserActive = true;
   let subscription: any = null;
+  let accountUiTheme: string = session.uiTheme || 'default';
+  let accountThemeMode: string | null = session.themeMode || null;
   if (session.pairedAthleteId) {
     const { rows: uRows } = await pool.query(
-      'SELECT id, is_active FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      'SELECT id, is_active, ui_theme, theme_mode FROM users WHERE id = $1 AND deleted_at IS NULL;',
       [session.pairedAthleteId]
     );
     if (uRows.length === 0 || uRows[0].is_active === false) {
       isPairedUserActive = false;
+    } else {
+      accountUiTheme = uRows[0].ui_theme || 'default';
+      accountThemeMode = uRows[0].theme_mode || accountThemeMode;
+      session.uiTheme = accountUiTheme;
+      if (accountThemeMode === 'light' || accountThemeMode === 'dark') {
+        session.themeMode = accountThemeMode;
+      }
     }
     try {
       subscription = await PlansService.getUserSubscriptionEntitlements(session.pairedAthleteId);
@@ -1159,7 +1202,8 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     tvCommands,
     rotateCount: session.rotateCount || 0,
     orientation: session.orientation || null,
-    themeMode: session.themeMode || null,
+    themeMode: accountThemeMode,
+    uiTheme: accountUiTheme,
     mediaState: session.activeMedia || null,
     serverNow: Date.now(),
   }, 'Estado actual de la sesión de TV obtenido.');

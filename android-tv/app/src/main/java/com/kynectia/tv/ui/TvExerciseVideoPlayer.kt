@@ -2,7 +2,6 @@ package com.kynectia.tv.ui
 
 import android.net.Uri
 import android.view.LayoutInflater
-import com.kynectia.tv.R
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -12,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +38,17 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.kynectia.tv.R
+import com.kynectia.tv.ui.common.LocalTvOrientation
 
+/**
+ * Reproductor de video de ejercicio optimizado sin lag para Android TV:
+ * - Usa SurfaceView (overlay por hardware zero-copy) cuando no hay rotación gráfica (0°),
+ *   y TextureView únicamente en orientaciones rotadas (90°/180°/270°).
+ * - Desactiva pistas de audio y subtítulos para no instanciar decodificador AAC por CPU.
+ * - Reutiliza una sola instancia de ExoPlayer y evita relayouts en cada tick del cronómetro.
+ * - Libera decodificador y memoria automáticamente al ir a segundo plano (ON_STOP).
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun TvExerciseVideoPlayer(
@@ -49,12 +60,13 @@ fun TvExerciseVideoPlayer(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val orientation = LocalTvOrientation.current
+    val useHardwareSurface = orientation.rotationDegrees == 0f
+
     var isForeground by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
-    // Liberar completamente el decodificador hardware y buffers de video al ir a segundo plano
-    // (por ejemplo al abrir Spotify TV) para evitar que el TV mate el proceso por RAM.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -69,31 +81,34 @@ fun TvExerciseVideoPlayer(
         }
     }
 
-    val exoPlayer = remember(videoUrl, isForeground) {
+    val exoPlayer = remember(isForeground) {
         if (!isForeground) {
             null
         } else {
-            val lowMemLoadControl = DefaultLoadControl.Builder()
+            val smoothLoadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    /* minBufferMs = */ 1500,
-                    /* maxBufferMs = */ 4000,
-                    /* bufferForPlaybackMs = */ 350,
-                    /* bufferForPlaybackAfterRebufferMs = */ 700
+                    /* minBufferMs = */ 2500,
+                    /* maxBufferMs = */ 8000,
+                    /* bufferForPlaybackMs = */ 250,
+                    /* bufferForPlaybackAfterRebufferMs = */ 500
                 )
-                .setTargetBufferBytes(4 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(false)
+                .setTargetBufferBytes(8 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
-            ExoPlayer.Builder(context)
-                .setLoadControl(lowMemLoadControl)
+            ExoPlayer.Builder(context.applicationContext)
+                .setLoadControl(smoothLoadControl)
                 .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
                 .setHandleAudioBecomingNoisy(false)
                 .build().apply {
-                    val mediaItem = MediaItem.fromUri(Uri.parse(videoUrl))
-                    setMediaItem(mediaItem)
+                    // Desactivar pista de audio y subtítulos: evita decodificar AAC en CPU y elimina tirones/lag
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
                     repeatMode = Player.REPEAT_MODE_ALL
                     videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                    volume = 0f // Silenciado para priorizar alertas y efectos sonoros del temporizador
+                    volume = 0f
                     playWhenReady = true
                     addListener(object : Player.Listener {
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -108,8 +123,17 @@ fun TvExerciseVideoPlayer(
                             }
                         }
                     })
-                    prepare()
                 }
+        }
+    }
+
+    LaunchedEffect(exoPlayer, videoUrl) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        val currentUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentUri != videoUrl) {
+            player.setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
+            player.prepare()
+            player.playWhenReady = true
         }
     }
 
@@ -128,27 +152,37 @@ fun TvExerciseVideoPlayer(
         contentAlignment = Alignment.Center
     ) {
         if (exoPlayer != null) {
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.tv_exercise_player_view, null) as PlayerView).apply {
-                        player = exoPlayer
-                        useController = false
-                        this.resizeMode = resizeMode
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                },
-                update = { playerView ->
-                    if (playerView.player !== exoPlayer) {
-                        playerView.player = exoPlayer
-                    }
-                    playerView.resizeMode = resizeMode
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            key(useHardwareSurface) {
+                val layoutRes = if (useHardwareSurface) {
+                    R.layout.tv_exercise_player_view_surface
+                } else {
+                    R.layout.tv_exercise_player_view
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        (LayoutInflater.from(ctx).inflate(layoutRes, null) as PlayerView).apply {
+                            player = exoPlayer
+                            useController = false
+                            this.resizeMode = resizeMode
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setKeepContentOnPlayerReset(true)
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                    },
+                    update = { playerView ->
+                        if (playerView.player !== exoPlayer) {
+                            playerView.player = exoPlayer
+                        }
+                        if (playerView.resizeMode != resizeMode) {
+                            playerView.resizeMode = resizeMode
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

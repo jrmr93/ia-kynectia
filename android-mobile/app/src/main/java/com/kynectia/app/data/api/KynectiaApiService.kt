@@ -94,6 +94,31 @@ interface KynectiaApiService {
         @Query("sessionId") sessionId: String? = null
     ): ApiResponse<SyncStatusData>
 
+    @POST("sync/user-theme")
+    suspend fun updateUserTheme(
+        @Body body: UpdateUserThemeRequest
+    ): ApiResponse<UpdateUserThemeResponse>
+
+    @GET("spotify/now-playing")
+    suspend fun getSpotifyNowPlaying(
+        @Query("userId") userId: Int = 1
+    ): ApiResponse<SpotifyNowPlayingData>
+
+    @POST("spotify/control")
+    suspend fun controlSpotifyPlayback(
+        @Body body: SpotifyControlRequest
+    ): ApiResponse<SpotifyControlResponse>
+
+    @GET("spotify/devices")
+    suspend fun getSpotifyDevices(
+        @Query("userId") userId: Int = 1
+    ): ApiResponse<SpotifyDevicesResponse>
+
+    @POST("spotify/transfer")
+    suspend fun transferSpotifyPlayback(
+        @Body body: SpotifyTransferRequest
+    ): ApiResponse<SpotifyTransferResponse>
+
     @GET("workouts/sessions/active")
     suspend fun getActiveWorkoutSession(@Query("userId") userId: Int? = null): ApiResponse<ActiveWorkoutSessionResponse>
 

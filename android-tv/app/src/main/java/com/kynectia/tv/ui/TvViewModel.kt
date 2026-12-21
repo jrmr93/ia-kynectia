@@ -1439,6 +1439,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         if (!obj.isNull("themeMode")) {
                             TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
                         }
+                        if (!obj.isNull("uiTheme")) {
+                            TvThemeManager.applyVisualThemeKey(getApplication(), obj.optString("uiTheme", ""))
+                        }
                         val initMediaObj = obj.optJSONObject("mediaState")
                         if (initMediaObj != null) {
                             val mediaPayload = sseJson.decodeFromString<TvMediaNowPlayingPayload>(initMediaObj.toString())
@@ -1471,6 +1474,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 "theme" -> {
                     if (!obj.isNull("themeMode")) {
                         TvThemeManager.applyThemeModeKey(getApplication(), obj.optString("themeMode", ""))
+                    }
+                    if (!obj.isNull("uiTheme")) {
+                        TvThemeManager.applyVisualThemeKey(getApplication(), obj.optString("uiTheme", ""))
                     }
                 }
                 "media" -> {
@@ -1799,6 +1805,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         applyRemoteRotation(status.rotateCount, status.orientation)
                         if (status.isPaired && !status.themeMode.isNullOrBlank()) {
                             TvThemeManager.applyThemeModeKey(getApplication(), status.themeMode)
+                        }
+                        if (status.isPaired && !status.uiTheme.isNullOrBlank()) {
+                            TvThemeManager.applyVisualThemeKey(getApplication(), status.uiTheme)
                         }
                         status.mediaState?.let { TvMusicControlManager.applyRemoteMediaState(it) }
                         status.tvCommands?.forEach { tvCmd ->

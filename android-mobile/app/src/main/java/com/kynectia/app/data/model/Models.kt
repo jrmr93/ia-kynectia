@@ -296,7 +296,82 @@ data class SyncStatusData(
     val isUserActive: Boolean = true,
     val checkedUserId: Int? = null,
     val subscription: UserSubscriptionEntitlements? = null,
+    val uiTheme: String? = null,
+    val themeMode: String? = null,
     val serverTime: Long = 0L
+)
+
+@Serializable
+data class UpdateUserThemeRequest(
+    val userId: Int,
+    val uiTheme: String? = null,
+    val themeMode: String? = null
+)
+
+@Serializable
+data class UpdateUserThemeResponse(
+    val userId: Int = 0,
+    val uiTheme: String = "default",
+    val themeMode: String = "dark"
+)
+
+@Serializable
+data class SpotifyNowPlayingData(
+    val connected: Boolean = false,
+    val configured: Boolean = false,
+    val isActive: Boolean = false,
+    val isPlaying: Boolean = false,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val artworkUrl: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val deviceType: String? = null,
+    val volumePercent: Int? = null,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class SpotifyControlRequest(
+    val userId: Int = 1,
+    val action: String,
+    val deviceId: String? = null
+)
+
+@Serializable
+data class SpotifyControlResponse(
+    val ok: Boolean = false,
+    val isPlaying: Boolean? = null,
+    val deviceName: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class SpotifyDeviceItem(
+    val id: String = "",
+    val name: String = "",
+    val type: String = "Speaker",
+    val isActive: Boolean = false,
+    val isRestricted: Boolean = false,
+    val volumePercent: Int? = null
+)
+
+@Serializable
+data class SpotifyDevicesResponse(
+    val devices: List<SpotifyDeviceItem> = emptyList()
+)
+
+@Serializable
+data class SpotifyTransferRequest(
+    val userId: Int = 1,
+    val deviceId: String
+)
+
+@Serializable
+data class SpotifyTransferResponse(
+    val transferred: Boolean = false,
+    val deviceId: String = ""
 )
 
 @Serializable
