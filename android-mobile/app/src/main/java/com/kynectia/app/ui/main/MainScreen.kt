@@ -47,6 +47,8 @@ fun MainScreen(
     val exercisesViewModel = remember { ExercisesViewModel(repository) }
 
     var selectedTab by remember { mutableStateOf(MainTab.WORKOUTS) }
+    var pendingHistoryDateIso by remember { mutableStateOf<String?>(null) }
+    var jumpToLatestHistoryDate by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -138,6 +140,11 @@ fun MainScreen(
                         },
                         onEditRoutine = { routineId ->
                             onItemClick(CreateEditRoutine(routineId))
+                        },
+                        onOpenHistoryAtDate = { dateIso ->
+                            pendingHistoryDateIso = dateIso
+                            jumpToLatestHistoryDate = dateIso.isNullOrBlank()
+                            selectedTab = MainTab.HISTORY
                         }
                     )
                 }
@@ -145,7 +152,15 @@ fun MainScreen(
                     ExercisesScreen(viewModel = exercisesViewModel)
                 }
                 MainTab.HISTORY -> {
-                    WorkoutHistoryScreen(repository = repository)
+                    WorkoutHistoryScreen(
+                        repository = repository,
+                        initialDateIso = pendingHistoryDateIso,
+                        jumpToLatestIfNoDate = jumpToLatestHistoryDate,
+                        onInitialDateConsumed = {
+                            pendingHistoryDateIso = null
+                            jumpToLatestHistoryDate = false
+                        }
+                    )
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(

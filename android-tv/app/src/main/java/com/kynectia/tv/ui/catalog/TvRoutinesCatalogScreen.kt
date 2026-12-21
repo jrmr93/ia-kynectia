@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvOrientedDialog
+import com.kynectia.tv.ui.common.tvDirFocus
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
@@ -69,6 +70,8 @@ fun TvRoutinesCatalogScreen(
     blockedRoutineAttempt: WorkoutRoutine? = null,
     showHistory: Boolean = false,
     historyItems: List<com.kynectia.tv.data.TvWorkoutHistoryItem> = emptyList(),
+    historyInitialDate: String? = null,
+    historyJumpToLatest: Boolean = false,
     orientationMode: TvDisplayOrientation,
     isSoundEnabled: Boolean,
     onFilterChange: (category: String?, difficulty: String?) -> Unit,
@@ -77,6 +80,7 @@ fun TvRoutinesCatalogScreen(
     onDismissBlockedDialog: () -> Unit = {},
     onCancelAndStartNew: (WorkoutRoutine) -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenHistoryAtDate: (String?) -> Unit = { onOpenHistory() },
     onCloseHistory: () -> Unit = {},
     onDeleteSession: (Int) -> Unit = {},
     onDeleteSessions: (List<Int>) -> Unit = { ids -> ids.forEach { onDeleteSession(it) } },
@@ -154,12 +158,14 @@ fun TvRoutinesCatalogScreen(
     }
 
     var showThemeDialog by remember { mutableStateOf(false) }
+    var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
 
     val hasAnyModal = pendingRoutineToStart != null ||
         planLimitNotice != null ||
         blockedRoutineAttempt != null ||
         showHistory ||
         showThemeDialog ||
+        routineToInspectExercises != null ||
         !offlineWarning.isNullOrBlank() ||
         showSignOutDialog ||
         (suggestedCyclicRoutine != null && !cyclicSuggestionDismissed && activeSessionRoutine == null)
@@ -207,6 +213,7 @@ fun TvRoutinesCatalogScreen(
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
+                onInspectExercises = { routineToInspectExercises = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
@@ -238,6 +245,7 @@ fun TvRoutinesCatalogScreen(
                 onFilterChange = onFilterChange,
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
+                onInspectExercises = { routineToInspectExercises = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenPairing = onOpenPairing,
@@ -496,14 +504,46 @@ fun TvRoutinesCatalogScreen(
                                     .focusRequester(startSuggestedFocus)
                             )
                         }
+
+                        val lastDateBadge = myRoutinesState.lastCompletedDate?.let { iso ->
+                            val parts = iso.split("-")
+                            if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else iso
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.DateRange,
+                            label = if (!lastDateBadge.isNullOrBlank()) {
+                                "Historial del último entreno ($lastDateBadge)"
+                            } else {
+                                "Abrir historial del último entreno"
+                            },
+                            contentColor = CianTech,
+                            onClick = {
+                                cyclicSuggestionDismissed = true
+                                onOpenHistoryAtDate(myRoutinesState.lastCompletedDate)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
         }
 
-    if (showHistory) {
+        if (routineToInspectExercises != null) {
+            TvRoutineExercisesModal(
+                routine = routineToInspectExercises!!,
+                onStartRoutine = { r ->
+                    routineToInspectExercises = null
+                    handleStartRequest(r)
+                },
+                onDismiss = { routineToInspectExercises = null }
+            )
+        }
+
+        if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
+                initialDateIso = historyInitialDate,
+                jumpToLatestIfNoDate = historyJumpToLatest,
                 onClose = onCloseHistory,
                 onDeleteSession = onDeleteSession,
                 onDeleteSessions = onDeleteSessions
@@ -604,6 +644,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onFilterChange: (String?, String?) -> Unit,
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
+    onInspectExercises: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -676,7 +717,11 @@ private fun TvRoutinesCatalogVerticalContent(
             }
         }
 
-        // 2. BARRA DE ACCIONES VERTICAL (5 botones compactos bien distribuidos sin desbordarse)
+        // 2. BARRA DE ACCIONES VERTICAL (botones compactos bien distribuidos sin desbordarse)
+        val viewAllExercisesFocus = remember { FocusRequester() }
+        val firstExerciseFocus = remember { FocusRequester() }
+        val myRoutineBtnFocus = remember { FocusRequester() }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -692,7 +737,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(topBarFocusRequester)
-                    .focusProperties { down = firstFilterFocusRequester }
+                    .tvDirFocus(down = firstFilterFocusRequester)
             )
 
             if (isPaired) {
@@ -703,7 +748,7 @@ private fun TvRoutinesCatalogVerticalContent(
                     compact = true,
                     modifier = Modifier
                         .weight(1f)
-                        .focusProperties { down = firstFilterFocusRequester }
+                        .tvDirFocus(down = firstFilterFocusRequester)
                 )
             } else {
                 TvRemoteActionButton(
@@ -714,7 +759,7 @@ private fun TvRoutinesCatalogVerticalContent(
                     compact = true,
                     modifier = Modifier
                         .weight(1f)
-                        .focusProperties { down = firstFilterFocusRequester }
+                        .tvDirFocus(down = firstFilterFocusRequester)
                 )
             }
 
@@ -726,7 +771,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 modifier = Modifier
                     .weight(0.8f)
                     .focusRequester(rotateFocusRequester)
-                    .focusProperties { down = firstFilterFocusRequester }
+                    .tvDirFocus(down = firstFilterFocusRequester)
             )
 
             TvRemoteActionButton(
@@ -736,7 +781,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 compact = true,
                 modifier = Modifier
                     .weight(0.85f)
-                    .focusProperties { down = firstFilterFocusRequester }
+                    .tvDirFocus(down = firstFilterFocusRequester)
             )
 
             TvRemoteActionButton(
@@ -746,7 +791,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 compact = true,
                 modifier = Modifier
                     .weight(0.8f)
-                    .focusProperties { down = firstFilterFocusRequester }
+                    .tvDirFocus(down = firstFilterFocusRequester)
             )
 
             if (isPaired) {
@@ -758,7 +803,7 @@ private fun TvRoutinesCatalogVerticalContent(
                     compact = true,
                     modifier = Modifier
                         .weight(0.8f)
-                        .focusProperties { down = firstFilterFocusRequester }
+                        .tvDirFocus(down = firstFilterFocusRequester)
                 )
             }
         }
@@ -836,33 +881,39 @@ private fun TvRoutinesCatalogVerticalContent(
                     onClick = { onFilterChange(cat, diff) },
                     modifier = Modifier
                         .then(if (idx == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier)
-                        .focusProperties {
-                            up = topBarFocusRequester
+                        .tvDirFocus(
+                            up = topBarFocusRequester,
                             down = when {
-                                activeRoutine != null -> startButtonFocusRequester
+                                activeRoutine != null -> viewAllExercisesFocus
                                 routines.isNotEmpty() -> firstCardFocusRequester
-                                else -> FocusRequester.Default
+                                else -> null
                             }
-                        }
+                        )
                 )
             }
         }
 
-        // 4. TARJETA DESTACADA DE LA RUTINA SELECCIONADA CON DESGLOSE Y BOTÓN DE INICIO
+        // 4. TARJETA DESTACADA DE LA RUTINA SELECCIONADA CON DESGLOSE COMPLETO Y NAVEGABLE
         val routine = activeRoutine
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.35f),
+                .weight(1.45f),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = BorderStroke(1.5.dp, DarkBorder)
         ) {
             if (routine != null) {
+                val myStateV by TvTrainingRepository.myRoutinesState.collectAsState()
+                val isInMyV = myStateV.routineIds.contains(routine.id)
+                val myIdxV = myStateV.routineIds.indexOf(routine.id)
+                val isMyFilterV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+                val hasMyRowV = !routine.is_custom || (isMyFilterV && myIdxV >= 0)
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(14.dp),
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(
@@ -875,17 +926,31 @@ private fun TvRoutinesCatalogVerticalContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0x3300E0FF),
-                                border = BorderStroke(1.dp, CianTech)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0x3300E0FF),
+                                    border = BorderStroke(1.dp, CianTech)
+                                ) {
+                                    Text(
+                                        text = routine.category.uppercase(),
+                                        color = CianTech,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
-                                    text = routine.category.uppercase(),
-                                    color = CianTech,
-                                    fontSize = 10.sp,
+                                    text = routine.name,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Black,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -894,9 +959,9 @@ private fun TvRoutinesCatalogVerticalContent(
                                     Icons.Default.Timer,
                                     contentDescription = null,
                                     tint = CianTech,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = "${routine.estimated_duration_minutes} min",
                                     color = TextPrimary,
@@ -906,42 +971,54 @@ private fun TvRoutinesCatalogVerticalContent(
                             }
                         }
 
+                        if (!routine.description.isNullOrBlank()) {
+                            Text(
+                                text = routine.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 3.dp)
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        Text(
-                            text = routine.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "SECUENCIA DE EJERCICIOS (${routine.exercises.size})",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = CianTech,
+                                letterSpacing = 0.9.sp
+                            )
+                            TvRemoteActionButton(
+                                icon = Icons.Default.OpenInFull,
+                                label = "Ver todos",
+                                contentColor = CianTech,
+                                compact = true,
+                                onClick = { onInspectExercises(routine) },
+                                modifier = Modifier
+                                    .focusRequester(viewAllExercisesFocus)
+                                    .tvDirFocus(
+                                        up = firstFilterFocusRequester,
+                                        down = if (routine.exercises.isNotEmpty()) firstExerciseFocus else if (hasMyRowV) myRoutineBtnFocus else startButtonFocusRequester
+                                    )
+                            )
+                        }
 
-                        Text(
-                            text = routine.description ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "SECUENCIA DE EJERCICIOS (${routine.exercises.size})",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = CianTech,
-                            letterSpacing = 1.sp
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(5.dp))
 
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             itemsIndexed(routine.exercises) { idx, ex ->
                                 val ctx = LocalContext.current
@@ -960,15 +1037,30 @@ private fun TvRoutinesCatalogVerticalContent(
                                         )
                                     }
                                 }
+                                var exFocused by remember { mutableStateOf(false) }
                                 Surface(
+                                    onClick = { onInspectExercises(routine) },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = DarkSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth()
+                                    color = if (exFocused) KynectiaBlue.copy(alpha = 0.35f) else DarkSurfaceVariant,
+                                    border = BorderStroke(
+                                        width = if (exFocused) 2.dp else 1.dp,
+                                        color = if (exFocused) Color.White else DarkBorder.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(if (idx == 0) Modifier.focusRequester(firstExerciseFocus) else Modifier)
+                                        .tvDirFocus(
+                                            up = if (idx == 0) viewAllExercisesFocus else null,
+                                            down = if (idx == routine.exercises.lastIndex) {
+                                                if (hasMyRowV) myRoutineBtnFocus else startButtonFocusRequester
+                                            } else null
+                                        )
+                                        .onFocusChanged { exFocused = it.isFocused }
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -977,7 +1069,7 @@ private fun TvRoutinesCatalogVerticalContent(
                                                 model = thumbModel,
                                                 contentDescription = ex.exercise_name,
                                                 modifier = Modifier
-                                                    .size(30.dp)
+                                                    .size(28.dp)
                                                     .clip(RoundedCornerShape(6.dp)),
                                                 contentScale = ContentScale.Crop
                                             )
@@ -986,14 +1078,14 @@ private fun TvRoutinesCatalogVerticalContent(
                                         Text(
                                             text = "#${idx + 1} ${ex.exercise_name ?: "Ejercicio"}",
                                             fontWeight = FontWeight.Bold,
-                                            color = TextPrimary,
+                                            color = if (exFocused) Blanco else TextPrimary,
                                             fontSize = 11.sp,
                                             modifier = Modifier.weight(1f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${ex.sets}x${ex.reps} • ${ex.recommended_weight_kg?.toInt() ?: 0}kg",
+                                            text = "${ex.sets}×${ex.reps} • ${ex.recommended_weight_kg?.toInt() ?: 0}kg",
                                             fontWeight = FontWeight.Bold,
                                             color = KynectiaLime,
                                             fontSize = 11.sp
@@ -1006,47 +1098,51 @@ private fun TvRoutinesCatalogVerticalContent(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    val myStateV by TvTrainingRepository.myRoutinesState.collectAsState()
-                    val isInMyV = myStateV.routineIds.contains(routine.id)
-                    val myIdxV = myStateV.routineIds.indexOf(routine.id)
-                    val isMyFilterV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!routine.is_custom) {
-                            TvRemoteActionButton(
-                                icon = if (isInMyV) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
-                                label = if (isInMyV) "En Mis Rutinas" else "+ Mis Rutinas",
-                                contentColor = if (isInMyV) SuccessGreen else CianTech,
-                                compact = true,
-                                onClick = { onToggleMyRoutine(routine.id) },
-                                modifier = Modifier.weight(1f)
-                            )
+                    if (hasMyRowV) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!routine.is_custom) {
+                                TvRemoteActionButton(
+                                    icon = if (isInMyV) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                                    label = if (isInMyV) "En Mis Rutinas" else "+ Mis Rutinas",
+                                    contentColor = if (isInMyV) SuccessGreen else CianTech,
+                                    compact = true,
+                                    onClick = { onToggleMyRoutine(routine.id) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(myRoutineBtnFocus)
+                                        .tvDirFocus(down = startButtonFocusRequester)
+                                )
+                            }
+                            if (isMyFilterV && myIdxV >= 0) {
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.KeyboardArrowUp,
+                                    label = "Subir (#${myIdxV + 1})",
+                                    compact = true,
+                                    contentColor = CianTech,
+                                    onClick = { if (myIdxV > 0) onMoveMyRoutine(routine.id, -1) },
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .then(if (routine.is_custom) Modifier.focusRequester(myRoutineBtnFocus) else Modifier)
+                                        .tvDirFocus(down = startButtonFocusRequester)
+                                )
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.KeyboardArrowDown,
+                                    label = "Bajar",
+                                    compact = true,
+                                    contentColor = CianTech,
+                                    onClick = { if (myIdxV < myStateV.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
+                                    modifier = Modifier
+                                        .weight(0.65f)
+                                        .tvDirFocus(down = startButtonFocusRequester)
+                                )
+                            }
                         }
-                        if (isMyFilterV && myIdxV >= 0) {
-                            TvRemoteActionButton(
-                                icon = Icons.Default.KeyboardArrowUp,
-                                label = "Subir (#${myIdxV + 1})",
-                                compact = true,
-                                contentColor = CianTech,
-                                onClick = { if (myIdxV > 0) onMoveMyRoutine(routine.id, -1) },
-                                modifier = Modifier.weight(0.75f)
-                            )
-                            TvRemoteActionButton(
-                                icon = Icons.Default.KeyboardArrowDown,
-                                label = "Bajar",
-                                compact = true,
-                                contentColor = CianTech,
-                                onClick = { if (myIdxV < myStateV.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
-                                modifier = Modifier.weight(0.65f)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(5.dp))
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
 
                     TvRemoteActionButton(
                         icon = Icons.Default.PlayArrow,
@@ -1055,12 +1151,12 @@ private fun TvRoutinesCatalogVerticalContent(
                         onClick = { onStartRoutine(routine) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(42.dp)
                             .focusRequester(startButtonFocusRequester)
-                            .focusProperties {
-                                up = firstFilterFocusRequester
-                                if (routines.isNotEmpty()) down = firstCardFocusRequester
-                            }
+                            .tvDirFocus(
+                                up = if (hasMyRowV) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus,
+                                down = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                            )
                     )
                 }
             } else {
@@ -1092,7 +1188,7 @@ private fun TvRoutinesCatalogVerticalContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(0.9f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(routines) { index, r ->
@@ -1105,9 +1201,9 @@ private fun TvRoutinesCatalogVerticalContent(
                         .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
                         .then(
                             if (index == 0) {
-                                Modifier.focusProperties {
+                                Modifier.tvDirFocus(
                                     up = if (activeRoutine != null) startButtonFocusRequester else firstFilterFocusRequester
-                                }
+                                )
                             } else Modifier
                         )
                 )
@@ -1138,6 +1234,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onFilterChange: (String?, String?) -> Unit,
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
+    onInspectExercises: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -1157,10 +1254,14 @@ private fun TvRoutinesCatalogHorizontalContent(
             .padding(horizontal = 24.dp, vertical = 14.dp)
     ) {
         // TOP HEADER BAR HORIZONTAL (diseño limpio sin desbordamientos en 960dp)
+        val viewAllExercisesFocus = remember { FocusRequester() }
+        val firstExerciseFocus = remember { FocusRequester() }
+        val myRoutineBtnFocus = remember { FocusRequester() }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
+                .padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1263,7 +1364,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                     onClick = onOpenHistory,
                     modifier = Modifier
                         .focusRequester(topBarFocusRequester)
-                        .focusProperties { down = firstFilterFocusRequester }
+                        .tvDirFocus(down = firstFilterFocusRequester)
                 )
 
                 if (isPaired) {
@@ -1272,7 +1373,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         label = "Monitor",
                         compact = true,
                         onClick = onOpenCompanionStandby,
-                        modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
+                        modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                     )
                 } else {
                     TvRemoteActionButton(
@@ -1281,7 +1382,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         isPrimary = true,
                         compact = true,
                         onClick = onOpenPairing,
-                        modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
+                        modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                     )
                 }
 
@@ -1292,7 +1393,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                     onClick = onRotateScreen,
                     modifier = Modifier
                         .focusRequester(rotateFocusRequester)
-                        .focusProperties { down = firstFilterFocusRequester }
+                        .tvDirFocus(down = firstFilterFocusRequester)
                 )
 
                 TvRemoteActionButton(
@@ -1300,7 +1401,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                     label = "Ajustes",
                     compact = true,
                     onClick = onToggleTheme,
-                    modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
+                    modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                 )
 
                 TvRemoteActionButton(
@@ -1308,7 +1409,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                     label = if (isSoundEnabled) "Audio" else "Mute",
                     compact = true,
                     onClick = onToggleSound,
-                    modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
+                    modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                 )
 
                 if (isPaired) {
@@ -1318,7 +1419,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         contentColor = KynectiaOrange,
                         compact = true,
                         onClick = onPromptSignOut,
-                        modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
+                        modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                     )
                 }
             }
@@ -1379,7 +1480,7 @@ private fun TvRoutinesCatalogHorizontalContent(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
+                .padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(filterOptions) { idx, (label, pair) ->
@@ -1391,10 +1492,10 @@ private fun TvRoutinesCatalogHorizontalContent(
                     onClick = { onFilterChange(cat, diff) },
                     modifier = Modifier
                         .then(if (idx == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier)
-                        .focusProperties {
-                            up = topBarFocusRequester
-                            if (routines.isNotEmpty()) down = firstCardFocusRequester
-                        }
+                        .tvDirFocus(
+                            up = topBarFocusRequester,
+                            down = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                        )
                 )
             }
         }
@@ -1450,31 +1551,41 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 onActionClick = { onStartRoutine(routine) },
                                 modifier = Modifier
                                     .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
-                                    .focusProperties {
-                                        if (index == 0) up = firstFilterFocusRequester
-                                        if (activeRoutine != null) right = startButtonFocusRequester
-                                    }
+                                    .tvDirFocus(
+                                        up = if (index == 0) firstFilterFocusRequester else null,
+                                        right = when {
+                                            activeRoutine != null && activeRoutine.exercises.isNotEmpty() -> firstExerciseFocus
+                                            activeRoutine != null -> viewAllExercisesFocus
+                                            else -> null
+                                        }
+                                    )
                             )
                         }
                     }
                 }
             }
 
-            // RIGHT COLUMN: Selected Routine Deep Breakdown & Play Button
+            // RIGHT COLUMN: Selected Routine Deep Breakdown & Play Button (espaciado optimizado para mostrar la secuencia completa)
             Card(
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(1.22f)
                     .fillMaxHeight(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
                 border = BorderStroke(1.5.dp, DarkBorder)
             ) {
                 val routine = activeRoutine
                 if (routine != null) {
+                    val myStateH by TvTrainingRepository.myRoutinesState.collectAsState()
+                    val isInMyH = myStateH.routineIds.contains(routine.id)
+                    val myIdxH = myStateH.routineIds.indexOf(routine.id)
+                    val isMyFilterH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+                    val hasMyRowH = !routine.is_custom || (isMyFilterH && myIdxH >= 0)
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(20.dp),
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(
@@ -1482,23 +1593,37 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // Goal Badge and Duration
+                            // Fila compacta: Categoría + Nombre + Duración
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0x3300E0FF),
-                                    border = BorderStroke(1.dp, CianTech)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = Color(0x3300E0FF),
+                                        border = BorderStroke(1.dp, CianTech)
+                                    ) {
+                                        Text(
+                                            text = routine.category.uppercase(),
+                                            color = CianTech,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
                                     Text(
-                                        text = routine.category.uppercase(),
-                                        color = CianTech,
-                                        fontSize = 11.sp,
+                                        text = routine.name,
+                                        style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Black,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -1507,54 +1632,68 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         Icons.Default.Timer,
                                         contentDescription = null,
                                         tint = CianTech,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "${routine.estimated_duration_minutes} min",
                                         color = TextPrimary,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            if (!routine.description.isNullOrBlank()) {
+                                Text(
+                                    text = routine.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 3.dp)
+                                )
+                            }
 
-                            Text(
-                                text = routine.name,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Black,
-                                color = TextPrimary
-                            )
+                            Spacer(modifier = Modifier.height(7.dp))
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            // Cabecera de secuencia + botón "Ver todos" (100% navegable con D-Pad)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "SECUENCIA DE EJERCICIOS (${routine.exercises.size})",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CianTech,
+                                    letterSpacing = 0.9.sp
+                                )
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.OpenInFull,
+                                    label = "Ver todos",
+                                    contentColor = CianTech,
+                                    compact = true,
+                                    onClick = { onInspectExercises(routine) },
+                                    modifier = Modifier
+                                        .focusRequester(viewAllExercisesFocus)
+                                        .tvDirFocus(
+                                            up = firstFilterFocusRequester,
+                                            left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
+                                            down = if (routine.exercises.isNotEmpty()) firstExerciseFocus else if (hasMyRowH) myRoutineBtnFocus else startButtonFocusRequester
+                                        )
+                                )
+                            }
 
-                            Text(
-                                text = routine.description ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(
-                                text = "SECUENCIA DE EJERCICIOS (${routine.exercises.size})",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                color = CianTech,
-                                letterSpacing = 1.sp
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(5.dp))
 
                             LazyColumn(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 itemsIndexed(routine.exercises) { index, ex ->
                                     val ctx = LocalContext.current
@@ -1573,15 +1712,31 @@ private fun TvRoutinesCatalogHorizontalContent(
                                             )
                                         }
                                     }
+                                    var exFocused by remember { mutableStateOf(false) }
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = DarkSurfaceVariant,
-                                        modifier = Modifier.fillMaxWidth()
+                                        onClick = { onInspectExercises(routine) },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (exFocused) KynectiaBlue.copy(alpha = 0.35f) else DarkSurfaceVariant,
+                                        border = BorderStroke(
+                                            width = if (exFocused) 2.dp else 1.dp,
+                                            color = if (exFocused) Color.White else DarkBorder.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(if (index == 0) Modifier.focusRequester(firstExerciseFocus) else Modifier)
+                                            .tvDirFocus(
+                                                left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
+                                                up = if (index == 0) viewAllExercisesFocus else null,
+                                                down = if (index == routine.exercises.lastIndex) {
+                                                    if (hasMyRowH) myRoutineBtnFocus else startButtonFocusRequester
+                                                } else null
+                                            )
+                                            .onFocusChanged { exFocused = it.isFocused }
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -1594,33 +1749,34 @@ private fun TvRoutinesCatalogHorizontalContent(
                                                         model = thumbModel,
                                                         contentDescription = ex.exercise_name,
                                                         modifier = Modifier
-                                                            .size(36.dp)
-                                                            .clip(RoundedCornerShape(7.dp)),
+                                                            .size(30.dp)
+                                                            .clip(RoundedCornerShape(6.dp)),
                                                         contentScale = ContentScale.Crop
                                                     )
-                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Spacer(modifier = Modifier.width(8.dp))
                                                 }
                                                 Text(
                                                     text = "#${index + 1}",
                                                     fontWeight = FontWeight.Black,
-                                                    color = CianTech,
-                                                    fontSize = 12.sp
+                                                    color = if (exFocused) Blanco else CianTech,
+                                                    fontSize = 11.5.sp
                                                 )
-                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     text = ex.exercise_name ?: "Ejercicio",
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = TextPrimary,
-                                                    fontSize = 13.sp,
+                                                    color = if (exFocused) Blanco else TextPrimary,
+                                                    fontSize = 12.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "${ex.sets}x${ex.reps} • ${ex.recommended_weight_kg?.toInt() ?: 0}kg",
+                                                text = "${ex.sets}×${ex.reps} • ${ex.recommended_weight_kg?.toInt() ?: 0}kg",
                                                 fontWeight = FontWeight.Bold,
                                                 color = KynectiaLime,
-                                                fontSize = 12.sp
+                                                fontSize = 11.5.sp
                                             )
                                         }
                                     }
@@ -1628,49 +1784,57 @@ private fun TvRoutinesCatalogHorizontalContent(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                        val myStateH by TvTrainingRepository.myRoutinesState.collectAsState()
-                        val isInMyH = myStateH.routineIds.contains(routine.id)
-                        val myIdxH = myStateH.routineIds.indexOf(routine.id)
-                        val isMyFilterH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+                        if (hasMyRowH) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!routine.is_custom) {
+                                    TvRemoteActionButton(
+                                        icon = if (isInMyH) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
+                                        label = if (isInMyH) "En Mis Rutinas" else "+ Mis Rutinas",
+                                        contentColor = if (isInMyH) SuccessGreen else CianTech,
+                                        compact = true,
+                                        onClick = { onToggleMyRoutine(routine.id) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .focusRequester(myRoutineBtnFocus)
+                                            .tvDirFocus(
+                                                left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
+                                                down = startButtonFocusRequester
+                                            )
+                                    )
+                                }
+                                if (isMyFilterH && myIdxH >= 0) {
+                                    TvRemoteActionButton(
+                                        icon = Icons.Default.KeyboardArrowUp,
+                                        label = "Subir (#${myIdxH + 1})",
+                                        compact = true,
+                                        contentColor = CianTech,
+                                        onClick = { if (myIdxH > 0) onMoveMyRoutine(routine.id, -1) },
+                                        modifier = Modifier
+                                            .weight(0.8f)
+                                            .then(if (routine.is_custom) Modifier.focusRequester(myRoutineBtnFocus) else Modifier)
+                                            .tvDirFocus(down = startButtonFocusRequester)
+                                    )
+                                    TvRemoteActionButton(
+                                        icon = Icons.Default.KeyboardArrowDown,
+                                        label = "Bajar",
+                                        compact = true,
+                                        contentColor = CianTech,
+                                        onClick = { if (myIdxH < myStateH.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
+                                        modifier = Modifier
+                                            .weight(0.7f)
+                                            .tvDirFocus(down = startButtonFocusRequester)
+                                    )
+                                }
+                            }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!routine.is_custom) {
-                                TvRemoteActionButton(
-                                    icon = if (isInMyH) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
-                                    label = if (isInMyH) "En Mis Rutinas" else "+ Mis Rutinas",
-                                    contentColor = if (isInMyH) SuccessGreen else CianTech,
-                                    compact = true,
-                                    onClick = { onToggleMyRoutine(routine.id) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (isMyFilterH && myIdxH >= 0) {
-                                TvRemoteActionButton(
-                                    icon = Icons.Default.KeyboardArrowUp,
-                                    label = "Subir (#${myIdxH + 1})",
-                                    compact = true,
-                                    contentColor = CianTech,
-                                    onClick = { if (myIdxH > 0) onMoveMyRoutine(routine.id, -1) },
-                                    modifier = Modifier.weight(0.8f)
-                                )
-                                TvRemoteActionButton(
-                                    icon = Icons.Default.KeyboardArrowDown,
-                                    label = "Bajar",
-                                    compact = true,
-                                    contentColor = CianTech,
-                                    onClick = { if (myIdxH < myStateH.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
-                                    modifier = Modifier.weight(0.7f)
-                                )
-                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
 
                         // Big Play / Start Workout on TV Button (ancho completo y prominente)
                         TvRemoteActionButton(
@@ -1680,12 +1844,12 @@ private fun TvRoutinesCatalogHorizontalContent(
                             onClick = { onStartRoutine(routine) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp)
+                                .height(42.dp)
                                 .focusRequester(startButtonFocusRequester)
-                                .focusProperties {
-                                    up = firstFilterFocusRequester
-                                    if (routines.isNotEmpty()) left = firstCardFocusRequester
-                                }
+                                .tvDirFocus(
+                                    up = if (hasMyRowH) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus,
+                                    left = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                                )
                         )
                     }
                 } else {
@@ -2381,8 +2545,228 @@ private fun formatTvDateReadable(date: java.time.LocalDate): String {
 }
 
 @Composable
+fun TvRoutineExercisesModal(
+    routine: WorkoutRoutine,
+    onStartRoutine: (WorkoutRoutine) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isVertical = LocalTvOrientation.current.isVerticalLayout
+    val firstExFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    val startFocus = remember { FocusRequester() }
+
+    LaunchedEffect(routine.id) {
+        kotlinx.coroutines.delay(110)
+        try {
+            if (routine.exercises.isNotEmpty()) firstExFocus.requestFocus() else closeFocus.requestFocus()
+        } catch (_: Exception) {
+            try { closeFocus.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.8.dp, CianTech),
+            modifier = Modifier
+                .fillMaxWidth(if (isVertical) 0.94f else 0.78f)
+                .fillMaxHeight(if (isVertical) 0.86f else 0.88f)
+                .widthIn(max = 820.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(if (isVertical) 14.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SECUENCIA COMPLETA • ${routine.exercises.size} EJERCICIOS",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech,
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            text = routine.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!routine.description.isNullOrBlank()) {
+                            Text(
+                                text = routine.description,
+                                fontSize = 11.5.sp,
+                                color = TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.PlayArrow,
+                            label = "Iniciar",
+                            isPrimary = true,
+                            compact = true,
+                            onClick = { onStartRoutine(routine) },
+                            modifier = Modifier
+                                .focusRequester(startFocus)
+                                .tvDirFocus(down = if (routine.exercises.isNotEmpty()) firstExFocus else null)
+                        )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.Close,
+                            label = "Cerrar",
+                            compact = true,
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .focusRequester(closeFocus)
+                                .tvDirFocus(down = if (routine.exercises.isNotEmpty()) firstExFocus else null)
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(routine.exercises) { idx, ex ->
+                        val ctx = LocalContext.current
+                        val capturedThumb = TvVideoThumbnailManager.capturedThumbnails[ex.exercise_id]
+                        val thumbModel = TvVideoThumbnailManager.resolveEffectiveImageUrl(
+                            exerciseId = ex.exercise_id,
+                            demoImageUrl = ex.demo_image_url ?: capturedThumb
+                        )
+                        LaunchedEffect(ex.exercise_id, ex.demo_image_url, ex.demo_video_url) {
+                            if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                                TvVideoThumbnailManager.ensureThumbnailFromVideo(
+                                    context = ctx,
+                                    exerciseId = ex.exercise_id,
+                                    demoImageUrl = ex.demo_image_url,
+                                    demoVideoUrl = ex.demo_video_url
+                                )
+                            }
+                        }
+                        var isFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isFocused) Color(0xFF13263A) else DarkSurfaceVariant,
+                            border = BorderStroke(
+                                width = if (isFocused) 2.dp else 1.dp,
+                                color = if (isFocused) Color.White else DarkBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (idx == 0) Modifier.focusRequester(firstExFocus) else Modifier)
+                                .then(if (idx == 0) Modifier.tvDirFocus(up = startFocus) else Modifier)
+                                .onFocusChanged { isFocused = it.isFocused }
+                                .clickable { /* desplazable con D-Pad */ }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (!thumbModel.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = thumbModel,
+                                        contentDescription = ex.exercise_name,
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(CianTech.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "#${idx + 1}",
+                                            fontWeight = FontWeight.Black,
+                                            color = CianTech,
+                                            fontSize = 15.sp
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "#${idx + 1} ${ex.exercise_name ?: "Ejercicio"}",
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 14.sp,
+                                            color = if (isFocused) Blanco else TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = KynectiaLime.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.6f))
+                                        ) {
+                                            Text(
+                                                text = "${ex.sets} series × ${ex.reps} reps • ${ex.recommended_weight_kg?.toInt() ?: 0} kg • ${ex.rest_seconds}s desc.",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = KynectiaLime,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    val guideText = ex.specific_instructions?.takeIf { it.isNotBlank() }
+                                        ?: ex.execution_instructions?.takeIf { it.isNotBlank() }
+                                    if (!guideText.isNullOrBlank()) {
+                                        Text(
+                                            text = guideText,
+                                            fontSize = 11.sp,
+                                            color = TextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun TvWorkoutHistoryDialog(
     historyItems: List<com.kynectia.tv.data.TvWorkoutHistoryItem>,
+    initialDateIso: String? = null,
+    jumpToLatestIfNoDate: Boolean = false,
     onClose: () -> Unit,
     onDeleteSession: (Int) -> Unit = {},
     onDeleteSessions: (List<Int>) -> Unit = { ids -> ids.forEach { onDeleteSession(it) } }
@@ -2394,8 +2778,29 @@ fun TvWorkoutHistoryDialog(
 
     // Estado del calendario gráfico navegable con D-Pad
     val today = remember { java.time.LocalDate.now() }
-    var displayedMonth by remember { mutableStateOf(java.time.YearMonth.from(today)) }
-    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    val parsedInitialDate = remember(initialDateIso) {
+        initialDateIso?.take(10)?.let {
+            try { java.time.LocalDate.parse(it) } catch (_: Exception) { null }
+        }
+    }
+    var displayedMonth by remember {
+        mutableStateOf(parsedInitialDate?.let { java.time.YearMonth.from(it) } ?: java.time.YearMonth.from(today))
+    }
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(parsedInitialDate) }
+    var appliedAutoLatest by remember { mutableStateOf(parsedInitialDate != null) }
+
+    LaunchedEffect(historyItems, jumpToLatestIfNoDate, appliedAutoLatest) {
+        if (jumpToLatestIfNoDate && !appliedAutoLatest && historyItems.isNotEmpty()) {
+            val latest = historyItems
+                .sortedWith(compareByDescending<com.kynectia.tv.data.TvWorkoutHistoryItem> { parseTvSessionInstantMillis(it) }.thenByDescending { it.id })
+                .firstNotNullOfOrNull { parseTvSessionLocalDate(it) }
+            if (latest != null) {
+                selectedDate = latest
+                displayedMonth = java.time.YearMonth.from(latest)
+            }
+            appliedAutoLatest = true
+        }
+    }
 
     val workoutsCountByDate = remember(historyItems) {
         val map = mutableMapOf<java.time.LocalDate, Int>()

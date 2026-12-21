@@ -439,6 +439,8 @@ data class TvMyRoutinesResponse(
     val cyclicRoutinesEnabled: Boolean = false,
     val lastCompletedRoutineId: Int? = null,
     val lastCompletedRoutineName: String? = null,
+    val lastCompletedAt: String? = null,
+    val lastCompletedDate: String? = null,
     val suggestedNextRoutineId: Int? = null,
     val suggestedNextRoutineName: String? = null,
     val suggestedNextPosition: Int? = null

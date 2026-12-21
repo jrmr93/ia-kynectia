@@ -55,7 +55,9 @@ sealed interface TvUiState {
         val activeSessionRoutine: WorkoutRoutine? = null,
         val blockedRoutineAttempt: WorkoutRoutine? = null,
         val showHistory: Boolean = false,
-        val historyItems: List<TvWorkoutHistoryItem> = emptyList()
+        val historyItems: List<TvWorkoutHistoryItem> = emptyList(),
+        val historyInitialDate: String? = null,
+        val historyJumpToLatest: Boolean = false
     ) : TvUiState
 
     data class Pairing(
@@ -660,13 +662,18 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         startStandaloneWorkout(newRoutine)
     }
 
-    fun openWorkoutHistory() {
+    fun openWorkoutHistory(initialDate: String? = null, jumpToLatestIfBlank: Boolean = false) {
         viewModelScope.launch {
             val userId = TvSessionStorage.getSession()?.athleteId
             val history = repository.getUserWorkoutHistory(userId = userId)
             val current = _uiState.value
             if (current is TvUiState.RoutinesCatalog) {
-                _uiState.value = current.copy(showHistory = true, historyItems = history)
+                _uiState.value = current.copy(
+                    showHistory = true,
+                    historyItems = history,
+                    historyInitialDate = initialDate,
+                    historyJumpToLatest = jumpToLatestIfBlank && initialDate.isNullOrBlank()
+                )
             }
         }
     }
@@ -674,7 +681,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun closeWorkoutHistory() {
         val current = _uiState.value
         if (current is TvUiState.RoutinesCatalog) {
-            _uiState.value = current.copy(showHistory = false)
+            _uiState.value = current.copy(
+                showHistory = false,
+                historyInitialDate = null,
+                historyJumpToLatest = false
+            )
         }
     }
 

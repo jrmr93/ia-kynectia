@@ -67,6 +67,7 @@ fun TvPersistentMusicBar(
     var showFullMusicDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
+    var showAlexaDialog by remember { mutableStateOf(false) }
 
     val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
         (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
@@ -369,6 +370,16 @@ fun TvPersistentMusicBar(
                                 .weight(1f)
                                 .height(42.dp)
                         )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.RecordVoiceOver,
+                            label = "Alexa",
+                            contentColor = AlexaAccentCyan,
+                            compact = true,
+                            onClick = { showAlexaDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        )
                     }
                 }
             }
@@ -587,9 +598,20 @@ fun TvPersistentMusicBar(
                         compact = true,
                         onClick = { showFullMusicDialog = true }
                     )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.RecordVoiceOver,
+                        label = "Alexa",
+                        contentColor = AlexaAccentCyan,
+                        compact = true,
+                        onClick = { showAlexaDialog = true }
+                    )
                 }
             }
         }
+    }
+
+    if (showAlexaDialog) {
+        TvAlexaCommandsDialog(onDismiss = { showAlexaDialog = false })
     }
 
     if (showFullMusicDialog) {

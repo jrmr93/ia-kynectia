@@ -1097,19 +1097,25 @@ private fun MobileCristalFloatingRestRing(
             )
 
             Box(
-                modifier = Modifier.size(126.dp),
+                modifier = Modifier
+                    .requiredSize(124.dp)
+                    .aspectRatio(1f),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 9.dp.toPx()
-                    val pad = stroke / 2f
-                    val arcSize = Size(size.width - stroke, size.height - stroke)
+                    val stroke = 8.dp.toPx()
+                    val diameter = (minOf(size.width, size.height) - stroke).coerceAtLeast(1f)
+                    val topLeft = Offset(
+                        (size.width - diameter) / 2f,
+                        (size.height - diameter) / 2f
+                    )
+                    val arcSize = Size(diameter, diameter)
                     drawArc(
                         color = Color(0x2EFFFFFF),
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,
-                        topLeft = Offset(pad, pad),
+                        topLeft = topLeft,
                         size = arcSize,
                         style = Stroke(width = stroke)
                     )
@@ -1118,7 +1124,7 @@ private fun MobileCristalFloatingRestRing(
                         startAngle = -90f,
                         sweepAngle = 360f * fraction,
                         useCenter = false,
-                        topLeft = Offset(pad, pad),
+                        topLeft = topLeft,
                         size = arcSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round)
                     )
@@ -1126,14 +1132,18 @@ private fun MobileCristalFloatingRestRing(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = formatMobileCristalRest(secondsRemaining),
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Black,
-                        color = CristalTextPrimary
+                        color = CristalTextPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
                         text = "de ${formatMobileCristalRest(safeTotal)}",
                         fontSize = 10.sp,
-                        color = CristalTextSecondary
+                        color = CristalTextSecondary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

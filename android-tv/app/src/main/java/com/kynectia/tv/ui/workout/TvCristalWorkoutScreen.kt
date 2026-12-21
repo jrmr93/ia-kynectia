@@ -64,7 +64,9 @@ import com.kynectia.tv.music.TvMusicPlaybackState
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
+import com.kynectia.tv.ui.common.AlexaAccentCyan
 import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.ui.common.TvAlexaCommandsDialog
 import com.kynectia.tv.ui.common.TvBluetoothAudioDialog
 import com.kynectia.tv.ui.common.TvExpandedMusicDialog
 import com.kynectia.tv.ui.common.TvIsotype
@@ -126,6 +128,7 @@ fun TvCristalWorkoutContent(
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showInternalMusicDialog by remember { mutableStateOf(false) }
     var showVideoFramingHud by remember { mutableStateOf(false) }
+    var showAlexaDialog by remember { mutableStateOf(false) }
 
     val videoFramingFocusRequester = remember { FocusRequester() }
 
@@ -189,7 +192,7 @@ fun TvCristalWorkoutContent(
         AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
-    val hasLocalOverlay = showVideoFramingHud || showInternalMusicDialog || showBluetoothDialog || showSpeakerPickerDialog
+    val hasLocalOverlay = showVideoFramingHud || showInternalMusicDialog || showBluetoothDialog || showSpeakerPickerDialog || showAlexaDialog
 
     Box(
         modifier = Modifier
@@ -319,6 +322,7 @@ fun TvCristalWorkoutContent(
                     onOpenMusicApps = { showInternalMusicDialog = true },
                     onOpenSpeakers = { showSpeakerPickerDialog = true },
                     onOpenVideoFraming = { showVideoFramingHud = true },
+                    onOpenAlexaCommands = { showAlexaDialog = true },
                     onBtShortPress = handleBtShortPress,
                     onBtLongPress = handleBtLongPress
                 )
@@ -360,6 +364,7 @@ fun TvCristalWorkoutContent(
                     onOpenMusicApps = { showInternalMusicDialog = true },
                     onOpenSpeakers = { showSpeakerPickerDialog = true },
                     onOpenVideoFraming = { showVideoFramingHud = true },
+                    onOpenAlexaCommands = { showAlexaDialog = true },
                     onBtShortPress = handleBtShortPress,
                     onBtLongPress = handleBtLongPress
                 )
@@ -407,6 +412,9 @@ fun TvCristalWorkoutContent(
         if (showSpeakerPickerDialog) {
             TvSpotifySpeakerPickerDialog(onDismiss = { showSpeakerPickerDialog = false })
         }
+        if (showAlexaDialog) {
+            TvAlexaCommandsDialog(onDismiss = { showAlexaDialog = false })
+        }
     }
 }
 
@@ -451,6 +459,7 @@ private fun TvCristalHorizontalOverlay(
     onOpenMusicApps: () -> Unit,
     onOpenSpeakers: () -> Unit,
     onOpenVideoFraming: () -> Unit,
+    onOpenAlexaCommands: () -> Unit,
     onBtShortPress: () -> Unit,
     onBtLongPress: () -> Unit
 ) {
@@ -459,6 +468,7 @@ private fun TvCristalHorizontalOverlay(
 
     // Anclas de foco deterministas entre todas las zonas del modo Horizontal
     val topBtFocus = remember { FocusRequester() }
+    val topAlexaFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
     val activeSetFocus = remember { FocusRequester() }
     val restSkipFocus = remember { FocusRequester() }
@@ -709,7 +719,20 @@ private fun TvCristalHorizontalOverlay(
                             .focusRequester(topBtFocus)
                             .cristalDirFocus(
                                 down = if (state.isResting) restSkipFocus else activeSetFocus,
-                                left = guideFocus
+                                left = guideFocus,
+                                right = topAlexaFocus
+                            )
+                    )
+                    CristalTinyIconButton(
+                        icon = Icons.Default.RecordVoiceOver,
+                        contentDescription = "Comandos de voz Alexa",
+                        tint = AlexaAccentCyan,
+                        onClick = onOpenAlexaCommands,
+                        modifier = Modifier
+                            .focusRequester(topAlexaFocus)
+                            .cristalDirFocus(
+                                down = if (state.isResting) restSkipFocus else activeSetFocus,
+                                left = topBtFocus
                             )
                     )
                     Icon(
@@ -1152,6 +1175,7 @@ private fun TvCristalVerticalOverlay(
     onOpenMusicApps: () -> Unit,
     onOpenSpeakers: () -> Unit,
     onOpenVideoFraming: () -> Unit,
+    onOpenAlexaCommands: () -> Unit,
     onBtShortPress: () -> Unit,
     onBtLongPress: () -> Unit
 ) {
@@ -1160,6 +1184,7 @@ private fun TvCristalVerticalOverlay(
 
     // Escalera determinista de foco Vertical (Fila 0 .. Fila 7)
     val topBtFocus = remember { FocusRequester() }
+    val topAlexaFocus = remember { FocusRequester() }
     val titleCardFocus = remember { FocusRequester() }
     val restMinusFocus = remember { FocusRequester() }
     val restPlusFocus = remember { FocusRequester() }
@@ -1306,7 +1331,16 @@ private fun TvCristalVerticalOverlay(
                                 onLongClick = onBtLongPress,
                                 modifier = Modifier
                                     .focusRequester(topBtFocus)
-                                    .cristalDirFocus(down = titleCardFocus)
+                                    .cristalDirFocus(down = titleCardFocus, right = topAlexaFocus)
+                            )
+                            CristalTinyIconButton(
+                                icon = Icons.Default.RecordVoiceOver,
+                                contentDescription = "Comandos de voz Alexa",
+                                tint = AlexaAccentCyan,
+                                onClick = onOpenAlexaCommands,
+                                modifier = Modifier
+                                    .focusRequester(topAlexaFocus)
+                                    .cristalDirFocus(down = titleCardFocus, left = topBtFocus)
                             )
                         }
                     }
@@ -2114,19 +2148,25 @@ private fun CristalMiniProgressRing(
     size: Dp
 ) {
     Box(
-        modifier = Modifier.size(size),
+        modifier = Modifier
+            .size(size)
+            .aspectRatio(1f, matchHeightConstraintsFirst = true),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidth = 3.dp.toPx()
-            val pad = strokeWidth / 2f
-            val arcSize = Size(this.size.width - strokeWidth, this.size.height - strokeWidth)
+            val diameter = (minOf(this.size.width, this.size.height) - strokeWidth).coerceAtLeast(1f)
+            val topLeft = Offset(
+                (this.size.width - diameter) / 2f,
+                (this.size.height - diameter) / 2f
+            )
+            val arcSize = Size(diameter, diameter)
             drawArc(
                 color = Color(0x33FFFFFF),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
-                topLeft = Offset(pad, pad),
+                topLeft = topLeft,
                 size = arcSize,
                 style = Stroke(width = strokeWidth)
             )
@@ -2135,7 +2175,7 @@ private fun CristalMiniProgressRing(
                 startAngle = -90f,
                 sweepAngle = 360f * progress.coerceIn(0.05f, 1f),
                 useCenter = false,
-                topLeft = Offset(pad, pad),
+                topLeft = topLeft,
                 size = arcSize,
                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
             )
@@ -2983,97 +3023,194 @@ private fun CristalFloatingRestOverlay(
 ) {
     val safeTotal = restTotal.coerceAtLeast(1)
     val fraction = (restRemaining.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
-    val ringSize = if (compact) 136.dp else 156.dp
 
     CristalGlassCard(
-        cornerRadius = 26.dp,
-        backgroundColor = Color(0xCC0D1821),
-        borderColor = CristalCyan.copy(alpha = 0.65f)
+        cornerRadius = 24.dp,
+        backgroundColor = Color(0xD90D1821),
+        borderColor = CristalCyan.copy(alpha = 0.72f)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "DESCANSO • SIGUIENTE SERIE $nextSet / $totalSets",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
-                color = CristalCyan
-            )
-            Box(
-                modifier = Modifier.size(ringSize),
-                contentAlignment = Alignment.Center
+        if (!compact) {
+            // HORIZONTAL 16:9: Anillo circular perfecto grande a la izquierda + info y controles a la derecha
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 10.dp.toPx()
-                    val pad = stroke / 2f
-                    val arcSize = Size(size.width - stroke, size.height - stroke)
-                    drawArc(
-                        color = Color(0x2EFFFFFF),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = arcSize,
-                        style = Stroke(width = stroke)
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(CristalCyan, CristalEmerald, CristalCyan)),
-                        startAngle = -90f,
-                        sweepAngle = 360f * fraction,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = formatCristalRest(restRemaining),
-                        fontSize = if (compact) 30.sp else 36.sp,
-                        fontWeight = FontWeight.Black,
-                        color = CristalTextPrimary
-                    )
-                    Text(
-                        text = "de ${formatCristalRest(safeTotal)}",
-                        fontSize = 11.sp,
-                        color = CristalTextSecondary
-                    )
-                }
-            }
+                CristalPerfectCircleRestGauge(
+                    secondsRemaining = restRemaining,
+                    secondsTotal = safeTotal,
+                    fraction = fraction,
+                    ringSize = 116.dp
+                )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CristalGlassActionButton(
-                    icon = Icons.Default.Remove,
-                    label = "-15s",
-                    onClick = onDecreaseRest,
-                    modifier = Modifier
-                        .width(74.dp)
-                        .focusRequester(minusFocus)
-                        .cristalDirFocus(up = upFocus, down = downFocus, right = plusFocus)
-                )
-                CristalGlassActionButton(
-                    icon = Icons.Default.Add,
-                    label = "+15s",
-                    onClick = onIncreaseRest,
-                    modifier = Modifier
-                        .width(74.dp)
-                        .focusRequester(plusFocus)
-                        .cristalDirFocus(up = upFocus, down = downFocus, left = minusFocus, right = skipFocus)
-                )
-                CristalGlassActionButton(
-                    icon = Icons.Default.SkipNext,
-                    label = "Saltar",
-                    accentTint = CristalEmerald,
-                    onClick = onSkipRest,
-                    modifier = Modifier
-                        .width(86.dp)
-                        .focusRequester(skipFocus)
-                        .cristalDirFocus(up = upFocus, down = downFocus, left = plusFocus)
-                )
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "DESCANSO ACTIVO",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.1.sp,
+                            color = CristalCyan,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Siguiente: Serie $nextSet de $totalSets",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CristalTextPrimary,
+                            maxLines = 1
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CristalGlassActionButton(
+                            icon = Icons.Default.Remove,
+                            label = "-15s",
+                            onClick = onDecreaseRest,
+                            modifier = Modifier
+                                .width(74.dp)
+                                .focusRequester(minusFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, right = plusFocus)
+                        )
+                        CristalGlassActionButton(
+                            icon = Icons.Default.Add,
+                            label = "+15s",
+                            onClick = onIncreaseRest,
+                            modifier = Modifier
+                                .width(74.dp)
+                                .focusRequester(plusFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = minusFocus, right = skipFocus)
+                        )
+                        CristalGlassActionButton(
+                            icon = Icons.Default.SkipNext,
+                            label = "Saltar",
+                            accentTint = CristalEmerald,
+                            onClick = onSkipRest,
+                            modifier = Modifier
+                                .width(86.dp)
+                                .focusRequester(skipFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = plusFocus)
+                        )
+                    }
+                }
             }
+        } else {
+            // VERTICAL: Columna centrada con círculo perfecto amplio y controles debajo
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "DESCANSO • SIGUIENTE SERIE $nextSet / $totalSets",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.9.sp,
+                    color = CristalCyan,
+                    maxLines = 1
+                )
+
+                CristalPerfectCircleRestGauge(
+                    secondsRemaining = restRemaining,
+                    secondsTotal = safeTotal,
+                    fraction = fraction,
+                    ringSize = 132.dp
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CristalGlassActionButton(
+                        icon = Icons.Default.Remove,
+                        label = "-15s",
+                        onClick = onDecreaseRest,
+                        modifier = Modifier
+                            .width(74.dp)
+                            .focusRequester(minusFocus)
+                            .cristalDirFocus(up = upFocus, down = downFocus, right = plusFocus)
+                    )
+                    CristalGlassActionButton(
+                        icon = Icons.Default.Add,
+                        label = "+15s",
+                        onClick = onIncreaseRest,
+                        modifier = Modifier
+                            .width(74.dp)
+                            .focusRequester(plusFocus)
+                            .cristalDirFocus(up = upFocus, down = downFocus, left = minusFocus, right = skipFocus)
+                    )
+                    CristalGlassActionButton(
+                        icon = Icons.Default.SkipNext,
+                        label = "Saltar",
+                        accentTint = CristalEmerald,
+                        onClick = onSkipRest,
+                        modifier = Modifier
+                            .width(86.dp)
+                            .focusRequester(skipFocus)
+                            .cristalDirFocus(up = upFocus, down = downFocus, left = plusFocus)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CristalPerfectCircleRestGauge(
+    secondsRemaining: Int,
+    secondsTotal: Int,
+    fraction: Float,
+    ringSize: Dp
+) {
+    Box(
+        modifier = Modifier
+            .requiredSize(ringSize)
+            .aspectRatio(1f),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 7.5.dp.toPx()
+            val diameter = (minOf(size.width, size.height) - stroke).coerceAtLeast(1f)
+            val topLeft = Offset(
+                (size.width - diameter) / 2f,
+                (size.height - diameter) / 2f
+            )
+            val arcSize = Size(diameter, diameter)
+            drawArc(
+                color = Color(0x30FFFFFF),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke)
+            )
+            drawArc(
+                brush = Brush.sweepGradient(listOf(CristalCyan, CristalEmerald, CristalCyan)),
+                startAngle = -90f,
+                sweepAngle = 360f * fraction,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = formatCristalRest(secondsRemaining),
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Black,
+                color = CristalTextPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = "de ${formatCristalRest(secondsTotal)}",
+                fontSize = 10.sp,
+                color = CristalTextSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

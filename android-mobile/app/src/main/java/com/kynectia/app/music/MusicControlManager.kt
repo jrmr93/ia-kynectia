@@ -96,6 +96,10 @@ object MusicControlManager {
     private var musicPrefs: SharedPreferences? = null
     @Volatile
     private var hasAttemptedStartupAutoResume: Boolean = false
+    @Volatile
+    private var wasBackgroundedOrScreenOff: Boolean = false
+    @Volatile
+    private var lastAutoResumeTriggeredMs: Long = 0L
 
     private val _autoResumeEnabled = MutableStateFlow(true)
     val autoResumeEnabled: StateFlow<Boolean> = _autoResumeEnabled.asStateFlow()
@@ -157,26 +161,65 @@ object MusicControlManager {
      */
     fun initAndAutoResumeIfEnabled(context: Context) {
         val appCtx = context.applicationContext
-        val p = ensurePrefs(appCtx)
+        ensurePrefs(appCtx)
         if (hasAttemptedStartupAutoResume) return
         hasAttemptedStartupAutoResume = true
+        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1300L)
+    }
+
+    fun onAppBackgrounded() {
+        wasBackgroundedOrScreenOff = true
+    }
+
+    fun onScreenTurnedOff() {
+        wasBackgroundedOrScreenOff = true
+    }
+
+    fun onScreenTurnedOn(context: Context) {
+        val appCtx = context.applicationContext
+        ensurePrefs(appCtx)
+        if (!wasBackgroundedOrScreenOff) return
+        wasBackgroundedOrScreenOff = false
+        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1100L)
+    }
+
+    fun onAppForegrounded(context: Context) {
+        val appCtx = context.applicationContext
+        ensurePrefs(appCtx)
+        if (!wasBackgroundedOrScreenOff) return
+        wasBackgroundedOrScreenOff = false
+        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 850L)
+    }
+
+    private fun triggerAutoResumeIfEnabled(
+        context: Context,
+        forceResumeEvenIfPaused: Boolean,
+        delayMs: Long
+    ) {
+        val appCtx = context.applicationContext
+        val p = ensurePrefs(appCtx)
         if (!p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAutoResumeTriggeredMs < 4_000L) return
+        lastAutoResumeTriggeredMs = now
 
         val savedTargetName = p.getString(KEY_LAST_TARGET, null)
         val savedTarget = MusicControlTarget.entries.find { it.name == savedTargetName }
         val savedDeviceId = p.getString(KEY_LAST_SPOTIFY_DEVICE_ID, null)
         val savedDeviceName = p.getString(KEY_LAST_SPOTIFY_DEVICE_NAME, null)
         val wasPlaying = p.getBoolean(KEY_LAST_WAS_PLAYING, false)
+        val shouldStartPlayback = forceResumeEvenIfPaused || wasPlaying
 
         if (savedTarget != null) {
             _controlTarget.value = savedTarget
         }
 
         val shouldResumeSpotifyApi = savedTarget == MusicControlTarget.SPOTIFY_API ||
-            (!savedDeviceId.isNullOrBlank() && savedTarget == MusicControlTarget.AUTO)
+            (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == MusicControlTarget.AUTO))
 
         scope.launch {
-            delay(1300)
+            delay(delayMs)
             if (!_autoResumeEnabled.value) return@launch
             if (shouldResumeSpotifyApi) {
                 _controlTarget.value = MusicControlTarget.SPOTIFY_API
@@ -189,8 +232,8 @@ object MusicControlManager {
                     }
                     if (sp?.connected == true) {
                         val alreadyPlaying = sp.isPlaying
-                        val targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
-                        if (!alreadyPlaying && wasPlaying) {
+                        var targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
+                        if (!alreadyPlaying && shouldStartPlayback) {
                             var resumed = false
                             if (!targetDeviceId.isNullOrBlank()) {
                                 try {
@@ -202,13 +245,26 @@ object MusicControlManager {
                             }
                             if (!resumed) {
                                 try {
-                                    ApiClient.getService(appCtx).controlSpotifyPlayback(
+                                    val playRes = ApiClient.getService(appCtx).controlSpotifyPlayback(
                                         SpotifyControlRequest(
                                             userId = uid,
                                             action = "PLAY",
                                             deviceId = targetDeviceId
                                         )
                                     )
+                                    resumed = playRes.success && playRes.data?.ok == true
+                                } catch (_: Exception) {}
+                            }
+                            if (!resumed) {
+                                try {
+                                    val devRes = ApiClient.getService(appCtx).getSpotifyDevices(userId = uid)
+                                    val firstAvail = devRes.data?.devices?.firstOrNull { !it.isRestricted }
+                                    if (firstAvail != null && firstAvail.id.isNotBlank()) {
+                                        targetDeviceId = firstAvail.id
+                                        ApiClient.getService(appCtx).transferSpotifyPlayback(
+                                            SpotifyTransferRequest(userId = uid, deviceId = firstAvail.id)
+                                        )
+                                    }
                                 } catch (_: Exception) {}
                             }
                             if (!savedDeviceName.isNullOrBlank()) {
@@ -222,7 +278,7 @@ object MusicControlManager {
                         refreshSpotifyDevices(appCtx)
                     }
                 } catch (_: Exception) {}
-            } else if (savedTarget == MusicControlTarget.MOBILE && wasPlaying) {
+            } else if (savedTarget == MusicControlTarget.MOBILE && shouldStartPlayback) {
                 try {
                     if (BluetoothAudioManager.hasPermissions(appCtx)) {
                         BluetoothAudioManager.forceConnectDefault(appCtx)
@@ -234,11 +290,38 @@ object MusicControlManager {
                     delay(500)
                     refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
                 }
-            } else if (savedTarget == MusicControlTarget.TV && wasPlaying && TvCastManager.isTvConnected.value) {
+            } else if (savedTarget == MusicControlTarget.TV && shouldStartPlayback && TvCastManager.isTvConnected.value) {
                 refreshState(appCtx, publishToRemote = false)
                 if (!_state.value.isPlaying) {
                     TvCastManager.sendTvMediaControl(appCtx, "PLAY_PAUSE")
                 }
+            } else if (shouldStartPlayback) {
+                // Fallback en modo AUTO: si Spotify API está conectado en el servidor, reanudar automáticamente
+                val uid = resolveUserId(appCtx)
+                try {
+                    val nowRes = ApiClient.getService(appCtx).getSpotifyNowPlaying(userId = uid)
+                    val sp = nowRes.data
+                    if (sp?.connected == true && !sp.isPlaying) {
+                        val targetId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
+                        if (!targetId.isNullOrBlank()) {
+                            ApiClient.getService(appCtx).transferSpotifyPlayback(
+                                SpotifyTransferRequest(userId = uid, deviceId = targetId)
+                            )
+                        } else {
+                            ApiClient.getService(appCtx).controlSpotifyPlayback(
+                                SpotifyControlRequest(userId = uid, action = "PLAY")
+                            )
+                        }
+                        delay(600)
+                        pollSpotifyConnectIfNeeded(appCtx, force = true, preferFast = true)
+                        refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
+                    } else if (sp?.connected != true) {
+                        refreshState(appCtx, publishToRemote = false)
+                        if (!_state.value.isPlaying && !_state.value.title.isNullOrBlank()) {
+                            dispatchMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                        }
+                    }
+                } catch (_: Exception) {}
             }
         }
     }

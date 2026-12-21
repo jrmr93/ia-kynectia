@@ -91,6 +91,9 @@ private fun formatDateTime(raw: String?): String {
 @Composable
 fun WorkoutHistoryScreen(
     repository: TrainingRepository,
+    initialDateIso: String? = null,
+    jumpToLatestIfNoDate: Boolean = false,
+    onInitialDateConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -104,9 +107,40 @@ fun WorkoutHistoryScreen(
     var isDeleting by remember { mutableStateOf(false) }
 
     // Estado del calendario gráfico
-    var displayedMonth by remember { mutableStateOf(YearMonth.now()) }
-    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
+    val parsedInitialDate = remember(initialDateIso) {
+        initialDateIso?.take(10)?.let {
+            try { LocalDate.parse(it) } catch (_: Exception) { null }
+        }
+    }
+    var displayedMonth by remember { mutableStateOf(parsedInitialDate?.let { YearMonth.from(it) } ?: YearMonth.now()) }
+    var selectedDate by remember { mutableStateOf<LocalDate?>(parsedInitialDate) }
     var isCalendarExpanded by remember { mutableStateOf(true) }
+    var didApplyInitialDate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(parsedInitialDate) {
+        if (parsedInitialDate != null) {
+            selectedDate = parsedInitialDate
+            displayedMonth = YearMonth.from(parsedInitialDate)
+            isCalendarExpanded = true
+            didApplyInitialDate = true
+            onInitialDateConsumed()
+        }
+    }
+
+    LaunchedEffect(historyItems, jumpToLatestIfNoDate, didApplyInitialDate) {
+        if (jumpToLatestIfNoDate && !didApplyInitialDate && historyItems.isNotEmpty()) {
+            val latestDate = historyItems
+                .sortedWith(compareByDescending<WorkoutHistoryItem> { parseSessionInstantMillis(it) }.thenByDescending { it.id })
+                .firstNotNullOfOrNull { parseSessionLocalDate(it) }
+            if (latestDate != null) {
+                selectedDate = latestDate
+                displayedMonth = YearMonth.from(latestDate)
+                isCalendarExpanded = true
+            }
+            didApplyInitialDate = true
+            onInitialDateConsumed()
+        }
+    }
 
     val workoutsCountByDate = remember(historyItems) {
         val counts = mutableMapOf<LocalDate, Int>()

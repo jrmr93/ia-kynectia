@@ -605,12 +605,29 @@ export class WorkoutsService {
       suggestedNextPosition = nextIdx + 1;
     }
 
+    const { rows: lastSessionRows } = await pool.query(
+      `SELECT
+         COALESCE(ended_at, started_at, created_at) AS last_completed_at,
+         to_char(COALESCE(started_at, ended_at, created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') AS last_completed_date
+       FROM workout_sessions
+       WHERE user_id = $1 AND status = 'completed'
+       ORDER BY COALESCE(ended_at, started_at, created_at) DESC, id DESC
+       LIMIT 1;`,
+      [userId]
+    );
+    const lastCompletedAt: string | null = lastSessionRows[0]?.last_completed_at
+      ? new Date(lastSessionRows[0].last_completed_at).toISOString()
+      : null;
+    const lastCompletedDate: string | null = lastSessionRows[0]?.last_completed_date ?? null;
+
     return {
       routineIds,
       items,
       cyclicRoutinesEnabled,
       lastCompletedRoutineId,
       lastCompletedRoutineName,
+      lastCompletedAt,
+      lastCompletedDate,
       suggestedNextRoutineId,
       suggestedNextRoutineName,
       suggestedNextPosition,

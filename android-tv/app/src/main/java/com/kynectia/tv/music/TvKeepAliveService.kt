@@ -47,6 +47,7 @@ class TvKeepAliveService : Service() {
             when (action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     wasScreenOff = true
+                    TvMusicControlManager.onScreenTurnedOff()
                     Log.i(TAG, "🌙 Pantalla TV apagada / standby (encendido instantáneo armado)")
                 }
                 Intent.ACTION_SCREEN_ON,
@@ -54,6 +55,10 @@ class TvKeepAliveService : Service() {
                     val shouldLaunch = wasScreenOff || action == Intent.ACTION_DREAMING_STOPPED
                     wasScreenOff = false
                     if (!shouldLaunch) return
+
+                    // Reanudar reproducción musical automáticamente al despertar la pantalla (si está habilitado)
+                    TvMusicControlManager.onScreenTurnedOn(applicationContext)
+
                     if (!TvAutoStartManager.isEnabled(context)) return
 
                     val now = SystemClock.elapsedRealtime()

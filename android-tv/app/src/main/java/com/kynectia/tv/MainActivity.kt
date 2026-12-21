@@ -1,6 +1,11 @@
 package com.kynectia.tv
 
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import coil.Coil
@@ -54,6 +59,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: TvViewModel by viewModels()
     private val modalOverlayController = TvModalOverlayController()
+    private var screenReceiverRegistered = false
+
+    private val screenWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> TvMusicControlManager.onScreenTurnedOff()
+                Intent.ACTION_SCREEN_ON -> TvMusicControlManager.onScreenTurnedOn(applicationContext)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +76,19 @@ class MainActivity : ComponentActivity() {
         if (TvAutoStartManager.isEnabled(applicationContext)) {
             TvKeepAliveService.start(applicationContext)
         }
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenWakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenWakeReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        } catch (_: Exception) {}
         setContent {
             KynectiaTvTheme {
                 val uiState by viewModel.uiState.collectAsState()
@@ -164,6 +192,8 @@ class MainActivity : ComponentActivity() {
                                         blockedRoutineAttempt = state.blockedRoutineAttempt,
                                         showHistory = state.showHistory,
                                         historyItems = state.historyItems,
+                                        historyInitialDate = state.historyInitialDate,
+                                        historyJumpToLatest = state.historyJumpToLatest,
                                         orientationMode = orientationMode,
                                         isSoundEnabled = isSoundEnabled,
                                         onFilterChange = { cat, diff ->
@@ -183,6 +213,9 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onOpenHistory = {
                                             viewModel.openWorkoutHistory()
+                                        },
+                                        onOpenHistoryAtDate = { dateIso ->
+                                            viewModel.openWorkoutHistory(initialDate = dateIso, jumpToLatestIfBlank = true)
                                         },
                                         onCloseHistory = {
                                             viewModel.closeWorkoutHistory()
@@ -374,6 +407,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (screenReceiverRegistered) {
+            try { unregisterReceiver(screenWakeReceiver) } catch (_: Exception) {}
+            screenReceiverRegistered = false
+        }
         if (isFinishing && !TvAutoStartManager.isEnabled(applicationContext)) {
             TvKeepAliveService.stop(applicationContext)
         }

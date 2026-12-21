@@ -38,7 +38,8 @@ fun WorkoutsScreen(
     viewModel: WorkoutsViewModel,
     onStartWorkout: (Int) -> Unit,
     onCreateRoutine: () -> Unit = {},
-    onEditRoutine: (Int) -> Unit = {}
+    onEditRoutine: (Int) -> Unit = {},
+    onOpenHistoryAtDate: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
@@ -510,6 +511,29 @@ fun WorkoutsScreen(
                                 ) {
                                     Text("Ver orden", color = CianTech, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
+                            }
+                            val lastDateLabel = state.lastCompletedDate?.let { iso ->
+                                val parts = iso.split("-")
+                                if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else iso
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenHistoryAtDate(state.lastCompletedDate) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CianTech.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (!lastDateLabel.isNullOrBlank()) {
+                                        "Ver historial del último entreno ($lastDateLabel)"
+                                    } else {
+                                        "Ver historial del último entrenamiento"
+                                    },
+                                    color = CianTech,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }

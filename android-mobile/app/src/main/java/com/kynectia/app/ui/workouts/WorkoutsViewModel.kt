@@ -28,6 +28,7 @@ data class WorkoutsUiState(
     val suggestedNextRoutine: WorkoutRoutine? = null,
     val suggestedNextPosition: Int? = null,
     val lastCompletedRoutineName: String? = null,
+    val lastCompletedDate: String? = null,
     val errorMessage: String? = null
 )
 
@@ -79,7 +80,8 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
                 cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
                 suggestedNextRoutine = suggested,
                 suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
-                lastCompletedRoutineName = myState.lastCompletedRoutineName
+                lastCompletedRoutineName = myState.lastCompletedRoutineName,
+                lastCompletedDate = myState.lastCompletedDate
             )
         }
     }
@@ -127,7 +129,8 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
                         cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
                         suggestedNextRoutine = suggested,
                         suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
-                        lastCompletedRoutineName = myState.lastCompletedRoutineName
+                        lastCompletedRoutineName = myState.lastCompletedRoutineName,
+                        lastCompletedDate = myState.lastCompletedDate
                     )
                 }
             } catch (e: Exception) {

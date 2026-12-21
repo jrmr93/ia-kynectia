@@ -64,6 +64,7 @@ fun UniversalMusicBar(
     var showMusicSheet by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
+    var showAlexaDialog by remember { mutableStateOf(false) }
 
     val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
         (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
@@ -399,8 +400,30 @@ fun UniversalMusicBar(
                         modifier = Modifier.size(17.dp)
                     )
                 }
+
+                // Botón pequeño siempre visible de Comandos de Voz Alexa
+                Surface(
+                    onClick = { showAlexaDialog = true },
+                    shape = CircleShape,
+                    color = Color(0xFF00CAFF).copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, Color(0xFF00CAFF).copy(alpha = 0.7f)),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.RecordVoiceOver,
+                            contentDescription = "Comandos de voz Alexa",
+                            tint = Color(0xFF00CAFF),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showAlexaDialog) {
+        AlexaCommandsDialog(onDismiss = { showAlexaDialog = false })
     }
 
     if (showBluetoothDialog) {
