@@ -98,7 +98,7 @@ router.post('/user-theme', async (req: Request, res: Response) => {
         const token = req.headers.authorization.split(' ')[1];
         const decoded = jwt.verify(token, env.JWT_SECRET) as { userId?: number };
         if (decoded?.userId) userId = decoded.userId;
-      } catch (_e) {}
+      } catch (_e) { }
     }
     if (!userId || Number.isNaN(userId) || userId <= 0) {
       sendError(res, 'userId válido requerido para actualizar el tema de la cuenta.', 400);

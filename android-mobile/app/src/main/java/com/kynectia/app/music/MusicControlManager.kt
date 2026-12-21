@@ -338,10 +338,16 @@ object MusicControlManager {
     fun applyRemoteMediaState(remote: TvMediaNowPlayingPayload) {
         remoteMediaState = remote
         val cur = _state.value
+
+        // Cuando API Spotify está activa o seleccionada, jamás sobrescribir con el eco de mediaState
+        if (cur.isSpotifyConnectActive || _controlTarget.value == MusicControlTarget.SPOTIFY_API) {
+            return
+        }
+
         val hasPayload = remote.isPlaying || !remote.title.isNullOrBlank()
         if (remote.origin == "tv") {
             val localPlaying = cur.activeOrigin == "mobile" && cur.isPlaying
-            if (!localPlaying || remote.isPlaying) {
+            if (!localPlaying && (remote.isPlaying || cur.title.isNullOrBlank())) {
                 _state.value = cur.copy(
                     isPlaying = remote.isPlaying,
                     title = remote.title,
@@ -353,15 +359,21 @@ object MusicControlManager {
                 )
             }
         } else if (remote.origin == "mobile" && hasPayload) {
-            _state.value = cur.copy(
-                isPlaying = remote.isPlaying || cur.isPlaying,
-                title = remote.title ?: cur.title,
-                artist = remote.artist ?: cur.artist,
-                sourceAppName = remote.sourceAppName ?: cur.sourceAppName ?: "Celular",
-                artwork = decodeArtworkBase64(remote.artworkBase64) ?: cur.artwork,
-                artworkUrl = remote.artworkUrl ?: cur.artworkUrl,
-                activeOrigin = "mobile"
-            )
+            if (!cur.title.isNullOrBlank() && remote.title.equals(cur.title, ignoreCase = true)) {
+                if (cur.artwork == null && cur.artworkUrl.isNullOrBlank() && !remote.artworkUrl.isNullOrBlank()) {
+                    _state.value = cur.copy(artworkUrl = remote.artworkUrl)
+                }
+            } else if (cur.title.isNullOrBlank()) {
+                _state.value = cur.copy(
+                    isPlaying = remote.isPlaying,
+                    title = remote.title,
+                    artist = remote.artist,
+                    sourceAppName = remote.sourceAppName ?: "Celular",
+                    artwork = decodeArtworkBase64(remote.artworkBase64),
+                    artworkUrl = remote.artworkUrl,
+                    activeOrigin = "mobile"
+                )
+            }
         } else if (!hasPayload && cur.activeOrigin == remote.origin) {
             _state.value = cur.copy(
                 isPlaying = false,
