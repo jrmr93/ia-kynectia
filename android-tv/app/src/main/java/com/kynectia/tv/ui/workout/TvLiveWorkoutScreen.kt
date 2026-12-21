@@ -104,9 +104,13 @@ fun TvLiveWorkoutScreen(
         onRotateScreen()
     }
     val hasLiveModal = showExerciseGuideDialog || showMusicDialog || showFinishDialog
+    var hadLiveModalOpen by remember { mutableStateOf(false) }
     LaunchedEffect(hasLiveModal, orientationMode) {
-        if (!hasLiveModal && keepRotateFocusTick == 0) {
-            kotlinx.coroutines.delay(180)
+        if (hasLiveModal) {
+            hadLiveModalOpen = true
+        } else if (hadLiveModalOpen || keepRotateFocusTick == 0) {
+            hadLiveModalOpen = false
+            kotlinx.coroutines.delay(150)
             try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
         }
     }

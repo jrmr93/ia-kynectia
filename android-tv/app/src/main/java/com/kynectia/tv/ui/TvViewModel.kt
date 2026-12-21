@@ -229,12 +229,37 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun moveMyRoutine(routineId: Int, delta: Int) {
+        val current = _uiState.value
+        if (current is TvUiState.RoutinesCatalog &&
+            current.selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+        ) {
+            val list = current.routines.toMutableList()
+            val idx = list.indexOfFirst { it.id == routineId }
+            val targetIdx = idx + delta
+            if (idx >= 0 && targetIdx in list.indices) {
+                val moved = list.removeAt(idx)
+                list.add(targetIdx, moved)
+                _uiState.value = current.copy(routines = list, selectedRoutine = moved)
+            }
+        }
         val uid = TvSessionStorage.getSession()?.athleteId
         viewModelScope.launch {
             repository.moveMyRoutine(uid, routineId, delta)
-            val current = _uiState.value
-            if (current is TvUiState.RoutinesCatalog) {
-                openRoutinesCatalog(category = current.selectedCategory, difficulty = current.selectedDifficulty)
+            val after = _uiState.value
+            if (after is TvUiState.RoutinesCatalog) {
+                val isLocalOnly = !after.isPaired || TvTrainingRepository.isLocalOnlyMode.value
+                val refreshed = repository.getWorkouts(
+                    difficultyLevel = after.selectedDifficulty,
+                    category = after.selectedCategory,
+                    localOnly = isLocalOnly
+                )
+                val latest = _uiState.value
+                if (latest is TvUiState.RoutinesCatalog &&
+                    latest.selectedCategory == after.selectedCategory &&
+                    latest.selectedDifficulty == after.selectedDifficulty
+                ) {
+                    _uiState.value = latest.copy(routines = refreshed)
+                }
             }
         }
     }
@@ -354,7 +379,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
      * - Si no está vinculada (Modo Local): trabaja 100% con los datos y videos almacenados localmente en la TV sin usar la red.
      */
     fun openRoutinesCatalog(
-        category: String? = null,
+        category: String? = "Mis Rutinas",
         difficulty: String? = null,
         offlineWarning: String? = null
     ) {
@@ -386,15 +411,24 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
         // Mostrar catálogo en caché al instante (sin bloquear por red) y refrescar en segundo plano
         val cachedNow = repository.cachedWorkouts.value
-        if (cachedNow.isNotEmpty() && category == null && difficulty == null) {
+        val instantCached = if (category.equals("Mis Rutinas", ignoreCase = true)) {
+            val savedIds = TvTrainingRepository.myRoutinesState.value.routineIds
+            val byId = cachedNow.associateBy { it.id }
+            val ordered = savedIds.mapNotNull { byId[it] }
+            val extraCustom = cachedNow.filter { it.is_custom && !savedIds.contains(it.id) }
+            ordered + extraCustom
+        } else {
+            cachedNow
+        }
+        if (cachedNow.isNotEmpty() && difficulty == null && (category == null || category.equals("Mis Rutinas", ignoreCase = true))) {
             _uiState.value = TvUiState.RoutinesCatalog(
-                routines = cachedNow,
-                selectedCategory = null,
+                routines = instantCached,
+                selectedCategory = category,
                 selectedDifficulty = null,
                 isLoading = false,
                 isOffline = isLocalOnly || TvTrainingRepository.isOffline.value,
                 isPaired = isPaired,
-                selectedRoutine = cachedNow.firstOrNull(),
+                selectedRoutine = instantCached.firstOrNull(),
                 lastConnectedAccount = lastAccount,
                 offlineWarning = offlineWarning,
                 showSignOutDialog = false,

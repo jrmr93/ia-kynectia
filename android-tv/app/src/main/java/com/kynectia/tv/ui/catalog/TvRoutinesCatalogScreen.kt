@@ -1,5 +1,6 @@
 package com.kynectia.tv.ui.catalog
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,7 +34,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,8 +103,19 @@ fun TvRoutinesCatalogScreen(
     onConfirmSignOut: () -> Unit = {},
     onDismissSignOut: () -> Unit = {}
 ) {
-    var activeRoutine by remember(routines) {
+    var activeRoutine by remember {
         mutableStateOf(routines.firstOrNull())
+    }
+    var reorderingRoutineId by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(routines) {
+        val currentId = activeRoutine?.id
+        activeRoutine = routines.find { it.id == currentId } ?: routines.firstOrNull()
+    }
+    LaunchedEffect(selectedCategory) {
+        if (!selectedCategory.equals("Mis Rutinas", ignoreCase = true)) {
+            reorderingRoutineId = null
+        }
     }
     val subscription by TvTrainingRepository.userSubscription.collectAsState()
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
@@ -135,8 +151,8 @@ fun TvRoutinesCatalogScreen(
 
     val filterOptions = remember {
         listOf(
-            "Todas" to (null to null),
             "Mis Rutinas" to ("Mis Rutinas" to null),
+            "Todas" to (null to null),
             "Fuerza" to ("Fuerza" to null),
             "Tren Inferior" to ("Tren Inferior" to null),
             "Full Body" to ("Full Body" to null),
@@ -223,6 +239,9 @@ fun TvRoutinesCatalogScreen(
                 onToggleTheme = { showThemeDialog = true },
                 onToggleMyRoutine = onToggleMyRoutine,
                 onMoveMyRoutine = onMoveMyRoutine,
+                reorderingRoutineId = reorderingRoutineId,
+                onStartReorderRoutine = { id -> reorderingRoutineId = id },
+                onStopReorderRoutine = { reorderingRoutineId = null },
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -255,6 +274,9 @@ fun TvRoutinesCatalogScreen(
                 onToggleTheme = { showThemeDialog = true },
                 onToggleMyRoutine = onToggleMyRoutine,
                 onMoveMyRoutine = onMoveMyRoutine,
+                reorderingRoutineId = reorderingRoutineId,
+                onStartReorderRoutine = { id -> reorderingRoutineId = id },
+                onStopReorderRoutine = { reorderingRoutineId = null },
                 onPromptSignOut = onPromptSignOut,
                 isSoundEnabled = isSoundEnabled
             )
@@ -654,6 +676,9 @@ private fun TvRoutinesCatalogVerticalContent(
     onToggleTheme: () -> Unit = {},
     onToggleMyRoutine: (Int) -> Unit = {},
     onMoveMyRoutine: (Int, Int) -> Unit = { _, _ -> },
+    reorderingRoutineId: Int? = null,
+    onStartReorderRoutine: (Int) -> Unit = {},
+    onStopReorderRoutine: () -> Unit = {},
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -1176,14 +1201,39 @@ private fun TvRoutinesCatalogVerticalContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         // 5. LISTADO DE OTRAS RUTINAS DISPONIBLES
-        Text(
-            text = "EXPLORAR OTRAS RUTINAS (${routines.size})",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            color = TextSecondary,
-            letterSpacing = 1.sp,
-            modifier = Modifier.padding(bottom = 6.dp)
-        )
+        val isMyFilterListV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+        val verticalCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+        LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
+            val targetId = reorderingRoutineId
+            if (targetId != null) {
+                delay(45)
+                try { verticalCardRequesters[targetId]?.requestFocus() } catch (_: Exception) {}
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isMyFilterListV) "MIS RUTINAS (${routines.size})" else "EXPLORAR RUTINAS (${routines.size})",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                color = if (reorderingRoutineId != null) KynectiaLime else TextSecondary,
+                letterSpacing = 1.sp
+            )
+            if (isMyFilterListV && routines.size > 1) {
+                Text(
+                    text = if (reorderingRoutineId != null) "↑/↓ Mover • OK Guardar" else "Mantén OK para reordenar",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (reorderingRoutineId != null) KynectiaLime else CianTech
+                )
+            }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -1191,16 +1241,29 @@ private fun TvRoutinesCatalogVerticalContent(
                 .weight(0.9f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            itemsIndexed(routines) { index, r ->
+            itemsIndexed(routines, key = { _, r -> r.id }) { index, r ->
+                val stableReq = verticalCardRequesters.getOrPut(r.id) { FocusRequester() }
+                val isThisReordering = reorderingRoutineId == r.id
                 TvRoutineCompactVerticalCard(
                     routine = r,
                     isSelected = activeRoutine?.id == r.id,
+                    orderNumber = if (isMyFilterListV) index + 1 else null,
+                    isReorderable = isMyFilterListV && routines.size > 1,
+                    isReordering = isThisReordering,
+                    onStartReorder = { onStartReorderRoutine(r.id) },
+                    onStopReorder = onStopReorderRoutine,
+                    onMoveUp = { if (index > 0) onMoveMyRoutine(r.id, -1) },
+                    onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(r.id, 1) },
                     onFocused = { onRoutineFocused(r) },
                     onActionClick = { onStartRoutine(r) },
                     modifier = Modifier
+                        .focusRequester(stableReq)
                         .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
+                        .focusProperties {
+                            canFocus = reorderingRoutineId == null || isThisReordering
+                        }
                         .then(
-                            if (index == 0) {
+                            if (index == 0 && reorderingRoutineId == null) {
                                 Modifier.tvDirFocus(
                                     up = if (activeRoutine != null) startButtonFocusRequester else firstFilterFocusRequester
                                 )
@@ -1244,6 +1307,9 @@ private fun TvRoutinesCatalogHorizontalContent(
     onToggleTheme: () -> Unit = {},
     onToggleMyRoutine: (Int) -> Unit = {},
     onMoveMyRoutine: (Int, Int) -> Unit = { _, _ -> },
+    reorderingRoutineId: Int? = null,
+    onStartReorderRoutine: (Int) -> Unit = {},
+    onStopReorderRoutine: () -> Unit = {},
     onPromptSignOut: () -> Unit,
     isSoundEnabled: Boolean
 ) {
@@ -1539,27 +1605,97 @@ private fun TvRoutinesCatalogHorizontalContent(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        itemsIndexed(routines) { index, routine ->
-                            TvRoutineCard(
-                                routine = routine,
-                                isSelected = activeRoutine?.id == routine.id,
-                                onFocused = { onRoutineFocused(routine) },
-                                onActionClick = { onStartRoutine(routine) },
+                    val isMyFilterListH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+                    val horizCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+                    LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
+                        val targetId = reorderingRoutineId
+                        if (targetId != null) {
+                            delay(45)
+                            try { horizCardRequesters[targetId]?.requestFocus() } catch (_: Exception) {}
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (isMyFilterListH && routines.size > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (reorderingRoutineId != null) KynectiaLime.copy(alpha = 0.16f) else CianTech.copy(alpha = 0.10f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (reorderingRoutineId != null) KynectiaLime else CianTech.copy(alpha = 0.45f)
+                                ),
                                 modifier = Modifier
-                                    .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
-                                    .tvDirFocus(
-                                        up = if (index == 0) firstFilterFocusRequester else null,
-                                        right = when {
-                                            activeRoutine != null && activeRoutine.exercises.isNotEmpty() -> firstExerciseFocus
-                                            activeRoutine != null -> viewAllExercisesFocus
-                                            else -> null
-                                        }
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapVert,
+                                        contentDescription = null,
+                                        tint = if (reorderingRoutineId != null) KynectiaLime else CianTech,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                            )
+                                    Text(
+                                        text = if (reorderingRoutineId != null) {
+                                            "MODO REORDENAR • Pulsa ↑ / ↓ para desplazar • OK o Atrás para soltar"
+                                        } else {
+                                            "Mantén presionado OK en una rutina para moverla de posición"
+                                        },
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (reorderingRoutineId != null) KynectiaLime else TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(routines, key = { _, r -> r.id }) { index, routine ->
+                                val stableReq = horizCardRequesters.getOrPut(routine.id) { FocusRequester() }
+                                val isThisReordering = reorderingRoutineId == routine.id
+                                TvRoutineCard(
+                                    routine = routine,
+                                    isSelected = activeRoutine?.id == routine.id,
+                                    orderNumber = if (isMyFilterListH) index + 1 else null,
+                                    isReorderable = isMyFilterListH && routines.size > 1,
+                                    isReordering = isThisReordering,
+                                    onStartReorder = { onStartReorderRoutine(routine.id) },
+                                    onStopReorder = onStopReorderRoutine,
+                                    onMoveUp = { if (index > 0) onMoveMyRoutine(routine.id, -1) },
+                                    onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(routine.id, 1) },
+                                    onFocused = { onRoutineFocused(routine) },
+                                    onActionClick = { onStartRoutine(routine) },
+                                    modifier = Modifier
+                                        .focusRequester(stableReq)
+                                        .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
+                                        .focusProperties {
+                                            canFocus = reorderingRoutineId == null || isThisReordering
+                                        }
+                                        .then(
+                                            if (reorderingRoutineId == null) {
+                                                Modifier.tvDirFocus(
+                                                    up = if (index == 0) firstFilterFocusRequester else null,
+                                                    right = when {
+                                                        activeRoutine != null && activeRoutine.exercises.isNotEmpty() -> firstExerciseFocus
+                                                        activeRoutine != null -> viewAllExercisesFocus
+                                                        else -> null
+                                                    }
+                                                )
+                                            } else Modifier
+                                        )
+                                )
+                            }
                         }
                     }
                 }
@@ -2119,20 +2255,36 @@ fun TvFilterChip(
 fun TvRoutineCard(
     routine: WorkoutRoutine,
     isSelected: Boolean,
+    orderNumber: Int? = null,
+    isReorderable: Boolean = false,
+    isReordering: Boolean = false,
+    onStartReorder: () -> Unit = {},
+    onStopReorder: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onFocused: () -> Unit,
     onActionClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var holdJob by remember { mutableStateOf<Job?>(null) }
+    var longTriggered by remember { mutableStateOf(false) }
+    var ignoreNextCenterUp by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.025f else 1.0f,
+        targetValue = when {
+            isReordering -> 1.04f
+            isFocused -> 1.025f
+            else -> 1.0f
+        },
         animationSpec = tween(150),
         label = "card_scale"
     )
 
     val borderColor by animateColorAsState(
         targetValue = when {
+            isReordering -> KynectiaLime
             isFocused -> Color.White
             isSelected -> CianTech.copy(alpha = 0.85f)
             else -> DarkBorder
@@ -2142,6 +2294,7 @@ fun TvRoutineCard(
 
     val containerColor by animateColorAsState(
         targetValue = when {
+            isReordering -> Color(0xFF103B2A)
             isFocused -> if (TvThemeManager.isDarkTheme) Color(0xFF153459) else AzulElectrico.copy(alpha = 0.14f)
             else -> DarkSurface
         },
@@ -2150,8 +2303,12 @@ fun TvRoutineCard(
 
     Card(
         onClick = {
-            onFocused()
-            onActionClick()
+            if (isReordering) {
+                onStopReorder()
+            } else if (!isReorderable) {
+                onFocused()
+                onActionClick()
+            }
         },
         modifier = modifier
             .fillMaxWidth()
@@ -2159,10 +2316,93 @@ fun TvRoutineCard(
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
+            }
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                val keyCode = native.keyCode
+                val isCenter = keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                    keyCode == AndroidKeyEvent.KEYCODE_ENTER ||
+                    keyCode == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+
+                if (isReordering) {
+                    return@onPreviewKeyEvent when (native.action) {
+                        AndroidKeyEvent.ACTION_DOWN -> {
+                            when (keyCode) {
+                                AndroidKeyEvent.KEYCODE_DPAD_UP -> { onMoveUp(); true }
+                                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { onMoveDown(); true }
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> true
+                                else -> isCenter || keyCode == AndroidKeyEvent.KEYCODE_BACK
+                            }
+                        }
+                        AndroidKeyEvent.ACTION_UP -> {
+                            if (isCenter) {
+                                if (ignoreNextCenterUp) {
+                                    ignoreNextCenterUp = false
+                                } else {
+                                    onStopReorder()
+                                }
+                                true
+                            } else if (keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                                ignoreNextCenterUp = false
+                                onStopReorder()
+                                true
+                            } else {
+                                keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                            }
+                        }
+                        else -> false
+                    }
+                }
+
+                if (isReorderable && isCenter) {
+                    return@onPreviewKeyEvent when (native.action) {
+                        AndroidKeyEvent.ACTION_DOWN -> {
+                            if (native.isLongPress || native.repeatCount >= 1) {
+                                if (!longTriggered) {
+                                    holdJob?.cancel()
+                                    holdJob = null
+                                    longTriggered = true
+                                    ignoreNextCenterUp = true
+                                    onStartReorder()
+                                }
+                            } else if (native.repeatCount == 0) {
+                                longTriggered = false
+                                ignoreNextCenterUp = false
+                                holdJob?.cancel()
+                                holdJob = scope.launch {
+                                    delay(420)
+                                    if (!longTriggered) {
+                                        longTriggered = true
+                                        ignoreNextCenterUp = true
+                                        onStartReorder()
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.ACTION_UP -> {
+                            holdJob?.cancel()
+                            holdJob = null
+                            val wasLong = longTriggered
+                            longTriggered = false
+                            if (!wasLong) {
+                                onFocused()
+                                onActionClick()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                false
             },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(if (isFocused) 3.dp else if (isSelected) 1.5.dp else 1.dp, borderColor)
+        border = BorderStroke(if (isReordering) 3.5.dp else if (isFocused) 3.dp else if (isSelected) 1.5.dp else 1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -2261,24 +2501,71 @@ fun TvRoutineCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.PlayCircle,
-                    contentDescription = null,
-                    tint = if (isFocused) CianTech else TextMuted,
-                    modifier = Modifier.size(34.dp)
-                )
-                if (isFocused) {
+                if (isReordering) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = AzulElectrico
+                        shape = RoundedCornerShape(8.dp),
+                        color = KynectiaLime
                     ) {
-                        Text(
-                            text = "OK",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = null,
+                                tint = Color(0xFF04141F),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "#${orderNumber ?: 1} ↑↓",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFF04141F)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "OK: Fijar",
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KynectiaLime
+                    )
+                } else {
+                    if (orderNumber != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = CianTech.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "#$orderNumber",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = CianTech,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.PlayCircle,
+                        contentDescription = null,
+                        tint = if (isFocused) CianTech else TextMuted,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    if (isFocused) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = AzulElectrico
+                        ) {
+                            Text(
+                                text = if (isReorderable) "OK / Mant." else "OK",
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2293,20 +2580,36 @@ fun TvRoutineCard(
 fun TvRoutineCompactVerticalCard(
     routine: WorkoutRoutine,
     isSelected: Boolean,
+    orderNumber: Int? = null,
+    isReorderable: Boolean = false,
+    isReordering: Boolean = false,
+    onStartReorder: () -> Unit = {},
+    onStopReorder: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
     onFocused: () -> Unit,
     onActionClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var holdJob by remember { mutableStateOf<Job?>(null) }
+    var longTriggered by remember { mutableStateOf(false) }
+    var ignoreNextCenterUp by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.02f else 1.0f,
+        targetValue = when {
+            isReordering -> 1.035f
+            isFocused -> 1.02f
+            else -> 1.0f
+        },
         animationSpec = tween(150),
         label = "vcard_scale"
     )
 
     val borderColor by animateColorAsState(
         targetValue = when {
+            isReordering -> KynectiaLime
             isFocused -> Color.White
             isSelected -> CianTech.copy(alpha = 0.85f)
             else -> DarkBorder
@@ -2316,6 +2619,7 @@ fun TvRoutineCompactVerticalCard(
 
     val containerColor by animateColorAsState(
         targetValue = when {
+            isReordering -> Color(0xFF103B2A)
             isFocused -> if (TvThemeManager.isDarkTheme) Color(0xFF153459) else AzulElectrico.copy(alpha = 0.14f)
             else -> DarkSurface
         },
@@ -2324,8 +2628,12 @@ fun TvRoutineCompactVerticalCard(
 
     Card(
         onClick = {
-            onFocused()
-            onActionClick()
+            if (isReordering) {
+                onStopReorder()
+            } else if (!isReorderable) {
+                onFocused()
+                onActionClick()
+            }
         },
         modifier = modifier
             .fillMaxWidth()
@@ -2333,10 +2641,93 @@ fun TvRoutineCompactVerticalCard(
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
+            }
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                val keyCode = native.keyCode
+                val isCenter = keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                    keyCode == AndroidKeyEvent.KEYCODE_ENTER ||
+                    keyCode == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+
+                if (isReordering) {
+                    return@onPreviewKeyEvent when (native.action) {
+                        AndroidKeyEvent.ACTION_DOWN -> {
+                            when (keyCode) {
+                                AndroidKeyEvent.KEYCODE_DPAD_UP -> { onMoveUp(); true }
+                                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { onMoveDown(); true }
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> true
+                                else -> isCenter || keyCode == AndroidKeyEvent.KEYCODE_BACK
+                            }
+                        }
+                        AndroidKeyEvent.ACTION_UP -> {
+                            if (isCenter) {
+                                if (ignoreNextCenterUp) {
+                                    ignoreNextCenterUp = false
+                                } else {
+                                    onStopReorder()
+                                }
+                                true
+                            } else if (keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                                ignoreNextCenterUp = false
+                                onStopReorder()
+                                true
+                            } else {
+                                keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                                    keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                            }
+                        }
+                        else -> false
+                    }
+                }
+
+                if (isReorderable && isCenter) {
+                    return@onPreviewKeyEvent when (native.action) {
+                        AndroidKeyEvent.ACTION_DOWN -> {
+                            if (native.isLongPress || native.repeatCount >= 1) {
+                                if (!longTriggered) {
+                                    holdJob?.cancel()
+                                    holdJob = null
+                                    longTriggered = true
+                                    ignoreNextCenterUp = true
+                                    onStartReorder()
+                                }
+                            } else if (native.repeatCount == 0) {
+                                longTriggered = false
+                                ignoreNextCenterUp = false
+                                holdJob?.cancel()
+                                holdJob = scope.launch {
+                                    delay(420)
+                                    if (!longTriggered) {
+                                        longTriggered = true
+                                        ignoreNextCenterUp = true
+                                        onStartReorder()
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.ACTION_UP -> {
+                            holdJob?.cancel()
+                            holdJob = null
+                            val wasLong = longTriggered
+                            longTriggered = false
+                            if (!wasLong) {
+                                onFocused()
+                                onActionClick()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                false
             },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(if (isFocused) 2.5.dp else if (isSelected) 1.5.dp else 0.5.dp, borderColor)
+        border = BorderStroke(if (isReordering) 3.dp else if (isFocused) 2.5.dp else if (isSelected) 1.5.dp else 0.5.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -2391,12 +2782,40 @@ fun TvRoutineCompactVerticalCard(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            Icon(
-                imageVector = Icons.Default.PlayCircle,
-                contentDescription = null,
-                tint = if (isFocused) KynectiaLime else TextMuted,
-                modifier = Modifier.size(26.dp)
-            )
+            if (isReordering) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = KynectiaLime
+                ) {
+                    Text(
+                        text = "#${orderNumber ?: 1} ↑↓",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFF04141F),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (orderNumber != null) {
+                        Text(
+                            text = "#$orderNumber",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = CianTech
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.PlayCircle,
+                        contentDescription = null,
+                        tint = if (isFocused) KynectiaLime else TextMuted,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
         }
     }
 }

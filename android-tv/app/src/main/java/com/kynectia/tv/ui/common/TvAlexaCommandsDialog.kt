@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.tv.theme.*
@@ -29,26 +31,38 @@ import kotlinx.coroutines.delay
 
 val AlexaAccentCyan = Color(0xFF00CAFF)
 
-private data class TvAlexaCommandCategory(
-    val title: String,
-    val icon: ImageVector,
-    val accent: Color,
-    val commands: List<Pair<String, String>>
-)
+private sealed interface TvAlexaListItem {
+    data class Header(
+        val title: String,
+        val icon: ImageVector,
+        val accent: Color
+    ) : TvAlexaListItem
 
-private val TV_ALEXA_CATEGORIES = listOf(
-    TvAlexaCommandCategory(
+    data class CommandRow(
+        val phrase: String,
+        val description: String,
+        val accent: Color
+    ) : TvAlexaListItem
+}
+
+private val TV_ALEXA_FLAT_ITEMS: List<TvAlexaListItem> = buildList {
+    fun addCategory(title: String, icon: ImageVector, accent: Color, commands: List<Pair<String, String>>) {
+        add(TvAlexaListItem.Header(title, icon, accent))
+        commands.forEach { (p, d) -> add(TvAlexaListItem.CommandRow(p, d, accent)) }
+    }
+
+    addCategory(
         title = "Iniciar y Finalizar Rutina",
         icon = Icons.Default.PlayArrow,
         accent = Color(0xFF10B981),
         commands = listOf(
-            "\"empieza rutina [nombre]\"" to "Inicia una rutina por su nombre (ej. pecho y tríceps)",
+            "\"empieza rutina [nombre]\"" to "Inicia una rutina por nombre (ej. pecho y tríceps)",
             "\"inicia entrenamiento [nombre]\"" to "Comienza automáticamente esa rutina",
             "\"termina el entrenamiento\"" to "Finaliza y guarda la sesión actual",
             "\"finaliza la rutina\"" to "Cierra el entrenamiento en curso"
         )
-    ),
-    TvAlexaCommandCategory(
+    )
+    addCategory(
         title = "Series y Descansos",
         icon = Icons.Default.Timer,
         accent = Color(0xFF00CAFF),
@@ -61,8 +75,8 @@ private val TV_ALEXA_CATEGORIES = listOf(
             "\"sube / baja [N] segundos de descanso\"" to "Ajusta el tiempo de descanso",
             "\"pon descanso de [N] segundos\"" to "Fija el descanso exacto en segundos"
         )
-    ),
-    TvAlexaCommandCategory(
+    )
+    addCategory(
         title = "Peso y Repeticiones",
         icon = Icons.Default.FitnessCenter,
         accent = Color(0xFFF59E0B),
@@ -72,8 +86,8 @@ private val TV_ALEXA_CATEGORIES = listOf(
             "\"sube el peso\" / \"baja el peso\"" to "Ajusta el peso en el incremento estándar",
             "\"pon [N] repeticiones\" / \"[N] reps\"" to "Cambia el número de repeticiones"
         )
-    ),
-    TvAlexaCommandCategory(
+    )
+    addCategory(
         title = "Navegación y Estado",
         icon = Icons.Default.SwapHoriz,
         accent = Color(0xFF38BDF8),
@@ -85,8 +99,8 @@ private val TV_ALEXA_CATEGORIES = listOf(
             "\"cómo voy\" / \"en qué serie voy\"" to "Informa ejercicio, serie actual y progreso",
             "\"qué ejercicio toca\" / \"cuánto descanso queda\"" to "Consulta ejercicio activo o descanso restante"
         )
-    ),
-    TvAlexaCommandCategory(
+    )
+    addCategory(
         title = "Pantalla TV y Música",
         icon = Icons.Default.MusicNote,
         accent = Color(0xFF1DB954),
@@ -97,7 +111,7 @@ private val TV_ALEXA_CATEGORIES = listOf(
             "\"sube el volumen\" / \"baja el volumen\"" to "Ajusta el volumen de la música"
         )
     )
-)
+}
 
 @Composable
 fun TvAlexaCommandsDialog(
@@ -105,11 +119,17 @@ fun TvAlexaCommandsDialog(
 ) {
     val isVertical = LocalTvOrientation.current.isVerticalLayout
     val closeFocus = remember { FocusRequester() }
-    val firstCategoryFocus = remember { FocusRequester() }
+    val firstCommandFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    val firstCommandIndex = remember {
+        TV_ALEXA_FLAT_ITEMS.indexOfFirst { it is TvAlexaListItem.CommandRow }.coerceAtLeast(0)
+    }
 
     LaunchedEffect(Unit) {
         delay(110)
-        try { closeFocus.requestFocus() } catch (_: Exception) {}
+        try { firstCommandFocus.requestFocus() } catch (_: Exception) {
+            try { closeFocus.requestFocus() } catch (_: Exception) {}
+        }
     }
 
     TvOrientedDialog(onDismissRequest = onDismiss) {
@@ -118,17 +138,17 @@ fun TvAlexaCommandsDialog(
             color = DarkSurface,
             border = BorderStroke(1.8.dp, AlexaAccentCyan.copy(alpha = 0.8f)),
             modifier = Modifier
-                .fillMaxWidth(if (isVertical) 0.94f else 0.72f)
-                .fillMaxHeight(if (isVertical) 0.86f else 0.88f)
-                .widthIn(max = 760.dp)
+                .fillMaxWidth(if (isVertical) 0.94f else 0.78f)
+                .fillMaxHeight(if (isVertical) 0.88f else 0.90f)
+                .widthIn(max = 820.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(if (isVertical) 16.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = if (isVertical) 14.dp else 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Header
+                // Header compacto
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,7 +161,7 @@ fun TvAlexaCommandsDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(AlexaAccentCyan.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
@@ -150,7 +170,7 @@ fun TvAlexaCommandsDialog(
                                 imageVector = Icons.Default.RecordVoiceOver,
                                 contentDescription = null,
                                 tint = AlexaAccentCyan,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Column {
@@ -158,13 +178,16 @@ fun TvAlexaCommandsDialog(
                                 text = "COMANDOS COMPATIBLES CON ALEXA",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 1
                             )
                             Text(
-                                text = "Skill Kynectia • \"Alexa, dile a mi entrenador [comando]\"",
-                                fontSize = 11.sp,
+                                text = "Di: \"Alexa, dile a mi entrenador [comando]\" • ↑/↓ desplaza suavemente comando por comando",
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = AlexaAccentCyan
+                                color = AlexaAccentCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -177,103 +200,113 @@ fun TvAlexaCommandsDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .focusRequester(closeFocus)
-                            .tvDirFocus(down = firstCategoryFocus)
+                            .tvDirFocus(down = firstCommandFocus)
                     )
                 }
 
-                // Aviso de invocación rápida
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AlexaAccentCyan.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, AlexaAccentCyan.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = null, tint = AlexaAccentCyan, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = "Di \"Alexa, dile a mi entrenador...\" o abre sesión continua con \"Alexa, abre mi entrenador\". Usa ↑/↓ para recorrer todos los comandos.",
-                            fontSize = 11.sp,
-                            color = TextPrimary,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
-
-                // Categorías desplazables con D-Pad
+                // Lista plana comando por comando: paso suave y pequeño por cada pulsación de ↑ / ↓
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    itemsIndexed(TV_ALEXA_CATEGORIES) { idx, cat ->
-                        var isFocused by remember { mutableStateOf(false) }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isFocused) Color(0xFF13263A) else DarkSurfaceVariant,
-                            border = BorderStroke(
-                                width = if (isFocused) 2.dp else 1.dp,
-                                color = if (isFocused) Color.White else cat.accent.copy(alpha = 0.45f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (idx == 0) Modifier.focusRequester(firstCategoryFocus) else Modifier)
-                                .then(if (idx == 0) Modifier.tvDirFocus(up = closeFocus) else Modifier)
-                                .onFocusChanged { isFocused = it.isFocused }
-                                .clickable { /* desplazable con D-Pad */ }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                    itemsIndexed(TV_ALEXA_FLAT_ITEMS) { idx, item ->
+                        when (item) {
+                            is TvAlexaListItem.Header -> {
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (idx == 0) 2.dp else 8.dp, bottom = 2.dp, start = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = cat.icon,
+                                        imageVector = item.icon,
                                         contentDescription = null,
-                                        tint = cat.accent,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = item.accent,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = cat.title.uppercase(),
-                                        fontSize = 11.sp,
+                                        text = item.title.uppercase(),
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Black,
-                                        color = cat.accent,
-                                        letterSpacing = 0.7.sp
+                                        color = item.accent,
+                                        letterSpacing = 0.8.sp
                                     )
                                 }
-
-                                cat.commands.forEach { (phrase, desc) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Text(
-                                            text = "•",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Black,
-                                            color = cat.accent
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
+                            }
+                            is TvAlexaListItem.CommandRow -> {
+                                var isFocused by remember { mutableStateOf(false) }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isFocused) Color(0xFF153459) else DarkSurfaceVariant.copy(alpha = 0.82f),
+                                    border = BorderStroke(
+                                        width = if (isFocused) 2.dp else 0.8.dp,
+                                        color = if (isFocused) Color.White else item.accent.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(if (idx == firstCommandIndex) Modifier.focusRequester(firstCommandFocus) else Modifier)
+                                        .then(if (idx == firstCommandIndex) Modifier.tvDirFocus(up = closeFocus) else Modifier)
+                                        .onFocusChanged { isFocused = it.isFocused }
+                                        .clickable { /* fila seleccionable para scroll suave */ }
+                                ) {
+                                    if (isVertical) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
                                             Text(
-                                                text = phrase,
-                                                fontSize = 12.sp,
+                                                text = item.phrase,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = TextPrimary
+                                                color = if (isFocused) Blanco else TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = desc,
+                                                text = item.description,
+                                                fontSize = 10.sp,
+                                                color = if (isFocused) AlexaAccentCyan else TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isFocused) Color.White else item.accent)
+                                            )
+                                            Text(
+                                                text = item.phrase,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isFocused) Blanco else TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(0.47f)
+                                            )
+                                            Text(
+                                                text = item.description,
                                                 fontSize = 10.5.sp,
-                                                color = TextSecondary
+                                                color = if (isFocused) AlexaAccentCyan else TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(0.53f)
                                             )
                                         }
                                     }

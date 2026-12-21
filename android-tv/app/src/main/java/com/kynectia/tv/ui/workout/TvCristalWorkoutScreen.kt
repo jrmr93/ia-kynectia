@@ -65,6 +65,7 @@ import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
 import com.kynectia.tv.ui.common.AlexaAccentCyan
+import com.kynectia.tv.ui.common.LocalTvModalController
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvAlexaCommandsDialog
 import com.kynectia.tv.ui.common.TvBluetoothAudioDialog
@@ -192,7 +193,44 @@ fun TvCristalWorkoutContent(
         AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
+    val modalController = LocalTvModalController.current
     val hasLocalOverlay = showVideoFramingHud || showInternalMusicDialog || showBluetoothDialog || showSpeakerPickerDialog || showAlexaDialog
+    val anyOverlayOpen = hasLocalOverlay || (modalController?.hasOpenModals == true)
+    var hasAnyFocusInCristal by remember { mutableStateOf(false) }
+    var wasResting by remember { mutableStateOf(state.isResting) }
+    var wasLocalOverlayOpen by remember { mutableStateOf(false) }
+
+    // Recuperación inmediata al finalizar el descanso (si el foco estaba en -15s/+15s/Saltar)
+    LaunchedEffect(state.isResting, anyOverlayOpen) {
+        if (wasResting && !state.isResting && !anyOverlayOpen) {
+            delay(80)
+            try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        wasResting = state.isResting
+    }
+
+    // Recuperación al cerrar cualquier diálogo interno de Cristal (Alexa, Música, BT, Parlantes, Zoom)
+    LaunchedEffect(hasLocalOverlay) {
+        if (hasLocalOverlay) {
+            wasLocalOverlayOpen = true
+        } else if (wasLocalOverlayOpen) {
+            wasLocalOverlayOpen = false
+            delay(110)
+            if (!hasAnyFocusInCristal && modalController?.hasOpenModals != true) {
+                try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    // Watchdog anti-pérdida de foco: garantiza que Cristal NUNCA quede sin botón enfocado
+    LaunchedEffect(hasAnyFocusInCristal, anyOverlayOpen, state.exerciseName, state.isResting, orientationMode) {
+        if (!hasAnyFocusInCristal && !anyOverlayOpen) {
+            delay(170)
+            if (!hasAnyFocusInCristal && !anyOverlayOpen) {
+                try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -277,6 +315,7 @@ fun TvCristalWorkoutContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onFocusChanged { hasAnyFocusInCristal = it.hasFocus }
                 .focusProperties {
                     canFocus = !hasLocalOverlay
                     onEnter = {
@@ -718,6 +757,7 @@ private fun TvCristalHorizontalOverlay(
                         modifier = Modifier
                             .focusRequester(topBtFocus)
                             .cristalDirFocus(
+                                up = FocusRequester.Cancel,
                                 down = if (state.isResting) restSkipFocus else activeSetFocus,
                                 left = guideFocus,
                                 right = topAlexaFocus
@@ -731,8 +771,10 @@ private fun TvCristalHorizontalOverlay(
                         modifier = Modifier
                             .focusRequester(topAlexaFocus)
                             .cristalDirFocus(
+                                up = FocusRequester.Cancel,
                                 down = if (state.isResting) restSkipFocus else activeSetFocus,
-                                left = topBtFocus
+                                left = topBtFocus,
+                                right = FocusRequester.Cancel
                             )
                     )
                     Icon(
@@ -798,6 +840,7 @@ private fun TvCristalHorizontalOverlay(
                         .cristalDirFocus(
                             up = if (state.isResting) restMinusFocus else topBtFocus,
                             down = musicArtFocus,
+                            left = FocusRequester.Cancel,
                             right = activeSetFocus
                         )
                         .onFocusChanged { guideFocused = it.isFocused }
@@ -985,7 +1028,8 @@ private fun TvCristalHorizontalOverlay(
                                 .cristalDirFocus(
                                     up = upperFromDock,
                                     down = pauseFocus,
-                                    left = restStepPlusFocus
+                                    left = restStepPlusFocus,
+                                    right = FocusRequester.Cancel
                                 )
                         )
 
@@ -1047,7 +1091,8 @@ private fun TvCristalHorizontalOverlay(
                                     .cristalDirFocus(
                                         up = primaryActionFocusRequester,
                                         down = exitFocus,
-                                        left = prevExFocus
+                                        left = prevExFocus,
+                                        right = FocusRequester.Cancel
                                     )
                             )
                         }
@@ -1067,6 +1112,7 @@ private fun TvCristalHorizontalOverlay(
                                     .focusRequester(finishFocus)
                                     .cristalDirFocus(
                                         up = pauseFocus,
+                                        down = FocusRequester.Cancel,
                                         left = restStepPlusFocus,
                                         right = audioFocus
                                     )
@@ -1081,6 +1127,7 @@ private fun TvCristalHorizontalOverlay(
                                     .focusRequester(audioFocus)
                                     .cristalDirFocus(
                                         up = addSetFocus,
+                                        down = FocusRequester.Cancel,
                                         left = finishFocus,
                                         right = rotateFocusRequester
                                     )
@@ -1095,6 +1142,7 @@ private fun TvCristalHorizontalOverlay(
                                     .focusRequester(rotateFocusRequester)
                                     .cristalDirFocus(
                                         up = prevExFocus,
+                                        down = FocusRequester.Cancel,
                                         left = audioFocus,
                                         right = videoFramingFocusRequester
                                     )
@@ -1109,6 +1157,7 @@ private fun TvCristalHorizontalOverlay(
                                     .focusRequester(videoFramingFocusRequester)
                                     .cristalDirFocus(
                                         up = nextExFocus,
+                                        down = FocusRequester.Cancel,
                                         left = rotateFocusRequester,
                                         right = exitFocus
                                     )
@@ -1123,7 +1172,9 @@ private fun TvCristalHorizontalOverlay(
                                     .focusRequester(exitFocus)
                                     .cristalDirFocus(
                                         up = nextExFocus,
-                                        left = videoFramingFocusRequester
+                                        down = FocusRequester.Cancel,
+                                        left = videoFramingFocusRequester,
+                                        right = FocusRequester.Cancel
                                     )
                             )
                         }
@@ -1331,7 +1382,12 @@ private fun TvCristalVerticalOverlay(
                                 onLongClick = onBtLongPress,
                                 modifier = Modifier
                                     .focusRequester(topBtFocus)
-                                    .cristalDirFocus(down = titleCardFocus, right = topAlexaFocus)
+                                    .cristalDirFocus(
+                                        up = FocusRequester.Cancel,
+                                        left = FocusRequester.Cancel,
+                                        down = titleCardFocus,
+                                        right = topAlexaFocus
+                                    )
                             )
                             CristalTinyIconButton(
                                 icon = Icons.Default.RecordVoiceOver,
@@ -1340,7 +1396,12 @@ private fun TvCristalVerticalOverlay(
                                 onClick = onOpenAlexaCommands,
                                 modifier = Modifier
                                     .focusRequester(topAlexaFocus)
-                                    .cristalDirFocus(down = titleCardFocus, left = topBtFocus)
+                                    .cristalDirFocus(
+                                        up = FocusRequester.Cancel,
+                                        down = titleCardFocus,
+                                        left = topBtFocus,
+                                        right = FocusRequester.Cancel
+                                    )
                             )
                         }
                     }
@@ -1363,6 +1424,8 @@ private fun TvCristalVerticalOverlay(
                         .focusRequester(titleCardFocus)
                         .cristalDirFocus(
                             up = topBtFocus,
+                            left = FocusRequester.Cancel,
+                            right = topAlexaFocus,
                             down = if (state.isResting) restSkipFocus else activeSetFocus
                         )
                         .onFocusChanged { titleFocused = it.isFocused }
@@ -1566,6 +1629,7 @@ private fun TvCristalVerticalOverlay(
                             compact = true,
                             minusFocus = repsMinusFocus,
                             plusFocus = repsPlusFocus,
+                            leftOfMinus = FocusRequester.Cancel,
                             rightOfPlus = weightMinusFocus,
                             upTarget = activeSetFocus,
                             downTarget = primaryActionFocusRequester,
@@ -1597,6 +1661,7 @@ private fun TvCristalVerticalOverlay(
                             minusFocus = restStepMinusFocus,
                             plusFocus = restStepPlusFocus,
                             leftOfMinus = weightPlusFocus,
+                            rightOfPlus = FocusRequester.Cancel,
                             upTarget = activeSetFocus,
                             downTarget = primaryActionFocusRequester,
                             onDecrease = onDecreaseRest,
@@ -1616,7 +1681,9 @@ private fun TvCristalVerticalOverlay(
                             .height(ctaHeight)
                             .cristalDirFocus(
                                 up = weightMinusFocus,
-                                down = pauseFocus
+                                down = pauseFocus,
+                                left = FocusRequester.Cancel,
+                                right = FocusRequester.Cancel
                             )
                     )
 
@@ -1635,7 +1702,8 @@ private fun TvCristalVerticalOverlay(
                                 .focusRequester(pauseFocus)
                                 .cristalDirFocus(
                                     up = primaryActionFocusRequester,
-                                    down = musicPlayFocus,
+                                    down = musicArtFocus,
+                                    left = FocusRequester.Cancel,
                                     right = addSetFocus
                                 )
                         )
@@ -1648,7 +1716,7 @@ private fun TvCristalVerticalOverlay(
                                 .focusRequester(addSetFocus)
                                 .cristalDirFocus(
                                     up = primaryActionFocusRequester,
-                                    down = musicAppsFocus,
+                                    down = musicPrevFocus,
                                     left = pauseFocus,
                                     right = prevExFocus
                                 )
@@ -1662,7 +1730,7 @@ private fun TvCristalVerticalOverlay(
                                 .focusRequester(prevExFocus)
                                 .cristalDirFocus(
                                     up = primaryActionFocusRequester,
-                                    down = videoFramingFocusRequester,
+                                    down = musicPlayFocus,
                                     left = addSetFocus,
                                     right = nextExFocus
                                 )
@@ -1676,7 +1744,7 @@ private fun TvCristalVerticalOverlay(
                                 .focusRequester(nextExFocus)
                                 .cristalDirFocus(
                                     up = primaryActionFocusRequester,
-                                    down = rotateFocusRequester,
+                                    down = musicNextFocus,
                                     left = prevExFocus,
                                     right = finishFocus
                                 )
@@ -1691,55 +1759,59 @@ private fun TvCristalVerticalOverlay(
                                 .focusRequester(finishFocus)
                                 .cristalDirFocus(
                                     up = primaryActionFocusRequester,
-                                    down = exitFocus,
-                                    left = nextExFocus
+                                    down = musicAppsFocus,
+                                    left = nextExFocus,
+                                    right = FocusRequester.Cancel
                                 )
                         )
                     }
 
-                    // Fila 7: Música Cristal + Zoom / Audio / Girar / Salir
+                    // Fila 7: Reproductor de Música Cristal (ancho completo, sin recortes ni botones aplastados)
+                    CristalEmbeddedMusicWidget(
+                        musicState = musicState,
+                        btState = btState,
+                        isUsingSpotifyApi = isUsingSpotifyApi,
+                        compact = true,
+                        artFocus = musicArtFocus,
+                        prevFocus = musicPrevFocus,
+                        playFocus = musicPlayFocus,
+                        nextFocus = musicNextFocus,
+                        speakerFocus = musicSpeakerFocus,
+                        appsFocus = musicAppsFocus,
+                        upFocus = pauseFocus,
+                        downFocus = videoFramingFocusRequester,
+                        rightExitFocus = FocusRequester.Cancel,
+                        onOpenApp = {
+                            if (!TvMusicControlManager.openActiveMusicAppWithoutClosing(context)) {
+                                onOpenMusicApps()
+                            }
+                        },
+                        onPrev = { TvMusicControlManager.skipPrevious(context) },
+                        onPlayPause = { TvMusicControlManager.togglePlayPause(context) },
+                        onNext = { TvMusicControlManager.skipNext(context) },
+                        onOpenSpeakers = onOpenSpeakers,
+                        onOpenApps = onOpenMusicApps,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Fila 8: Controles de pantalla y sesión (Zoom | Audio | Girar | Salir)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CristalEmbeddedMusicWidget(
-                            musicState = musicState,
-                            btState = btState,
-                            isUsingSpotifyApi = isUsingSpotifyApi,
-                            compact = true,
-                            artFocus = musicArtFocus,
-                            prevFocus = musicPrevFocus,
-                            playFocus = musicPlayFocus,
-                            nextFocus = musicNextFocus,
-                            speakerFocus = musicSpeakerFocus,
-                            appsFocus = musicAppsFocus,
-                            upFocus = pauseFocus,
-                            rightExitFocus = videoFramingFocusRequester,
-                            onOpenApp = {
-                                if (!TvMusicControlManager.openActiveMusicAppWithoutClosing(context)) {
-                                    onOpenMusicApps()
-                                }
-                            },
-                            onPrev = { TvMusicControlManager.skipPrevious(context) },
-                            onPlayPause = { TvMusicControlManager.togglePlayPause(context) },
-                            onNext = { TvMusicControlManager.skipNext(context) },
-                            onOpenSpeakers = onOpenSpeakers,
-                            onOpenApps = onOpenMusicApps,
-                            modifier = Modifier.weight(1f)
-                        )
-
                         CristalGlassActionButton(
                             icon = Icons.Default.CropFree,
                             label = "Zoom",
                             accentTint = if (videoFramingActive) CristalEmerald else CristalCyan,
                             onClick = onOpenVideoFraming,
                             modifier = Modifier
-                                .width(60.dp)
+                                .weight(1f)
                                 .focusRequester(videoFramingFocusRequester)
                                 .cristalDirFocus(
-                                    up = prevExFocus,
-                                    left = musicAppsFocus,
+                                    up = musicArtFocus,
+                                    down = FocusRequester.Cancel,
+                                    left = FocusRequester.Cancel,
                                     right = audioFocus
                                 )
                         )
@@ -1749,10 +1821,11 @@ private fun TvCristalVerticalOverlay(
                             accentTint = if (isSoundEnabled) CristalTextPrimary else CristalTextMuted,
                             onClick = onToggleSound,
                             modifier = Modifier
-                                .width(60.dp)
+                                .weight(1f)
                                 .focusRequester(audioFocus)
                                 .cristalDirFocus(
-                                    up = nextExFocus,
+                                    up = musicPlayFocus,
+                                    down = FocusRequester.Cancel,
                                     left = videoFramingFocusRequester,
                                     right = rotateFocusRequester
                                 )
@@ -1763,10 +1836,11 @@ private fun TvCristalVerticalOverlay(
                             accentTint = CristalCyan,
                             onClick = onRotateScreen,
                             modifier = Modifier
-                                .width(58.dp)
+                                .weight(1f)
                                 .focusRequester(rotateFocusRequester)
                                 .cristalDirFocus(
-                                    up = nextExFocus,
+                                    up = musicNextFocus,
+                                    down = FocusRequester.Cancel,
                                     left = audioFocus,
                                     right = exitFocus
                                 )
@@ -1777,11 +1851,13 @@ private fun TvCristalVerticalOverlay(
                             accentTint = ErrorRed.copy(alpha = 0.9f),
                             onClick = onDisconnect,
                             modifier = Modifier
-                                .width(56.dp)
+                                .weight(1f)
                                 .focusRequester(exitFocus)
                                 .cristalDirFocus(
-                                    up = finishFocus,
-                                    left = rotateFocusRequester
+                                    up = musicAppsFocus,
+                                    down = FocusRequester.Cancel,
+                                    left = rotateFocusRequester,
+                                    right = FocusRequester.Cancel
                                 )
                         )
                     }
@@ -2298,9 +2374,8 @@ private fun CristalSetPillsRow(
             val pillShape = RoundedCornerShape(10.dp)
             val weightText = if (weightKg % 1.0 == 0.0) "${weightKg.toInt()}kg" else String.format(Locale.US, "%.1fkg", weightKg)
 
-            val myReq = if (isActive) activeSetFocus else requesters[idx]
-            val prevReq = if (idx > 0) (if (idx - 1 == activeIdx) activeSetFocus else requesters[idx - 1]) else leftEdgeFocus
-            val nextReq = if (idx < safeTotal - 1) (if (idx + 1 == activeIdx) activeSetFocus else requesters[idx + 1]) else null
+            val prevReq = if (idx > 0) requesters[idx - 1] else (leftEdgeFocus ?: FocusRequester.Cancel)
+            val nextReq = if (idx < safeTotal - 1) requesters[idx + 1] else FocusRequester.Cancel
 
             Surface(
                 onClick = { onSelectSet(setNum) },
@@ -2322,7 +2397,8 @@ private fun CristalSetPillsRow(
                 modifier = Modifier
                     .height(29.dp)
                     .scale(scale)
-                    .focusRequester(myReq)
+                    .focusRequester(requesters[idx])
+                    .then(if (isActive) Modifier.focusRequester(activeSetFocus) else Modifier)
                     .cristalDirFocus(
                         up = upFocus,
                         down = downFocus,
@@ -2645,6 +2721,7 @@ private fun CristalEmbeddedMusicWidget(
     speakerFocus: FocusRequester,
     appsFocus: FocusRequester,
     upFocus: FocusRequester,
+    downFocus: FocusRequester = FocusRequester.Cancel,
     rightExitFocus: FocusRequester,
     onOpenApp: () -> Unit,
     onPrev: () -> Unit,
@@ -2693,7 +2770,8 @@ private fun CristalEmbeddedMusicWidget(
                         .focusRequester(artFocus)
                         .cristalDirFocus(
                             up = upFocus,
-                            down = if (!compact) prevFocus else null,
+                            down = if (!compact) prevFocus else downFocus,
+                            left = FocusRequester.Cancel,
                             right = if (compact) prevFocus else rightExitFocus
                         )
                         .onFocusChanged { artFocused = it.isFocused }
@@ -2781,7 +2859,7 @@ private fun CristalEmbeddedMusicWidget(
                             onClick = onPrev,
                             modifier = Modifier
                                 .focusRequester(prevFocus)
-                                .cristalDirFocus(up = upFocus, left = artFocus, right = playFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = artFocus, right = playFocus)
                         )
                         CristalTinyIconButton(
                             icon = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2790,7 +2868,7 @@ private fun CristalEmbeddedMusicWidget(
                             onClick = onPlayPause,
                             modifier = Modifier
                                 .focusRequester(playFocus)
-                                .cristalDirFocus(up = upFocus, left = prevFocus, right = nextFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = prevFocus, right = nextFocus)
                         )
                         CristalTinyIconButton(
                             icon = Icons.Default.SkipNext,
@@ -2800,6 +2878,7 @@ private fun CristalEmbeddedMusicWidget(
                                 .focusRequester(nextFocus)
                                 .cristalDirFocus(
                                     up = upFocus,
+                                    down = downFocus,
                                     left = playFocus,
                                     right = if (hasSpeakerBtn) speakerFocus else appsFocus
                                 )
@@ -2812,7 +2891,7 @@ private fun CristalEmbeddedMusicWidget(
                                 onClick = onOpenSpeakers,
                                 modifier = Modifier
                                     .focusRequester(speakerFocus)
-                                    .cristalDirFocus(up = upFocus, left = nextFocus, right = appsFocus)
+                                    .cristalDirFocus(up = upFocus, down = downFocus, left = nextFocus, right = appsFocus)
                             )
                         }
                         CristalTinyIconButton(
@@ -2824,6 +2903,7 @@ private fun CristalEmbeddedMusicWidget(
                                 .focusRequester(appsFocus)
                                 .cristalDirFocus(
                                     up = upFocus,
+                                    down = downFocus,
                                     left = if (hasSpeakerBtn) speakerFocus else nextFocus,
                                     right = rightExitFocus
                                 )
@@ -2844,7 +2924,7 @@ private fun CristalEmbeddedMusicWidget(
                             onClick = onPrev,
                             modifier = Modifier
                                 .focusRequester(prevFocus)
-                                .cristalDirFocus(up = artFocus, right = playFocus)
+                                .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = FocusRequester.Cancel, right = playFocus)
                         )
                         CristalTinyIconButton(
                             icon = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -2853,7 +2933,7 @@ private fun CristalEmbeddedMusicWidget(
                             onClick = onPlayPause,
                             modifier = Modifier
                                 .focusRequester(playFocus)
-                                .cristalDirFocus(up = artFocus, left = prevFocus, right = nextFocus)
+                                .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = prevFocus, right = nextFocus)
                         )
                         CristalTinyIconButton(
                             icon = Icons.Default.SkipNext,
@@ -2863,6 +2943,7 @@ private fun CristalEmbeddedMusicWidget(
                                 .focusRequester(nextFocus)
                                 .cristalDirFocus(
                                     up = artFocus,
+                                    down = FocusRequester.Cancel,
                                     left = playFocus,
                                     right = if (hasSpeakerBtn) speakerFocus else appsFocus
                                 )
@@ -2877,7 +2958,7 @@ private fun CristalEmbeddedMusicWidget(
                                 onClick = onOpenSpeakers,
                                 modifier = Modifier
                                     .focusRequester(speakerFocus)
-                                    .cristalDirFocus(up = artFocus, left = nextFocus, right = appsFocus)
+                                    .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = nextFocus, right = appsFocus)
                             )
                         }
                         CristalTinyIconButton(
@@ -2889,6 +2970,7 @@ private fun CristalEmbeddedMusicWidget(
                                 .focusRequester(appsFocus)
                                 .cristalDirFocus(
                                     up = artFocus,
+                                    down = FocusRequester.Cancel,
                                     left = if (hasSpeakerBtn) speakerFocus else nextFocus,
                                     right = rightExitFocus
                                 )
@@ -3073,7 +3155,7 @@ private fun CristalFloatingRestOverlay(
                             modifier = Modifier
                                 .width(74.dp)
                                 .focusRequester(minusFocus)
-                                .cristalDirFocus(up = upFocus, down = downFocus, right = plusFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = FocusRequester.Cancel, right = plusFocus)
                         )
                         CristalGlassActionButton(
                             icon = Icons.Default.Add,
@@ -3092,7 +3174,7 @@ private fun CristalFloatingRestOverlay(
                             modifier = Modifier
                                 .width(86.dp)
                                 .focusRequester(skipFocus)
-                                .cristalDirFocus(up = upFocus, down = downFocus, left = plusFocus)
+                                .cristalDirFocus(up = upFocus, down = downFocus, left = plusFocus, right = FocusRequester.Cancel)
                         )
                     }
                 }

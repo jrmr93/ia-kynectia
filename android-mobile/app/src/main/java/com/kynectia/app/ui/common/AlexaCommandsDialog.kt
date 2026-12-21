@@ -3,10 +3,10 @@ package com.kynectia.app.ui.common
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -25,15 +25,17 @@ import com.kynectia.app.theme.*
 
 private val AlexaCyan = Color(0xFF00CAFF)
 
-private data class AlexaCommandCategory(
-    val title: String,
-    val icon: ImageVector,
-    val accent: Color,
-    val commands: List<Pair<String, String>>
-)
+private sealed interface MobileAlexaListItem {
+    data class Header(val title: String, val icon: ImageVector, val accent: Color) : MobileAlexaListItem
+    data class Command(val phrase: String, val description: String, val accent: Color) : MobileAlexaListItem
+}
 
-private val ALEXA_COMMAND_CATEGORIES = listOf(
-    AlexaCommandCategory(
+private val MOBILE_ALEXA_ITEMS: List<MobileAlexaListItem> = buildList {
+    fun addCategory(title: String, icon: ImageVector, accent: Color, commands: List<Pair<String, String>>) {
+        add(MobileAlexaListItem.Header(title, icon, accent))
+        commands.forEach { (p, d) -> add(MobileAlexaListItem.Command(p, d, accent)) }
+    }
+    addCategory(
         title = "Iniciar y Finalizar Rutina",
         icon = Icons.Default.PlayArrow,
         accent = Color(0xFF10B981),
@@ -43,8 +45,8 @@ private val ALEXA_COMMAND_CATEGORIES = listOf(
             "\"termina el entrenamiento\"" to "Finaliza y guarda la sesión actual",
             "\"finaliza la rutina\"" to "Cierra el entrenamiento en curso"
         )
-    ),
-    AlexaCommandCategory(
+    )
+    addCategory(
         title = "Series y Descansos",
         icon = Icons.Default.Timer,
         accent = Color(0xFF00CAFF),
@@ -57,8 +59,8 @@ private val ALEXA_COMMAND_CATEGORIES = listOf(
             "\"sube / baja [N] segundos de descanso\"" to "Ajusta el tiempo de descanso activo o planificado",
             "\"pon descanso de [N] segundos\"" to "Fija el descanso exacto en segundos"
         )
-    ),
-    AlexaCommandCategory(
+    )
+    addCategory(
         title = "Peso y Repeticiones",
         icon = Icons.Default.FitnessCenter,
         accent = Color(0xFFF59E0B),
@@ -68,8 +70,8 @@ private val ALEXA_COMMAND_CATEGORIES = listOf(
             "\"sube el peso\" / \"baja el peso\"" to "Ajusta el peso en el incremento estándar",
             "\"pon [N] repeticiones\" / \"[N] reps\"" to "Cambia el número de repeticiones"
         )
-    ),
-    AlexaCommandCategory(
+    )
+    addCategory(
         title = "Navegación y Estado",
         icon = Icons.Default.SwapHoriz,
         accent = Color(0xFF38BDF8),
@@ -81,8 +83,8 @@ private val ALEXA_COMMAND_CATEGORIES = listOf(
             "\"cómo voy\" / \"en qué serie voy\"" to "Informa ejercicio, serie actual y progreso",
             "\"qué ejercicio toca\" / \"cuánto descanso queda\"" to "Consulta ejercicio activo o descanso restante"
         )
-    ),
-    AlexaCommandCategory(
+    )
+    addCategory(
         title = "Pantalla TV y Música",
         icon = Icons.Default.MusicNote,
         accent = Color(0xFF1DB954),
@@ -93,7 +95,7 @@ private val ALEXA_COMMAND_CATEGORIES = listOf(
             "\"sube el volumen\" / \"baja el volumen\"" to "Ajusta el volumen de la música"
         )
     )
-)
+}
 
 @Composable
 fun AlexaCommandsDialog(
@@ -105,8 +107,8 @@ fun AlexaCommandsDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.93f)
-                .fillMaxHeight(0.84f),
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.86f),
             shape = RoundedCornerShape(22.dp),
             color = DarkSurface,
             border = BorderStroke(1.5.dp, AlexaCyan.copy(alpha = 0.7f))
@@ -114,10 +116,9 @@ fun AlexaCommandsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +131,7 @@ fun AlexaCommandsDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(AlexaCyan.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
@@ -139,7 +140,7 @@ fun AlexaCommandsDialog(
                                 imageVector = Icons.Default.RecordVoiceOver,
                                 contentDescription = null,
                                 tint = AlexaCyan,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Column {
@@ -147,102 +148,74 @@ fun AlexaCommandsDialog(
                                 text = "Comandos de Voz Alexa",
                                 fontFamily = Exo2,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Skill Kynectia • \"Mi Entrenador\"",
+                                text = "Di: \"Alexa, dile a mi entrenador [comando]\"",
                                 fontSize = 11.sp,
                                 color = AlexaCyan,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
                     }
                 }
 
-                // Banner de cómo invocar
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AlexaCyan.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, AlexaCyan.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = "CÓMO USARLO",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = AlexaCyan,
-                            letterSpacing = 0.8.sp
-                        )
-                        Text(
-                            text = "Di: \"Alexa, dile a mi entrenador [comando]\"",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "O abre la sesión continua con: \"Alexa, abre mi entrenador\" y luego di cualquier comando directo.",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
-                }
-
-                // Lista desplazable de categorías
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    contentPadding = PaddingValues(bottom = 6.dp)
                 ) {
-                    ALEXA_COMMAND_CATEGORIES.forEach { cat ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = DarkSurfaceVariant,
-                            border = BorderStroke(1.dp, DarkBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
+                    items(MOBILE_ALEXA_ITEMS) { item ->
+                        when (item) {
+                            is MobileAlexaListItem.Header -> {
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 2.dp, start = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = cat.icon,
+                                        imageVector = item.icon,
                                         contentDescription = null,
-                                        tint = cat.accent,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = item.accent,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = cat.title.uppercase(),
-                                        fontSize = 11.sp,
+                                        text = item.title.uppercase(),
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Black,
-                                        color = cat.accent,
-                                        letterSpacing = 0.6.sp
+                                        color = item.accent,
+                                        letterSpacing = 0.7.sp
                                     )
                                 }
-
-                                cat.commands.forEach { (phrase, desc) ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            }
+                            is MobileAlexaListItem.Command -> {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = DarkSurfaceVariant,
+                                    border = BorderStroke(0.8.dp, item.accent.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
                                         Text(
-                                            text = phrase,
-                                            fontSize = 12.5.sp,
+                                            text = item.phrase,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = TextPrimary
                                         )
                                         Text(
-                                            text = desc,
-                                            fontSize = 11.sp,
+                                            text = item.description,
+                                            fontSize = 10.5.sp,
                                             color = TextSecondary
                                         )
                                     }

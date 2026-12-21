@@ -21,7 +21,7 @@ data class WorkoutsUiState(
     val allRoutines: List<WorkoutRoutine> = MockDataProvider.mockRoutines,
     val searchQuery: String = "",
     val selectedDifficulty: String? = null,
-    val showOnlyCustom: Boolean = false,
+    val showOnlyCustom: Boolean = true,
     val customCount: Int = 0,
     val myRoutineIds: List<Int> = emptyList(),
     val cyclicRoutinesEnabled: Boolean = false,

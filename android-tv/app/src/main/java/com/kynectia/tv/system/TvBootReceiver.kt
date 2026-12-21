@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.kynectia.tv.music.TvKeepAliveService
+import com.kynectia.tv.music.TvMusicControlManager
 
 /**
  * Receptor de arranque en frío / encendido normal de la TV (BOOT_COMPLETED / QUICKBOOT_POWERON).
@@ -20,8 +21,10 @@ class TvBootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         Log.i(TAG, "📺 Evento de sistema recibido: $action")
 
-        if (!TvAutoStartManager.isEnabled(context)) {
-            Log.d(TAG, "Auto-inicio desactivado por el usuario; ignorando $action")
+        val autoStartOn = TvAutoStartManager.isEnabled(context)
+        val musicAutoResumeOn = TvMusicControlManager.isAutoResumeEnabled(context)
+        if (!autoStartOn && !musicAutoResumeOn) {
+            Log.d(TAG, "Auto-inicio y auto-música desactivados; ignorando $action")
             return
         }
 
@@ -41,6 +44,9 @@ class TvBootReceiver : BroadcastReceiver() {
                 try {
                     if (TvAutoStartManager.isEnabled(appCtx)) {
                         TvAutoStartManager.launchKynectiaApp(appCtx, "boot:$action")
+                    }
+                    if (TvMusicControlManager.isAutoResumeEnabled(appCtx)) {
+                        TvMusicControlManager.onWakeOrColdBoot(appCtx)
                     }
                 } finally {
                     try {

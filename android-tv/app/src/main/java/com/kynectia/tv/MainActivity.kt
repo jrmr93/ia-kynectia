@@ -65,21 +65,38 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> TvMusicControlManager.onScreenTurnedOff()
-                Intent.ACTION_SCREEN_ON -> TvMusicControlManager.onScreenTurnedOn(applicationContext)
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_USER_PRESENT,
+                Intent.ACTION_DREAMING_STOPPED -> TvMusicControlManager.onScreenTurnedOn(applicationContext)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (!intent.getStringExtra("auto_started_reason").isNullOrBlank()) {
+            TvMusicControlManager.onWakeOrColdBoot(applicationContext)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TvAutoStartManager.init(applicationContext)
-        if (TvAutoStartManager.isEnabled(applicationContext)) {
+        if (TvAutoStartManager.isEnabled(applicationContext) ||
+            TvMusicControlManager.isAutoResumeEnabled(applicationContext)
+        ) {
             TvKeepAliveService.start(applicationContext)
+        }
+        if (!intent?.getStringExtra("auto_started_reason").isNullOrBlank()) {
+            TvMusicControlManager.onWakeOrColdBoot(applicationContext)
         }
         try {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_DREAMING_STOPPED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(screenWakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)

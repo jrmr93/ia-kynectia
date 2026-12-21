@@ -15,6 +15,10 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
@@ -116,6 +120,7 @@ object TvMusicControlManager {
     private var wasBackgroundedOrScreenOff: Boolean = false
     @Volatile
     private var lastAutoResumeTriggeredMs: Long = 0L
+    private var autoResumeJob: Job? = null
 
     private val _autoResumeEnabled = MutableStateFlow(true)
     val autoResumeEnabled: StateFlow<Boolean> = _autoResumeEnabled.asStateFlow()
@@ -147,11 +152,18 @@ object TvMusicControlManager {
         }
     }
 
+    fun isAutoResumeEnabled(context: Context): Boolean {
+        return ensurePrefs(context).getBoolean(KEY_AUTO_RESUME_ENABLED, true)
+    }
+
     fun setAutoResumeEnabled(context: Context, enabled: Boolean) {
         val p = ensurePrefs(context)
         p.edit().putBoolean(KEY_AUTO_RESUME_ENABLED, enabled).apply()
         _autoResumeEnabled.value = enabled
         updateSavedSummaryFromPrefs(p)
+        if (enabled) {
+            TvKeepAliveService.start(context.applicationContext)
+        }
     }
 
     private fun persistPlaybackSnapshot(
@@ -173,14 +185,19 @@ object TvMusicControlManager {
     /**
      * Inicializa las preferencias musicales y, si la opción de recordar/reanudar está habilitada,
      * restaura el último modo de reproducción y dispositivo (p. ej. API Spotify + parlante activo)
-     * reanudando automáticamente al abrir la app.
+     * reanudando automáticamente al abrir la app o encender la TV.
      */
     fun initAndAutoResumeIfEnabled(context: Context) {
         val appCtx = context.applicationContext
         ensurePrefs(appCtx)
         if (hasAttemptedStartupAutoResume) return
         hasAttemptedStartupAutoResume = true
-        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1300L)
+        triggerAutoResumeIfEnabled(
+            context = appCtx,
+            forceResumeEvenIfPaused = true,
+            retryForPowerOn = true,
+            bypassDebounce = false
+        )
     }
 
     fun onScreenTurnedOff() {
@@ -191,20 +208,72 @@ object TvMusicControlManager {
         val appCtx = context.applicationContext
         ensurePrefs(appCtx)
         wasBackgroundedOrScreenOff = false
-        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1500L)
+        triggerAutoResumeIfEnabled(
+            context = appCtx,
+            forceResumeEvenIfPaused = true,
+            retryForPowerOn = true,
+            bypassDebounce = true
+        )
+    }
+
+    fun onWakeOrColdBoot(context: Context) {
+        val appCtx = context.applicationContext
+        ensurePrefs(appCtx)
+        wasBackgroundedOrScreenOff = false
+        triggerAutoResumeIfEnabled(
+            context = appCtx,
+            forceResumeEvenIfPaused = true,
+            retryForPowerOn = true,
+            bypassDebounce = true
+        )
+    }
+
+    @Volatile
+    private var pendingResumeOnNetworkAvailable: Boolean = false
+    @Volatile
+    private var networkCallbackRegistered: Boolean = false
+
+    private fun armNetworkReconnectResume(context: Context) {
+        val appCtx = context.applicationContext
+        pendingResumeOnNetworkAvailable = true
+        if (networkCallbackRegistered) return
+        try {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (pendingResumeOnNetworkAvailable && _autoResumeEnabled.value) {
+                        pendingResumeOnNetworkAvailable = false
+                        triggerAutoResumeIfEnabled(
+                            context = appCtx,
+                            forceResumeEvenIfPaused = true,
+                            retryForPowerOn = true,
+                            bypassDebounce = true
+                        )
+                    }
+                }
+            })
+            networkCallbackRegistered = true
+        } catch (_: Exception) {}
     }
 
     private fun triggerAutoResumeIfEnabled(
         context: Context,
         forceResumeEvenIfPaused: Boolean,
-        delayMs: Long
+        retryForPowerOn: Boolean = false,
+        bypassDebounce: Boolean = false
     ) {
         val appCtx = context.applicationContext
+        TvApiClient.init(appCtx)
+        TvSessionStorage.init(appCtx)
         val p = ensurePrefs(appCtx)
         if (!p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)) return
 
         val now = SystemClock.elapsedRealtime()
-        if (now - lastAutoResumeTriggeredMs < 4_000L) return
+        if (!bypassDebounce && now - lastAutoResumeTriggeredMs < 3_500L) return
+        if (bypassDebounce && autoResumeJob?.isActive == true && now - lastAutoResumeTriggeredMs < 2_500L) return
         lastAutoResumeTriggeredMs = now
 
         val savedTargetName = p.getString(KEY_LAST_TARGET, null)
@@ -221,109 +290,154 @@ object TvMusicControlManager {
         val shouldResumeSpotifyApi = savedTarget == TvMusicControlTarget.SPOTIFY_API ||
             (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == TvMusicControlTarget.AUTO))
 
-        scope.launch {
-            delay(delayMs)
-            if (!_autoResumeEnabled.value) return@launch
-            if (shouldResumeSpotifyApi && !TvTrainingRepository.isLocalOnlyMode.value) {
-                _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
-                val uid = resolveCurrentUserId()
-                try {
-                    val nowRes = TvApiClient.getService().getSpotifyNowPlaying(userId = uid)
-                    val sp = nowRes.data
-                    if (sp != null) {
-                        spotifyConnectState = sp
-                    }
-                    if (sp?.connected == true) {
-                        val alreadyPlaying = sp.isPlaying
-                        var targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
-                        if (!alreadyPlaying && shouldStartPlayback) {
-                            var resumed = false
-                            if (!targetDeviceId.isNullOrBlank()) {
-                                try {
-                                    val transferRes = TvApiClient.getService().transferSpotifyPlayback(
-                                        SpotifyTransferRequest(userId = uid, deviceId = targetDeviceId)
-                                    )
-                                    resumed = transferRes.success && transferRes.data?.transferred == true
-                                } catch (_: Exception) {}
-                            }
-                            if (!resumed) {
-                                try {
-                                    val playRes = TvApiClient.getService().controlSpotifyPlayback(
-                                        SpotifyControlRequest(
-                                            userId = uid,
-                                            action = "PLAY",
-                                            deviceId = targetDeviceId
-                                        )
-                                    )
-                                    resumed = playRes.success && playRes.data?.ok == true
-                                } catch (_: Exception) {}
-                            }
-                            if (!resumed) {
-                                try {
-                                    val devRes = TvApiClient.getService().getSpotifyDevices(userId = uid)
-                                    val firstAvail = devRes.data?.devices?.firstOrNull { !it.isRestricted }
-                                    if (firstAvail != null && firstAvail.id.isNotBlank()) {
-                                        targetDeviceId = firstAvail.id
-                                        TvApiClient.getService().transferSpotifyPlayback(
-                                            SpotifyTransferRequest(userId = uid, deviceId = firstAvail.id)
-                                        )
-                                    }
-                                } catch (_: Exception) {}
-                            }
-                            if (!savedDeviceName.isNullOrBlank()) {
-                                _spotifyStatusMessage.value = "Reanudando en $savedDeviceName..."
-                            }
-                            delay(700)
+        // En encendido normal o instantáneo el Wi-Fi y los parlantes pueden tardar hasta ~35s en reconectar:
+        // hacemos reintentos progresivos + hook inmediato al volver la red (ConnectivityManager).
+        val retryDelaysMs = if (retryForPowerOn) {
+            armNetworkReconnectResume(appCtx)
+            longArrayOf(1200L, 2500L, 3500L, 4500L, 6000L, 8000L, 10000L)
+        } else {
+            longArrayOf(850L, 2500L)
+        }
+
+        autoResumeJob?.cancel()
+        autoResumeJob = scope.launch {
+            for (attemptIdx in retryDelaysMs.indices) {
+                delay(retryDelaysMs[attemptIdx])
+                if (!_autoResumeEnabled.value) return@launch
+
+                if (shouldResumeSpotifyApi && !TvTrainingRepository.isLocalOnlyMode.value) {
+                    _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
+                    val uid = resolveCurrentUserId()
+                    try {
+                        val nowRes = TvApiClient.getService().getSpotifyNowPlaying(userId = uid)
+                        val sp = nowRes.data
+                        if (sp != null) {
+                            spotifyConnectState = sp
                         }
-                        pollSpotifyConnectIfNeeded(force = true, preferFast = true)
-                        delay(300)
-                        refreshState(appCtx, publishToServer = true)
-                        refreshSpotifyDevices()
+                        if (sp?.connected == true) {
+                            if (sp.isPlaying) {
+                                pendingResumeOnNetworkAvailable = false
+                                pollSpotifyConnectIfNeeded(force = true, preferFast = true)
+                                refreshState(appCtx, publishToServer = true)
+                                refreshSpotifyDevices()
+                                return@launch
+                            }
+                            if (shouldStartPlayback) {
+                                var targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
+                                var resumed = false
+                                if (!targetDeviceId.isNullOrBlank()) {
+                                    try {
+                                        val transferRes = TvApiClient.getService().transferSpotifyPlayback(
+                                            SpotifyTransferRequest(userId = uid, deviceId = targetDeviceId)
+                                        )
+                                        resumed = transferRes.success && transferRes.data?.transferred == true
+                                    } catch (_: Exception) {}
+                                }
+                                if (!resumed) {
+                                    try {
+                                        val playRes = TvApiClient.getService().controlSpotifyPlayback(
+                                            SpotifyControlRequest(
+                                                userId = uid,
+                                                action = "PLAY",
+                                                deviceId = targetDeviceId
+                                            )
+                                        )
+                                        resumed = playRes.success && playRes.data?.ok == true
+                                    } catch (_: Exception) {}
+                                }
+                                if (!resumed) {
+                                    try {
+                                        val devRes = TvApiClient.getService().getSpotifyDevices(userId = uid)
+                                        val devices = devRes.data?.devices.orEmpty()
+                                        val preferred = devices.firstOrNull { !it.isRestricted && it.id == savedDeviceId }
+                                            ?: devices.firstOrNull { !it.isRestricted && !savedDeviceName.isNullOrBlank() && it.name.equals(savedDeviceName, ignoreCase = true) }
+                                            ?: devices.firstOrNull { !it.isRestricted }
+                                        if (preferred != null && preferred.id.isNotBlank()) {
+                                            targetDeviceId = preferred.id
+                                            val tr = TvApiClient.getService().transferSpotifyPlayback(
+                                                SpotifyTransferRequest(userId = uid, deviceId = preferred.id)
+                                            )
+                                            resumed = tr.success && tr.data?.transferred == true
+                                        }
+                                    } catch (_: Exception) {}
+                                }
+                                if (!savedDeviceName.isNullOrBlank()) {
+                                    _spotifyStatusMessage.value = "Reanudando en $savedDeviceName..."
+                                }
+                                delay(900)
+                                val verify = try {
+                                    TvApiClient.getService().getSpotifyNowPlaying(userId = uid).data
+                                } catch (_: Exception) { null }
+                                if (verify != null) {
+                                    spotifyConnectState = verify
+                                }
+                                refreshState(appCtx, publishToServer = true)
+                                refreshSpotifyDevices()
+                                if (resumed || verify?.isPlaying == true) {
+                                    pendingResumeOnNetworkAvailable = false
+                                    return@launch
+                                }
+                            } else {
+                                refreshState(appCtx, publishToServer = true)
+                                return@launch
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Wi-Fi aún reconectando tras encendido de la TV: continuar al siguiente reintento
                     }
-                } catch (_: Exception) {}
-            } else if (savedTarget == TvMusicControlTarget.TV && shouldStartPlayback) {
-                try {
-                    if (TvBluetoothAudioManager.hasPermissions(appCtx)) {
-                        TvBluetoothAudioManager.forceConnectDefault(appCtx)
-                    }
-                } catch (_: Exception) {}
-                refreshState(appCtx, publishToServer = false)
-                if (!_state.value.isPlaying) {
+                } else if (savedTarget == TvMusicControlTarget.TV && shouldStartPlayback) {
+                    try {
+                        if (TvBluetoothAudioManager.hasPermissions(appCtx)) {
+                            TvBluetoothAudioManager.forceConnectDefault(appCtx)
+                        }
+                    } catch (_: Exception) {}
+                    refreshState(appCtx, publishToServer = false)
+                    if (_state.value.isPlaying) return@launch
                     dispatchKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                    delay(500)
+                    delay(700)
                     refreshState(appCtx, publishToServer = true)
-                }
-            } else if (savedTarget == TvMusicControlTarget.MOBILE && shouldStartPlayback) {
-                refreshState(appCtx, publishToServer = false)
-                if (!_state.value.isPlaying) {
+                    if (_state.value.isPlaying) return@launch
+                } else if (savedTarget == TvMusicControlTarget.MOBILE && shouldStartPlayback) {
+                    refreshState(appCtx, publishToServer = false)
+                    if (_state.value.isPlaying) return@launch
                     sendCommandToMobile("MEDIA_PLAY_PAUSE")
-                }
-            } else if (shouldStartPlayback && !TvTrainingRepository.isLocalOnlyMode.value) {
-                val uid = resolveCurrentUserId()
-                try {
-                    val nowRes = TvApiClient.getService().getSpotifyNowPlaying(userId = uid)
-                    val sp = nowRes.data
-                    if (sp?.connected == true && !sp.isPlaying) {
-                        val targetId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
-                        if (!targetId.isNullOrBlank()) {
-                            TvApiClient.getService().transferSpotifyPlayback(
-                                SpotifyTransferRequest(userId = uid, deviceId = targetId)
-                            )
+                    return@launch
+                } else if (shouldStartPlayback && !TvTrainingRepository.isLocalOnlyMode.value) {
+                    val uid = resolveCurrentUserId()
+                    try {
+                        val nowRes = TvApiClient.getService().getSpotifyNowPlaying(userId = uid)
+                        val sp = nowRes.data
+                        if (sp?.connected == true) {
+                            spotifyConnectState = sp
+                            if (sp.isPlaying) {
+                                refreshState(appCtx, publishToServer = true)
+                                return@launch
+                            }
+                            val targetId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
+                            if (!targetId.isNullOrBlank()) {
+                                TvApiClient.getService().transferSpotifyPlayback(
+                                    SpotifyTransferRequest(userId = uid, deviceId = targetId)
+                                )
+                            } else {
+                                TvApiClient.getService().controlSpotifyPlayback(
+                                    SpotifyControlRequest(userId = uid, action = "PLAY")
+                                )
+                            }
+                            delay(800)
+                            pollSpotifyConnectIfNeeded(force = true, preferFast = true)
+                            refreshState(appCtx, publishToServer = true)
+                            if (spotifyConnectState?.isPlaying == true) return@launch
                         } else {
-                            TvApiClient.getService().controlSpotifyPlayback(
-                                SpotifyControlRequest(userId = uid, action = "PLAY")
-                            )
+                            refreshState(appCtx, publishToServer = false)
+                            if (!_state.value.isPlaying && !_state.value.title.isNullOrBlank()) {
+                                dispatchKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                                return@launch
+                            }
                         }
-                        delay(600)
-                        pollSpotifyConnectIfNeeded(force = true, preferFast = true)
-                        refreshState(appCtx, publishToServer = true)
-                    } else if (sp?.connected != true) {
-                        refreshState(appCtx, publishToServer = false)
-                        if (!_state.value.isPlaying && !_state.value.title.isNullOrBlank()) {
-                            dispatchKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                        }
+                    } catch (_: Exception) {
+                        // Seguir reintentando hasta que vuelva Wi-Fi
                     }
-                } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -487,7 +601,7 @@ object TvMusicControlManager {
             syncRemoteVolumeSession(appCtx)
             if (wasBackgroundedOrScreenOff) {
                 wasBackgroundedOrScreenOff = false
-                triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 950L)
+                triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, retryForPowerOn = true)
             }
         } else {
             wasBackgroundedOrScreenOff = true
