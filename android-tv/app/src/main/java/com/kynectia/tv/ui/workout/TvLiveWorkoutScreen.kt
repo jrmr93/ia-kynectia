@@ -104,9 +104,9 @@ fun TvLiveWorkoutScreen(
         onRotateScreen()
     }
     val hasLiveModal = showExerciseGuideDialog || showMusicDialog || showFinishDialog
-    LaunchedEffect(hasLiveModal) {
+    LaunchedEffect(hasLiveModal, orientationMode) {
         if (!hasLiveModal && keepRotateFocusTick == 0) {
-            kotlinx.coroutines.delay(150)
+            kotlinx.coroutines.delay(180)
             try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
         }
     }
@@ -117,8 +117,39 @@ fun TvLiveWorkoutScreen(
         }
     }
 
+    val isCristal = TvThemeManager.selectedVisualTheme == TvVisualTheme.CRISTAL
+
     Box(modifier = Modifier.fillMaxSize()) {
-        if (orientationMode.isVerticalLayout) {
+        if (isCristal) {
+            TvCristalWorkoutContent(
+                athleteName = athleteName,
+                state = state,
+                orientationMode = orientationMode,
+                isSoundEnabled = isSoundEnabled,
+                isStandalone = isStandalone,
+                onRotateScreen = handleRotateClick,
+                rotateFocusRequester = rotateFocusRequester,
+                primaryActionFocusRequester = primaryActionFocusRequester,
+                onToggleSound = onToggleSound,
+                onTogglePause = onTogglePause,
+                onSkipRest = onSkipRest,
+                onNextExercise = onNextExercise,
+                onPrevExercise = onPrevExercise,
+                onDisconnect = onDisconnect,
+                onFinishWorkout = { showFinishDialog = true },
+                onLogSet = onLogSet,
+                onAddSet = onAddSet,
+                onIncreaseWeight = onIncreaseWeight,
+                onDecreaseWeight = onDecreaseWeight,
+                onIncreaseReps = onIncreaseReps,
+                onDecreaseReps = onDecreaseReps,
+                onIncreaseRest = onIncreaseRest,
+                onDecreaseRest = onDecreaseRest,
+                onSelectSet = onSelectSet,
+                onOpenExerciseGuide = { showExerciseGuideDialog = true },
+                onOpenMusicControl = { showMusicDialog = true }
+            )
+        } else if (orientationMode.isVerticalLayout) {
             TvLiveWorkoutVerticalContent(
                 athleteName = athleteName,
                 state = state,

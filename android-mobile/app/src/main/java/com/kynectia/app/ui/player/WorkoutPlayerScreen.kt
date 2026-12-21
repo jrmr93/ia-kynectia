@@ -182,6 +182,35 @@ fun WorkoutPlayerScreen(
     val isSelectedCompleted = selectedSetItem?.isCompleted == true
     val allSetsCompleted = currentSets.isNotEmpty() && currentSets.all { it.isCompleted }
 
+    if (ThemeManager.selectedVisualTheme == AppVisualTheme.CRISTAL) {
+        MobileCristalWorkoutContent(
+            routine = routine,
+            currentExercise = currentExercise,
+            currentSets = currentSets,
+            state = state,
+            athleteName = resolvedAthleteName,
+            calculatedOneRm = calculatedOneRm,
+            isTvConnected = isTvConnected,
+            allSetsCompleted = allSetsCompleted,
+            isSelectedCompleted = isSelectedCompleted,
+            swipeModifier = swipeModifier,
+            viewModel = viewModel,
+            onExitClick = { showExitConfirmDialog = true },
+            onShowTvCast = { showTvCastDialog = true },
+            onShowStats = { showStatsDialog = true },
+            onShowSwap = { showSwapDialog = true },
+            onShowFinish = { showFinishConfirmDialog = true },
+            onShowGuide = { showExerciseGuideDialog = true },
+            onShowRestPicker = { showRestTimerPicker = true },
+            onShowInterval = { showIntervalDialog = true },
+            onShowNotes = { showNotesDialog = true },
+            onShowAiCoach = { showAiCoachDialog = true },
+            onEditSet = { idx ->
+                viewModel.selectSet(idx)
+                editingSetIndex = idx
+            }
+        )
+    } else {
     Scaffold(
         containerColor = DarkBackground,
         bottomBar = {
@@ -693,6 +722,7 @@ fun WorkoutPlayerScreen(
                 }
             }
         }
+    }
     }
 
     // ==========================================

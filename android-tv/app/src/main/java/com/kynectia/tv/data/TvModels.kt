@@ -78,13 +78,15 @@ data class SpotifyNowPlayingData(
 data class SpotifyControlRequest(
     val userId: Int = 1,
     val action: String,
-    val deviceId: String? = null
+    val deviceId: String? = null,
+    val volumePercent: Int? = null
 )
 
 @Serializable
 data class SpotifyControlResponse(
     val ok: Boolean = false,
     val isPlaying: Boolean? = null,
+    val volumePercent: Int? = null,
     val deviceName: String? = null,
     val error: String? = null
 )

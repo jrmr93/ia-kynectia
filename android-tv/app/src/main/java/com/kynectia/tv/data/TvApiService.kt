@@ -116,11 +116,13 @@ object TvApiClient {
             service = null
         }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
         encodeDefaults = true
+        explicitNulls = false
     }
 
     fun getService(): TvApiService {

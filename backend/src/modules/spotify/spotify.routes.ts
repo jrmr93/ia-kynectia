@@ -200,6 +200,7 @@ router.post('/control', async (req: Request, res: Response) => {
       'PREVIOUS',
       'VOLUME_UP',
       'VOLUME_DOWN',
+      'SET_VOLUME',
     ];
     if (!allowed.includes(action)) {
       sendError(res, 'Acción de Spotify inválida.', 400);
@@ -207,7 +208,8 @@ router.post('/control', async (req: Request, res: Response) => {
     }
 
     const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : undefined;
-    const result = await controlSpotifyPlayback(userId, action, deviceId);
+    const volumePercent = typeof req.body?.volumePercent === 'number' ? req.body.volumePercent : undefined;
+    const result = await controlSpotifyPlayback(userId, action, deviceId, volumePercent);
     if (!result.ok) {
       sendError(res, result.error || 'No se pudo controlar Spotify Connect.', 400);
       return;

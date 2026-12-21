@@ -68,9 +68,68 @@ private val KynectiaLightColorScheme = lightColorScheme(
     onError = Blanco
 )
 
+private val KynectiaCristalDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF00F28B),
+    onPrimary = Color(0xFF052417),
+    primaryContainer = Color(0xFF142B2C),
+    onPrimaryContainer = Color(0xFF16D6DF),
+
+    secondary = Color(0xFF16D6DF),
+    onSecondary = Color(0xFF071B20),
+    secondaryContainer = Color(0xFF12363B),
+    onSecondaryContainer = Color(0xFF67E8F9),
+
+    tertiary = Color(0xFFF59E0B),
+    onTertiary = Color(0xFF090F15),
+
+    background = Color(0xFF090F15),
+    onBackground = Color(0xFFF4F8FB),
+
+    surface = Color(0xFF141E28),
+    onSurface = Color(0xFFF4F8FB),
+    surfaceVariant = Color(0xFF1D2A37),
+    onSurfaceVariant = Color(0xFFB7C5D3),
+
+    outline = Color(0xFF2D3E4F),
+    outlineVariant = Color(0x55FFFFFF),
+
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+private val KynectiaCristalLightColorScheme = lightColorScheme(
+    primary = Color(0xFF009E6D),
+    onPrimary = Blanco,
+    primaryContainer = Color(0xFFD2F5EE),
+    onPrimaryContainer = Color(0xFF044230),
+
+    secondary = Color(0xFF0891B2),
+    onSecondary = Blanco,
+    secondaryContainer = Color(0xFFD8F5F3),
+    onSecondaryContainer = Color(0xFF084C5E),
+
+    tertiary = Color(0xFF00C972),
+    onTertiary = Blanco,
+
+    background = Color(0xFFEEF4F7),
+    onBackground = Color(0xFF0F172A),
+
+    surface = Color(0xFFF7FAFC),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE3EDF2),
+    onSurfaceVariant = Color(0xFF475569),
+
+    outline = Color(0xFFC3D5E0),
+    outlineVariant = Color(0xFF67E8F9),
+
+    error = Color(0xFFDC2626),
+    onError = Blanco
+)
+
 @Composable
 fun KynectiaTheme(
     darkTheme: Boolean = ThemeManager.isDarkTheme,
+    visualTheme: AppVisualTheme = ThemeManager.selectedVisualTheme,
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
@@ -85,8 +144,13 @@ fun KynectiaTheme(
         }
     }
 
+    val scheme = when (visualTheme) {
+        AppVisualTheme.CRISTAL -> if (darkTheme) KynectiaCristalDarkColorScheme else KynectiaCristalLightColorScheme
+        AppVisualTheme.DEFAULT -> if (darkTheme) KynectiaDarkColorScheme else KynectiaLightColorScheme
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) KynectiaDarkColorScheme else KynectiaLightColorScheme,
+        colorScheme = scheme,
         typography = Typography,
         content = content
     )

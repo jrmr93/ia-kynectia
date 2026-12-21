@@ -1038,14 +1038,14 @@ router.post('/session', (_req: Request, res: Response) => {
 
 // 2. Vincular desde la app móvil (vía código PIN o QR)
 const pairSchema = z.object({
-  pinCode: z.string().min(4).max(10).optional(),
-  sessionId: z.string().optional(),
-  athleteName: z.string().optional(),
-  athleteEmail: z.string().optional(),
-  athleteId: z.number().optional(),
-  userRoutines: z.array(z.any()).optional(),
-  themeMode: z.enum(['light', 'dark']).optional(),
-}).refine(data => data.pinCode || data.sessionId, {
+  pinCode: z.string().min(4).max(10).nullable().optional(),
+  sessionId: z.string().nullable().optional(),
+  athleteName: z.string().nullable().optional(),
+  athleteEmail: z.string().nullable().optional(),
+  athleteId: z.number().nullable().optional(),
+  userRoutines: z.array(z.any()).nullable().optional(),
+  themeMode: z.enum(['light', 'dark']).nullable().optional(),
+}).refine(data => Boolean(data.pinCode) || Boolean(data.sessionId), {
   message: 'Debes proporcionar pinCode o sessionId para vincular.',
 });
 

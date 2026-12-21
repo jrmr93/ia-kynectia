@@ -7,13 +7,17 @@ import coil.Coil
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kynectia.tv.music.SpotifyVolumeHudState
 import com.kynectia.tv.music.TvKeepAliveService
+import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.system.TvAutoStartManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
@@ -93,6 +99,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                     val hasOpenModal = modalOverlayController.hasOpenModals || isUserDeactivated
                     Box(modifier = contentModifier) {
+                        val isCristalFullScreenWorkout = TvThemeManager.selectedVisualTheme == TvVisualTheme.CRISTAL &&
+                            uiState is TvUiState.LiveWorkout
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -105,29 +113,31 @@ class MainActivity : ComponentActivity() {
                                 }
                         ) {
                             // Indicador discreto en la parte superior con la orientación actual de la pantalla TV
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(TopOrientationStripBg)
-                                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ScreenRotation,
-                                    contentDescription = null,
-                                    tint = CianTech.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Orientación: ${orientationMode.label}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextSecondary.copy(alpha = 0.9f),
-                                    maxLines = 1
-                                )
+                            if (!isCristalFullScreenWorkout) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(TopOrientationStripBg)
+                                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ScreenRotation,
+                                        contentDescription = null,
+                                        tint = CianTech.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Orientación: ${orientationMode.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextSecondary.copy(alpha = 0.9f),
+                                        maxLines = 1
+                                    )
+                                }
                             }
 
                             Surface(
@@ -291,7 +301,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                            if (uiState !is TvUiState.Loading) {
+                            if (uiState !is TvUiState.Loading && !isCristalFullScreenWorkout) {
                                 val isTallPortrait = orientationMode == TvDisplayOrientation.VERTICAL_90 ||
                                     orientationMode == TvDisplayOrientation.VERTICAL_270
                                 TvPersistentMusicBar(isCompact = isTallPortrait)
@@ -300,6 +310,17 @@ class MainActivity : ComponentActivity() {
 
                         // MODALES Y PANELES ORIENTADOS (Historial, Música, Instrucciones, Confirmaciones)
                         TvModalOverlayHost(controller = modalOverlayController)
+
+                        // HUD FLOTANTE DE VOLUMEN SPOTIFY CONNECT (al pulsar Vol+/Vol- en el control de la TV)
+                        val spotifyVolHud by TvMusicControlManager.volumeHudState.collectAsState()
+                        spotifyVolHud?.let { hud ->
+                            TvSpotifyVolumeHudOverlay(
+                                hud = hud,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 34.dp)
+                            )
+                        }
 
                         // PANTALLA DE BLOQUEO EN TIEMPO REAL SI EL USUARIO ESTÁ DESACTIVADO (TAMBIÉN ROTADA)
                         if (isUserDeactivated) {
@@ -325,9 +346,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.onAppForegrounded()
+        TvMusicControlManager.onTvUiForegroundChanged(applicationContext, true)
     }
 
     override fun onStop() {
+        TvMusicControlManager.onTvUiForegroundChanged(applicationContext, false)
         super.onStop()
         viewModel.onAppBackgrounded()
         // Liberar caché de imágenes en RAM al pasar a segundo plano (p. ej. al abrir Spotify TV)
@@ -360,6 +383,27 @@ class MainActivity : ComponentActivity() {
      * El botón ATRÁS permite regresar o cancelar modales.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // En modo API Spotify, los botones físicos Vol+ / Vol- / Mute del control de la TV
+        // controlan directamente el volumen del parlante Spotify Connect activo (sin tocar el audio interno de la TV).
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            if (TvMusicControlManager.isSpotifyApiControlActive()) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_VOLUME_UP ->
+                            TvMusicControlManager.adjustSpotifyVolumeStep(applicationContext, 5)
+                        KeyEvent.KEYCODE_VOLUME_DOWN ->
+                            TvMusicControlManager.adjustSpotifyVolumeStep(applicationContext, -5)
+                        KeyEvent.KEYCODE_VOLUME_MUTE ->
+                            TvMusicControlManager.toggleSpotifyMute(applicationContext)
+                    }
+                }
+                return true
+            }
+        }
+
         var effectiveEvent = event
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             val remappedCode = when (viewModel.orientationMode.value) {
@@ -487,6 +531,86 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return super.onKeyDown(keyCode, event)
+    }
+}
+
+@Composable
+private fun TvSpotifyVolumeHudOverlay(
+    hud: SpotifyVolumeHudState,
+    modifier: Modifier = Modifier
+) {
+    val spotifyGreen = Color(0xFF1DB954)
+    Surface(
+        modifier = modifier.widthIn(min = 280.dp, max = 420.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = DarkSurface.copy(alpha = 0.96f),
+        border = BorderStroke(1.5.dp, spotifyGreen.copy(alpha = 0.85f)),
+        shadowElevation = 12.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (hud.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = spotifyGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SpeakerGroup,
+                                contentDescription = null,
+                                tint = spotifyGreen,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "VOLUMEN API SPOTIFY",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = spotifyGreen,
+                                letterSpacing = 0.7.sp
+                            )
+                        }
+                        Text(
+                            text = hud.deviceName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(
+                    text = if (hud.isMuted) "MUTE" else "${hud.volumePercent}%",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                    color = spotifyGreen
+                )
+            }
+            LinearProgressIndicator(
+                progress = { (hud.volumePercent / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
+                color = spotifyGreen,
+                trackColor = spotifyGreen.copy(alpha = 0.2f)
+            )
+        }
     }
 }
 

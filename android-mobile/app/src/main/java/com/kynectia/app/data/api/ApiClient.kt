@@ -11,11 +11,13 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
     private var serviceInstance: KynectiaApiService? = null
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
         encodeDefaults = true
+        explicitNulls = false
     }
 
     fun getService(context: Context): KynectiaApiService {

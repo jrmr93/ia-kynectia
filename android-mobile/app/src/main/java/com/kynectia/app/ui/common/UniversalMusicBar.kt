@@ -52,7 +52,8 @@ private val SpotifyGreen = Color(0xFF1DB954)
 @Composable
 fun UniversalMusicBar(
     modifier: Modifier = Modifier,
-    docked: Boolean = false
+    docked: Boolean = false,
+    glassStyle: Boolean = false
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -127,15 +128,24 @@ fun UniversalMusicBar(
     }
 
     val shape = if (docked) RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp) else RoundedCornerShape(14.dp)
+    val barBg = if (glassStyle) CristalGlassTile else DarkSurface
+    val barBorder = if (glassStyle) {
+        if (isUsingSpotifyApi) SpotifyGreen.copy(alpha = 0.65f)
+        else if (musicState.isPlaying || isRemoteTvActive) CristalCyan.copy(alpha = 0.55f)
+        else CristalGlassBorderSoft
+    } else {
+        if (musicState.isPlaying || isRemoteTvActive) CianTech.copy(alpha = 0.5f) else DarkBorder
+    }
+    val primaryTextColor = if (glassStyle) CristalTextPrimary else TextPrimary
+    val secondaryTextColor = if (glassStyle) CristalTextSecondary else TextSecondary
+    val playBtnBg = if (glassStyle) CristalEmerald else KynectiaLime
+    val playBtnTint = if (glassStyle) CristalOnEmerald else Blanco
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = DarkSurface,
-        border = BorderStroke(
-            1.dp,
-            if (musicState.isPlaying || isRemoteTvActive) CianTech.copy(alpha = 0.5f) else DarkBorder
-        )
+        color = barBg,
+        border = BorderStroke(1.dp, barBorder)
     ) {
         Row(
             modifier = Modifier
@@ -223,7 +233,7 @@ fun UniversalMusicBar(
                             fontFamily = Exo2,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = TextPrimary,
+                            color = primaryTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -261,9 +271,9 @@ fun UniversalMusicBar(
                         text = btState.statusMessage ?: subtitle,
                         fontSize = 10.sp,
                         color = when {
-                            !btState.statusMessage.isNullOrBlank() -> SuccessGreen
-                            musicState.isPlaying -> CianTech
-                            else -> TextSecondary
+                            !btState.statusMessage.isNullOrBlank() -> if (glassStyle) CristalEmerald else SuccessGreen
+                            musicState.isPlaying -> if (glassStyle) CristalCyan else CianTech
+                            else -> secondaryTextColor
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -283,7 +293,7 @@ fun UniversalMusicBar(
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
                         contentDescription = "Canción anterior",
-                        tint = TextPrimary,
+                        tint = primaryTextColor,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -291,14 +301,14 @@ fun UniversalMusicBar(
                 Surface(
                     onClick = { MusicControlManager.togglePlayPause(context) },
                     shape = CircleShape,
-                    color = KynectiaLime,
+                    color = playBtnBg,
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Reproducir o pausar música",
-                            tint = Blanco,
+                            tint = playBtnTint,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -311,7 +321,7 @@ fun UniversalMusicBar(
                     Icon(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = "Siguiente canción",
-                        tint = TextPrimary,
+                        tint = primaryTextColor,
                         modifier = Modifier.size(18.dp)
                     )
                 }

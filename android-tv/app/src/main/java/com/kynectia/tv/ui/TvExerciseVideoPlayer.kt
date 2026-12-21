@@ -20,7 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,12 +60,19 @@ fun TvExerciseVideoPlayer(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 10.dp,
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+    videoScale: Float = 1.0f,
+    videoOffsetXFraction: Float = 0.0f,
+    videoOffsetYFraction: Float = 0.0f,
     onVideoAspectRatioChanged: ((Float) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val orientation = LocalTvOrientation.current
-    val useHardwareSurface = orientation.rotationDegrees == 0f
+    val isTransformed = abs(videoScale - 1.0f) >= 0.005f ||
+        abs(videoOffsetXFraction) >= 0.005f ||
+        abs(videoOffsetYFraction) >= 0.005f
+    // SurfaceView para reproducción nativa 0° sin transformación; TextureView cuando está rotado o con zoom/desplazamiento
+    val useHardwareSurface = orientation.rotationDegrees == 0f && !isTransformed
 
     var isForeground by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -147,7 +158,7 @@ fun TvExerciseVideoPlayer(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
+            .then(if (cornerRadius > 0.dp) Modifier.clip(RoundedCornerShape(cornerRadius)) else Modifier.clipToBounds())
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
@@ -163,6 +174,9 @@ fun TvExerciseVideoPlayer(
                         (LayoutInflater.from(ctx).inflate(layoutRes, null) as PlayerView).apply {
                             player = exoPlayer
                             useController = false
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             this.resizeMode = resizeMode
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                             setKeepContentOnPlayerReset(true)
@@ -179,8 +193,18 @@ fun TvExerciseVideoPlayer(
                         if (playerView.resizeMode != resizeMode) {
                             playerView.resizeMode = resizeMode
                         }
+                        playerView.isFocusable = false
+                        playerView.isFocusableInTouchMode = false
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties { canFocus = false }
+                        .graphicsLayer {
+                            scaleX = videoScale
+                            scaleY = videoScale
+                            translationX = size.width * videoOffsetXFraction
+                            translationY = size.height * videoOffsetYFraction
+                        }
                 )
             }
         }

@@ -35,6 +35,15 @@ enum class AppVisualTheme(
         previewPrimary = Color(0xFF2563EB),
         previewAccent = Color(0xFF38BDF8),
         previewSurface = Color(0xFF0B1C3D)
+    ),
+    CRISTAL(
+        id = "cristal",
+        displayName = "Cristal",
+        subtitle = "Paneles translúcidos tipo vidrio sobre video de fondo (esmeralda y cian)",
+        isDefault = false,
+        previewPrimary = Color(0xFF00F28B),
+        previewAccent = Color(0xFF16D6DF),
+        previewSurface = Color(0xFF101820)
     );
 
     companion object {

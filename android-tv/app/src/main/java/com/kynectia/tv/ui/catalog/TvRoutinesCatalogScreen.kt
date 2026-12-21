@@ -50,6 +50,7 @@ import com.kynectia.tv.system.TvAutoStartManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.common.TvBrandLogo
+import com.kynectia.tv.ui.workout.CristalVideoFramingControlPad
 import com.kynectia.tv.ui.workout.TvRemoteActionButton
 import com.kynectia.tv.utils.TvVideoThumbnailManager
 
@@ -3326,6 +3327,71 @@ private fun TvVisualThemePickerDialog(
                             }
                         }
                     }
+                }
+
+                // OPCIONES EXCLUSIVAS DEL TEMA CRISTAL: AGRANDAR, ACHICAR Y MOVER EL VIDEO DE FONDO
+                if (selectedTheme == TvVisualTheme.CRISTAL) {
+                    HorizontalDivider(color = DarkBorder)
+
+                    var editVerticalFraming by remember(isVertical) { mutableStateOf(isVertical) }
+                    val framing = TvThemeManager.getCristalVideoFraming(editVerticalFraming)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "VIDEO DE FONDO (TEMA CRISTAL)",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = CianTech,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                text = "Agranda, achica o mueve el video de fondo para Horizontal y Vertical.",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TvRemoteActionButton(
+                            icon = Icons.Default.StayCurrentLandscape,
+                            label = "Horizontal",
+                            isPrimary = !editVerticalFraming,
+                            compact = true,
+                            onClick = { editVerticalFraming = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvRemoteActionButton(
+                            icon = Icons.Default.StayCurrentPortrait,
+                            label = "Vertical",
+                            isPrimary = editVerticalFraming,
+                            compact = true,
+                            onClick = { editVerticalFraming = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    CristalVideoFramingControlPad(
+                        isVertical = editVerticalFraming,
+                        framing = framing,
+                        showPreview = true,
+                        onZoomOut = { TvThemeManager.adjustCristalVideoZoom(context, editVerticalFraming, -0.10f) },
+                        onZoomIn = { TvThemeManager.adjustCristalVideoZoom(context, editVerticalFraming, 0.10f) },
+                        onMoveUp = { TvThemeManager.moveCristalVideo(context, editVerticalFraming, 0f, -0.05f) },
+                        onMoveDown = { TvThemeManager.moveCristalVideo(context, editVerticalFraming, 0f, 0.05f) },
+                        onMoveLeft = { TvThemeManager.moveCristalVideo(context, editVerticalFraming, -0.05f, 0f) },
+                        onMoveRight = { TvThemeManager.moveCristalVideo(context, editVerticalFraming, 0.05f, 0f) },
+                        onToggleFill = { TvThemeManager.toggleCristalVideoFillMode(context, editVerticalFraming) },
+                        onReset = { TvThemeManager.resetCristalVideoFraming(context, editVerticalFraming) }
+                    )
                 }
             }
         }

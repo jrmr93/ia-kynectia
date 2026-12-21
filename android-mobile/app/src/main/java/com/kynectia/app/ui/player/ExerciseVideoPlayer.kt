@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -42,7 +43,8 @@ import com.kynectia.app.R
 @Composable
 fun ExerciseVideoPlayer(
     videoUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp
 ) {
     val context = LocalContext.current
 
@@ -101,7 +103,7 @@ fun ExerciseVideoPlayer(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .then(if (cornerRadius > 0.dp) Modifier.clip(RoundedCornerShape(cornerRadius)) else Modifier)
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {

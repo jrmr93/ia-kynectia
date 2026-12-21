@@ -36,7 +36,8 @@ export type SpotifyControlAction =
   | 'NEXT'
   | 'PREVIOUS'
   | 'VOLUME_UP'
-  | 'VOLUME_DOWN';
+  | 'VOLUME_DOWN'
+  | 'SET_VOLUME';
 
 interface StoredSpotifyToken {
   user_id: number;
@@ -453,11 +454,37 @@ export async function transferSpotifyPlayback(userId: number, deviceId: string):
 export async function controlSpotifyPlayback(
   userId: number,
   action: SpotifyControlAction,
-  explicitDeviceId?: string
-): Promise<{ ok: boolean; isPlaying?: boolean; deviceName?: string | null; error?: string }> {
+  explicitDeviceId?: string,
+  explicitVolumePercent?: number
+): Promise<{ ok: boolean; isPlaying?: boolean; volumePercent?: number; deviceName?: string | null; error?: string }> {
   const token = await getValidAccessToken(userId);
   if (!token) {
     return { ok: false, error: 'Spotify Connect no está vinculado.' };
+  }
+
+  // Ruta ultrarrápida para SET_VOLUME cuando ya tenemos deviceId y porcentaje objetivo (sin GET previo)
+  if (action === 'SET_VOLUME' && typeof explicitVolumePercent === 'number' && Number.isFinite(explicitVolumePercent)) {
+    const clampedVol = Math.max(0, Math.min(100, Math.round(explicitVolumePercent)));
+    const devId = explicitDeviceId || (await getSpotifyNowPlaying(userId)).deviceId || undefined;
+    const query = devId
+      ? `?device_id=${encodeURIComponent(devId)}&volume_percent=${clampedVol}`
+      : `?volume_percent=${clampedVol}`;
+    const volRes = await httpsRequestIpv4(`https://api.spotify.com/v1/me/player/volume${query}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Length': '0',
+      },
+    });
+    if (volRes.status >= 200 && volRes.status < 300) {
+      return { ok: true, volumePercent: clampedVol };
+    }
+    let errMsg = `HTTP ${volRes.status}`;
+    try {
+      const parsed = JSON.parse(volRes.body);
+      if (parsed?.error?.message) errMsg = parsed.error.message;
+    } catch { }
+    return { ok: false, error: errMsg };
   }
 
   const nowPlaying = await getSpotifyNowPlaying(userId);
@@ -484,6 +511,7 @@ export async function controlSpotifyPlayback(
 
   let res: { status: number; body: string };
   let nextPlaying = nowPlaying.isPlaying;
+  let resultVol: number | undefined = nowPlaying.volumePercent ?? undefined;
 
   switch (action) {
     case 'PLAY_PAUSE':
@@ -514,7 +542,15 @@ export async function controlSpotifyPlayback(
     case 'VOLUME_UP':
     case 'VOLUME_DOWN': {
       const currentVol = nowPlaying.volumePercent ?? 50;
-      const targetVol = Math.max(0, Math.min(100, currentVol + (action === 'VOLUME_UP' ? 10 : -10)));
+      const targetVol = Math.max(0, Math.min(100, currentVol + (action === 'VOLUME_UP' ? 6 : -6)));
+      resultVol = targetVol;
+      const sep = deviceQuery ? '&' : '?';
+      res = await callSpotify('PUT', `/volume${deviceQuery}${sep}volume_percent=${targetVol}`);
+      break;
+    }
+    case 'SET_VOLUME': {
+      const targetVol = Math.max(0, Math.min(100, Math.round(explicitVolumePercent ?? nowPlaying.volumePercent ?? 50)));
+      resultVol = targetVol;
       const sep = deviceQuery ? '&' : '?';
       res = await callSpotify('PUT', `/volume${deviceQuery}${sep}volume_percent=${targetVol}`);
       break;
@@ -525,6 +561,7 @@ export async function controlSpotifyPlayback(
     return {
       ok: true,
       isPlaying: nextPlaying,
+      volumePercent: resultVol,
       deviceName: nowPlaying.deviceName,
     };
   }
