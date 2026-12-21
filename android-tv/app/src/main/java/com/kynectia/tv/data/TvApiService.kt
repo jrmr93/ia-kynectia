@@ -1,7 +1,11 @@
 package com.kynectia.tv.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.kynectia.tv.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
@@ -109,12 +113,45 @@ interface TvApiService {
 }
 
 object TvApiClient {
+    const val INTERNET_BASE_URL = "https://kynectia.maldo.uk/api/v1/"
+    const val LAN_BASE_URL = "http://192.168.20.8:4000/api/v1/"
+
+    private const val NETWORK_PREFS_NAME = "kynectia_tv_network_prefs"
+    private const val KEY_USE_INTERNET = "tv_use_internet_connection"
+
+    @Volatile
+    private var networkPrefs: SharedPreferences? = null
+
+    private val _isInternetMode = MutableStateFlow(true)
+    val isInternetMode: StateFlow<Boolean> = _isInternetMode.asStateFlow()
+
     private var service: TvApiService? = null
-    var baseUrl: String = BuildConfig.DEFAULT_BASE_URL
+    var baseUrl: String = INTERNET_BASE_URL
         set(value) {
             field = if (value.endsWith("/")) value else "$value/"
             service = null
         }
+
+    fun init(context: Context) {
+        if (networkPrefs == null) {
+            synchronized(this) {
+                if (networkPrefs == null) {
+                    val p = context.applicationContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
+                    networkPrefs = p
+                    val useInternet = p.getBoolean(KEY_USE_INTERNET, true)
+                    _isInternetMode.value = useInternet
+                    baseUrl = if (useInternet) INTERNET_BASE_URL else LAN_BASE_URL
+                }
+            }
+        }
+    }
+
+    fun setInternetMode(context: Context, useInternet: Boolean) {
+        init(context)
+        networkPrefs?.edit()?.putBoolean(KEY_USE_INTERNET, useInternet)?.apply()
+        _isInternetMode.value = useInternet
+        baseUrl = if (useInternet) INTERNET_BASE_URL else LAN_BASE_URL
+    }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
@@ -137,9 +174,9 @@ object TvApiClient {
         }
 
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(3000, TimeUnit.MILLISECONDS)
-            .readTimeout(3000, TimeUnit.MILLISECONDS)
-            .writeTimeout(3000, TimeUnit.MILLISECONDS)
+            .connectTimeout(8000, TimeUnit.MILLISECONDS)
+            .readTimeout(10000, TimeUnit.MILLISECONDS)
+            .writeTimeout(10000, TimeUnit.MILLISECONDS)
             .addInterceptor(loggingInterceptor)
             .build()
 
@@ -154,20 +191,8 @@ object TvApiClient {
         return retrofit.create(TvApiService::class.java)
     }
 
-    fun resolveRemoteMediaUrl(urlOrPath: String?): String? {
-        if (urlOrPath.isNullOrBlank()) return null
-        if (urlOrPath.startsWith("file://")) return urlOrPath
-        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
-            if (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2") || urlOrPath.contains("://192.168.0.24")) {
-                return urlOrPath
-                    .replace("://localhost", "://192.168.20.8")
-                    .replace("://127.0.0.1", "://192.168.20.8")
-                    .replace("://10.0.2.2", "://192.168.20.8")
-                    .replace("://192.168.0.24", "://192.168.20.8")
-            }
-            return urlOrPath
-        }
-        val root = try {
+    private fun currentRootOrigin(): String {
+        return try {
             val uri = java.net.URI(baseUrl)
             if (uri.port != -1) {
                 "${uri.scheme}://${uri.host}:${uri.port}"
@@ -176,6 +201,31 @@ object TvApiClient {
             }
         } catch (_: Exception) {
             baseUrl.substringBefore("/api/v1").removeSuffix("/")
+        }
+    }
+
+    fun resolveRemoteMediaUrl(urlOrPath: String?): String? {
+        if (urlOrPath.isNullOrBlank()) return null
+        if (urlOrPath.startsWith("file://")) return urlOrPath
+        val root = currentRootOrigin()
+        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
+            val isKynectiaHost = urlOrPath.contains("://localhost") ||
+                urlOrPath.contains("://127.0.0.1") ||
+                urlOrPath.contains("://10.0.2.2") ||
+                urlOrPath.contains("://192.168.0.24") ||
+                urlOrPath.contains("://192.168.20.8") ||
+                urlOrPath.contains("://kynectia.maldo.uk")
+            if (isKynectiaHost) {
+                return try {
+                    val uri = java.net.URI(urlOrPath)
+                    val path = uri.rawPath ?: ""
+                    val query = uri.rawQuery?.let { "?$it" } ?: ""
+                    "$root$path$query"
+                } catch (_: Exception) {
+                    urlOrPath
+                }
+            }
+            return urlOrPath
         }
         val cleanPath = if (urlOrPath.startsWith("/")) urlOrPath else "/$urlOrPath"
         return "$root$cleanPath"

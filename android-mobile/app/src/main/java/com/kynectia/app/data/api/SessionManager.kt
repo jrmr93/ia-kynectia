@@ -14,12 +14,14 @@ class SessionManager(context: Context) {
 
     companion object {
         private const val KEY_BASE_URL = "base_url"
+        private const val KEY_USE_INTERNET = "use_internet_connection"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_PROFILE = "user_profile"
 
+        const val INTERNET_URL = "https://kynectia.maldo.uk/api/v1/"
         const val HOST_LAN_URL = "http://192.168.20.8:4000/api/v1/"
         const val ADB_REVERSE_URL = "http://localhost:4000/api/v1/"
-        const val EMULATOR_URL = "http://192.168.20.8:4000/api/v1/"
+        const val EMULATOR_URL = "https://kynectia.maldo.uk/api/v1/"
 
         @Volatile
         private var instance: SessionManager? = null
@@ -38,23 +40,43 @@ class SessionManager(context: Context) {
                 || Build.MODEL.contains("Emulator")
                 || Build.MODEL.contains("Android SDK built for x86")
 
+    var isInternetMode: Boolean
+        get() = prefs.getBoolean(KEY_USE_INTERNET, true)
+        set(value) {
+            val targetUrl = if (value) INTERNET_URL else HOST_LAN_URL
+            prefs.edit()
+                .putBoolean(KEY_USE_INTERNET, value)
+                .putString(KEY_BASE_URL, targetUrl)
+                .apply()
+            ApiClient.reset()
+        }
+
     var baseUrl: String
         get() {
+            val hasExplicitNetPref = prefs.contains(KEY_USE_INTERNET)
+            val useInternet = prefs.getBoolean(KEY_USE_INTERNET, true)
             val saved = prefs.getString(KEY_BASE_URL, null)
             return if (!saved.isNullOrBlank()) {
-                // Auto-migrar URLs antiguas (local/emulador/PC anterior) al servidor Proxmox 192.168.20.8
+                // Auto-migrar URLs antiguas (local/emulador/PC anterior o LAN previa sin preferencia explícita)
                 if (saved.contains("10.0.2.2") || saved.contains("localhost") || saved.contains("127.0.0.1") || saved.contains("192.168.0.24")) {
-                    HOST_LAN_URL
+                    if (useInternet) INTERNET_URL else HOST_LAN_URL
+                } else if (!hasExplicitNetPref && saved == HOST_LAN_URL) {
+                    INTERNET_URL
                 } else {
                     saved
                 }
             } else {
-                HOST_LAN_URL
+                if (useInternet) INTERNET_URL else HOST_LAN_URL
             }
         }
         set(value) {
             val normalized = if (value.endsWith("/")) value else "$value/"
-            prefs.edit().putString(KEY_BASE_URL, normalized).apply()
+            val detectedInternet = normalized.startsWith("https://", ignoreCase = true) ||
+                normalized.contains("kynectia.maldo.uk", ignoreCase = true)
+            prefs.edit()
+                .putString(KEY_BASE_URL, normalized)
+                .putBoolean(KEY_USE_INTERNET, detectedInternet)
+                .apply()
             ApiClient.reset()
         }
 

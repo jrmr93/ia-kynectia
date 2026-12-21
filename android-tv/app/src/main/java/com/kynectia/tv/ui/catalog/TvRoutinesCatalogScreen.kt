@@ -47,6 +47,7 @@ import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
 import com.kynectia.tv.system.TvAutoStartManager
+import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.common.TvBrandLogo
@@ -84,6 +85,7 @@ fun TvRoutinesCatalogScreen(
     onRotateScreen: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleTheme: () -> Unit = {},
+    onNetworkModeChanged: () -> Unit = {},
     onDismissOfflineWarning: () -> Unit = {},
     onPromptSignOut: () -> Unit = {},
     onConfirmSignOut: () -> Unit = {},
@@ -371,6 +373,7 @@ fun TvRoutinesCatalogScreen(
         // HISTORIAL DE SESIONES EN PANTALLA TV
         if (showThemeDialog) {
         TvVisualThemePickerDialog(
+            onNetworkModeChanged = onNetworkModeChanged,
             onDismiss = { showThemeDialog = false }
         )
     }
@@ -3005,6 +3008,7 @@ private fun formatTvDateTimeString(isoString: String?): String {
  */
 @Composable
 private fun TvVisualThemePickerDialog(
+    onNetworkModeChanged: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -3013,6 +3017,9 @@ private fun TvVisualThemePickerDialog(
     val isDark = TvThemeManager.isDarkTheme
     val selectedTheme = TvThemeManager.selectedVisualTheme
     val autoStartEnabled by TvAutoStartManager.isAutoStartEnabled.collectAsState()
+    val isInternetMode by TvApiClient.isInternetMode.collectAsState()
+    val autoResumeMusicEnabled by TvMusicControlManager.autoResumeEnabled.collectAsState()
+    val lastMusicSummary by TvMusicControlManager.lastSavedPlaybackSummary.collectAsState()
     var hasOverlayPermission by remember { mutableStateOf(TvAutoStartManager.canDrawOverlays(context)) }
     val firstFocusRequester = remember { FocusRequester() }
 
@@ -3191,6 +3198,185 @@ private fun TvVisualThemePickerDialog(
                                 contentColor = KynectiaOrange,
                                 onClick = { TvAutoStartManager.openOverlayPermissionSettings(context) },
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = DarkBorder)
+
+                // SECCIÓN 2: CONEXIÓN AL SERVIDOR (INTERNET HTTPS vs RED LOCAL LAN)
+                Text(
+                    text = "CONEXIÓN AL SERVIDOR (INTERNET / LAN)",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                var isNetToggleFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = {
+                        TvApiClient.setInternetMode(context, !isInternetMode)
+                        onNetworkModeChanged()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isNetToggleFocused -> KynectiaBlue
+                        isInternetMode -> CianTech.copy(alpha = 0.16f)
+                        else -> DarkSurfaceVariant
+                    },
+                    border = BorderStroke(
+                        width = if (isNetToggleFocused || isInternetMode) 2.dp else 1.dp,
+                        color = when {
+                            isNetToggleFocused -> Color.White
+                            isInternetMode -> CianTech
+                            else -> DarkBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isNetToggleFocused = it.isFocused }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isInternetMode) Icons.Default.Public else Icons.Default.Lan,
+                            contentDescription = null,
+                            tint = when {
+                                isNetToggleFocused -> Color.White
+                                isInternetMode -> CianTech
+                                else -> WarningAmber
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isInternetMode) "Conexión directa por Internet" else "Conexión por Red Local (LAN)",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isNetToggleFocused) Color.White else TextPrimary,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = if (isInternetMode) "https://kynectia.maldo.uk • Funciona desde cualquier red"
+                                       else "http://192.168.20.8:4000 • Solo dentro de tu red local Wi-Fi",
+                                fontSize = 10.sp,
+                                color = if (isNetToggleFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                isNetToggleFocused -> Color.White.copy(alpha = 0.22f)
+                                isInternetMode -> CianTech.copy(alpha = 0.22f)
+                                else -> WarningAmber.copy(alpha = 0.22f)
+                            }
+                        ) {
+                            Text(
+                                text = if (isInternetMode) "INTERNET" else "LAN",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = when {
+                                    isNetToggleFocused -> Color.White
+                                    isInternetMode -> CianTech
+                                    else -> WarningAmber
+                                },
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = DarkBorder)
+
+                // SECCIÓN 3: RECORDAR Y REANUDAR ÚLTIMO MODO DE MÚSICA Y DISPOSITIVO
+                Text(
+                    text = "MÚSICA AL ABRIR LA APP",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                var isMusicResumeFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = {
+                        TvMusicControlManager.setAutoResumeEnabled(context, !autoResumeMusicEnabled)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isMusicResumeFocused -> KynectiaBlue
+                        autoResumeMusicEnabled -> Color(0x2210B981)
+                        else -> DarkSurfaceVariant
+                    },
+                    border = BorderStroke(
+                        width = if (isMusicResumeFocused || autoResumeMusicEnabled) 2.dp else 1.dp,
+                        color = when {
+                            isMusicResumeFocused -> Color.White
+                            autoResumeMusicEnabled -> SuccessGreen
+                            else -> DarkBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isMusicResumeFocused = it.isFocused }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = when {
+                                isMusicResumeFocused -> Color.White
+                                autoResumeMusicEnabled -> SuccessGreen
+                                else -> CianTech
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Recordar y reanudar último modo musical",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMusicResumeFocused) Color.White else TextPrimary,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Al abrir la app restaura el último modo y parlante (p. ej. API Spotify) y reanuda la reproducción.")
+                                    if (!lastMusicSummary.isNullOrBlank()) {
+                                        append("\nÚltimo guardado: $lastMusicSummary")
+                                    }
+                                },
+                                fontSize = 10.sp,
+                                color = if (isMusicResumeFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                isMusicResumeFocused -> Color.White.copy(alpha = 0.22f)
+                                autoResumeMusicEnabled -> SuccessGreen.copy(alpha = 0.22f)
+                                else -> DarkBorder.copy(alpha = 0.5f)
+                            }
+                        ) {
+                            Text(
+                                text = if (autoResumeMusicEnabled) "ACTIVADO" else "DESACTIVADO",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = when {
+                                    isMusicResumeFocused -> Color.White
+                                    autoResumeMusicEnabled -> SuccessGreen
+                                    else -> TextMuted
+                                },
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }

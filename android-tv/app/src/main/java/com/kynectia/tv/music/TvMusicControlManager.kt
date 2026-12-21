@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
@@ -100,6 +101,164 @@ object TvMusicControlManager {
     private val _volumeHudState = MutableStateFlow<SpotifyVolumeHudState?>(null)
     val volumeHudState: StateFlow<SpotifyVolumeHudState?> = _volumeHudState.asStateFlow()
 
+    private const val PREFS_NAME = "kynectia_tv_music_prefs"
+    private const val KEY_AUTO_RESUME_ENABLED = "tv_music_auto_resume_enabled"
+    private const val KEY_LAST_TARGET = "tv_music_last_target"
+    private const val KEY_LAST_SPOTIFY_DEVICE_ID = "tv_music_last_spotify_device_id"
+    private const val KEY_LAST_SPOTIFY_DEVICE_NAME = "tv_music_last_spotify_device_name"
+    private const val KEY_LAST_WAS_PLAYING = "tv_music_last_was_playing"
+
+    @Volatile
+    private var musicPrefs: SharedPreferences? = null
+    @Volatile
+    private var hasAttemptedStartupAutoResume: Boolean = false
+
+    private val _autoResumeEnabled = MutableStateFlow(true)
+    val autoResumeEnabled: StateFlow<Boolean> = _autoResumeEnabled.asStateFlow()
+
+    private val _lastSavedPlaybackSummary = MutableStateFlow<String?>(null)
+    val lastSavedPlaybackSummary: StateFlow<String?> = _lastSavedPlaybackSummary.asStateFlow()
+
+    private fun ensurePrefs(context: Context): SharedPreferences {
+        return musicPrefs ?: synchronized(this) {
+            musicPrefs ?: context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .also { p ->
+                    musicPrefs = p
+                    _autoResumeEnabled.value = p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)
+                    updateSavedSummaryFromPrefs(p)
+                }
+        }
+    }
+
+    private fun updateSavedSummaryFromPrefs(p: SharedPreferences) {
+        val targetName = p.getString(KEY_LAST_TARGET, null)
+        val devName = p.getString(KEY_LAST_SPOTIFY_DEVICE_NAME, null)
+        val target = TvMusicControlTarget.entries.find { it.name == targetName }
+        _lastSavedPlaybackSummary.value = when (target) {
+            TvMusicControlTarget.SPOTIFY_API -> if (!devName.isNullOrBlank()) "API Spotify · $devName" else "API Spotify"
+            TvMusicControlTarget.TV -> "Audio local en esta TV"
+            TvMusicControlTarget.MOBILE -> "Celular vinculado"
+            else -> if (!devName.isNullOrBlank()) "API Spotify · $devName" else null
+        }
+    }
+
+    fun setAutoResumeEnabled(context: Context, enabled: Boolean) {
+        val p = ensurePrefs(context)
+        p.edit().putBoolean(KEY_AUTO_RESUME_ENABLED, enabled).apply()
+        _autoResumeEnabled.value = enabled
+        updateSavedSummaryFromPrefs(p)
+    }
+
+    private fun persistPlaybackSnapshot(
+        target: TvMusicControlTarget? = null,
+        spotifyDeviceId: String? = null,
+        spotifyDeviceName: String? = null,
+        wasPlaying: Boolean? = null
+    ) {
+        val p = musicPrefs ?: return
+        val editor = p.edit()
+        if (target != null) editor.putString(KEY_LAST_TARGET, target.name)
+        if (!spotifyDeviceId.isNullOrBlank()) editor.putString(KEY_LAST_SPOTIFY_DEVICE_ID, spotifyDeviceId)
+        if (!spotifyDeviceName.isNullOrBlank()) editor.putString(KEY_LAST_SPOTIFY_DEVICE_NAME, spotifyDeviceName)
+        if (wasPlaying != null) editor.putBoolean(KEY_LAST_WAS_PLAYING, wasPlaying)
+        editor.apply()
+        updateSavedSummaryFromPrefs(p)
+    }
+
+    /**
+     * Inicializa las preferencias musicales y, si la opción de recordar/reanudar está habilitada,
+     * restaura el último modo de reproducción y dispositivo (p. ej. API Spotify + parlante activo)
+     * reanudando automáticamente al abrir la app.
+     */
+    fun initAndAutoResumeIfEnabled(context: Context) {
+        val appCtx = context.applicationContext
+        val p = ensurePrefs(appCtx)
+        if (hasAttemptedStartupAutoResume) return
+        hasAttemptedStartupAutoResume = true
+        if (!p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)) return
+
+        val savedTargetName = p.getString(KEY_LAST_TARGET, null)
+        val savedTarget = TvMusicControlTarget.entries.find { it.name == savedTargetName }
+        val savedDeviceId = p.getString(KEY_LAST_SPOTIFY_DEVICE_ID, null)
+        val savedDeviceName = p.getString(KEY_LAST_SPOTIFY_DEVICE_NAME, null)
+        val wasPlaying = p.getBoolean(KEY_LAST_WAS_PLAYING, false)
+
+        if (savedTarget != null) {
+            _controlTarget.value = savedTarget
+        }
+
+        val shouldResumeSpotifyApi = savedTarget == TvMusicControlTarget.SPOTIFY_API ||
+            (!savedDeviceId.isNullOrBlank() && savedTarget == TvMusicControlTarget.AUTO)
+
+        scope.launch {
+            delay(1300)
+            if (!_autoResumeEnabled.value) return@launch
+            if (shouldResumeSpotifyApi && !TvTrainingRepository.isLocalOnlyMode.value) {
+                _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
+                val uid = resolveCurrentUserId()
+                try {
+                    val nowRes = TvApiClient.getService().getSpotifyNowPlaying(userId = uid)
+                    val sp = nowRes.data
+                    if (sp != null) {
+                        spotifyConnectState = sp
+                    }
+                    if (sp?.connected == true) {
+                        val alreadyPlaying = sp.isPlaying
+                        val targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
+                        if (!alreadyPlaying && wasPlaying) {
+                            var resumed = false
+                            if (!targetDeviceId.isNullOrBlank()) {
+                                try {
+                                    val transferRes = TvApiClient.getService().transferSpotifyPlayback(
+                                        SpotifyTransferRequest(userId = uid, deviceId = targetDeviceId)
+                                    )
+                                    resumed = transferRes.success && transferRes.data?.transferred == true
+                                } catch (_: Exception) {}
+                            }
+                            if (!resumed) {
+                                try {
+                                    TvApiClient.getService().controlSpotifyPlayback(
+                                        SpotifyControlRequest(
+                                            userId = uid,
+                                            action = "PLAY",
+                                            deviceId = targetDeviceId
+                                        )
+                                    )
+                                } catch (_: Exception) {}
+                            }
+                            if (!savedDeviceName.isNullOrBlank()) {
+                                _spotifyStatusMessage.value = "Reanudando en $savedDeviceName..."
+                            }
+                            delay(700)
+                        }
+                        pollSpotifyConnectIfNeeded(force = true, preferFast = true)
+                        delay(300)
+                        refreshState(appCtx, publishToServer = true)
+                        refreshSpotifyDevices()
+                    }
+                } catch (_: Exception) {}
+            } else if (savedTarget == TvMusicControlTarget.TV && wasPlaying) {
+                try {
+                    if (TvBluetoothAudioManager.hasPermissions(appCtx)) {
+                        TvBluetoothAudioManager.forceConnectDefault(appCtx)
+                    }
+                } catch (_: Exception) {}
+                refreshState(appCtx, publishToServer = false)
+                if (!_state.value.isPlaying) {
+                    dispatchKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                    delay(500)
+                    refreshState(appCtx, publishToServer = true)
+                }
+            } else if (savedTarget == TvMusicControlTarget.MOBILE && wasPlaying) {
+                refreshState(appCtx, publishToServer = false)
+                if (!_state.value.isPlaying) {
+                    sendCommandToMobile("MEDIA_PLAY_PAUSE")
+                }
+            }
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var spotifyVolumeSendJob: Job? = null
     private var volumeHudHideJob: Job? = null
@@ -186,6 +345,7 @@ object TvMusicControlManager {
 
     fun setControlTarget(target: TvMusicControlTarget) {
         _controlTarget.value = target
+        persistPlaybackSnapshot(target = target)
         if (target == TvMusicControlTarget.SPOTIFY_API) {
             pollSpotifyConnectIfNeeded(force = true, preferFast = true)
             refreshSpotifyDevices()
@@ -230,6 +390,12 @@ object TvMusicControlManager {
                     if (_controlTarget.value != TvMusicControlTarget.SPOTIFY_API) {
                         _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
                     }
+                    persistPlaybackSnapshot(
+                        target = TvMusicControlTarget.SPOTIFY_API,
+                        spotifyDeviceId = device.id,
+                        spotifyDeviceName = device.name,
+                        wasPlaying = true
+                    )
                     delay(650)
                     pollSpotifyConnectIfNeeded(force = true, preferFast = true)
                     delay(350)
@@ -611,6 +777,7 @@ object TvMusicControlManager {
 
     fun refreshState(context: Context, publishToServer: Boolean = true) {
         val appCtx = context.applicationContext
+        ensurePrefs(appCtx)
         val hasAccess = hasListenerPermission(appCtx)
         val controller = getActiveController(appCtx)
 
@@ -709,6 +876,14 @@ object TvMusicControlManager {
                 isSpotifyApiConnected = true,
                 spotifyDeviceName = sp.deviceName,
                 spotifyVolumePercent = effectiveVol
+            )
+            persistPlaybackSnapshot(
+                target = if (_controlTarget.value == TvMusicControlTarget.AUTO || _controlTarget.value == TvMusicControlTarget.SPOTIFY_API) {
+                    TvMusicControlTarget.SPOTIFY_API
+                } else _controlTarget.value,
+                spotifyDeviceId = sp.deviceId,
+                spotifyDeviceName = sp.deviceName,
+                wasPlaying = sp.isPlaying
             )
             syncRemoteVolumeSession(appCtx)
             // Mantener actualizado mediaState del servidor con la canción real de Spotify Connect (sin eco inverso)
@@ -820,6 +995,19 @@ object TvMusicControlManager {
                 isSpotifyConnectActive = forceSpotifyApi && spotifyConnected,
                 isSpotifyApiConnected = spotifyConnected,
                 spotifyDeviceName = sp?.deviceName
+            )
+        }
+        if (hasActiveLocalPlayback && localPlaying) {
+            persistPlaybackSnapshot(
+                target = if (_controlTarget.value == TvMusicControlTarget.AUTO) TvMusicControlTarget.TV else _controlTarget.value,
+                wasPlaying = true
+            )
+        } else if (!useRemote && !localPlaying && _controlTarget.value == TvMusicControlTarget.TV) {
+            persistPlaybackSnapshot(wasPlaying = false)
+        } else if (useRemote && remote != null) {
+            persistPlaybackSnapshot(
+                target = if (remote.origin == "mobile") TvMusicControlTarget.MOBILE else null,
+                wasPlaying = remote.isPlaying
             )
         }
         syncRemoteVolumeSession(appCtx)

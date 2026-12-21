@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.ActiveWorkoutPipState
+import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.music.WorkoutKeepAliveService
 import com.kynectia.app.theme.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
 
         ThemeManager.init(applicationContext)
         TvCastManager.initialize(applicationContext)
+        MusicControlManager.initAndAutoResumeIfEnabled(applicationContext)
 
         enableEdgeToEdge()
         setContent {

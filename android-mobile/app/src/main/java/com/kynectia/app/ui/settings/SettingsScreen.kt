@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.api.SessionManager
 import com.kynectia.app.data.tv.TvCastManager
+import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import kotlinx.coroutines.Dispatchers
@@ -373,27 +374,143 @@ fun SettingsScreen(
                 }
             }
 
-            // Tarjeta de Conexión al Backend API
+            // Tarjeta de Reproducción de Música al Abrir la App
+            val autoResumeMusic by MusicControlManager.autoResumeEnabled.collectAsState()
+            val lastMusicSummary by MusicControlManager.lastSavedPlaybackSummary.collectAsState()
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, DarkBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.size(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (autoResumeMusic) SuccessGreen.copy(alpha = 0.16f) else DarkSurfaceVariant
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = if (autoResumeMusic) SuccessGreen else CianTech,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Recordar y reanudar música",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = buildString {
+                                append("Al abrir la app restaura el último modo y dispositivo (p. ej. API Spotify) y reanuda la reproducción automáticamente.")
+                                if (!lastMusicSummary.isNullOrBlank()) {
+                                    append("\nÚltimo guardado: $lastMusicSummary")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = autoResumeMusic,
+                        onCheckedChange = { enabled ->
+                            MusicControlManager.setAutoResumeEnabled(context, enabled)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Blanco,
+                            checkedTrackColor = SuccessGreen,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = DarkSurfaceVariant
+                        )
+                    )
+                }
+            }
+
+            // Tarjeta de Conexión al Backend API (Switch Internet <-> Red Local LAN)
+            var useInternetConnection by remember { mutableStateOf(sessionManager.isInternetMode) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, if (useInternetConnection) CianTech.copy(alpha = 0.55f) else DarkBorder),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "🔌 Conexión con Backend REST API",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Configura la URL base para comunicar la app móvil con el backend de Kynectia.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (useInternetConnection) CianTech.copy(alpha = 0.16f) else WarningAmber.copy(alpha = 0.16f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (useInternetConnection) Icons.Default.Public else Icons.Default.Lan,
+                                    contentDescription = null,
+                                    tint = if (useInternetConnection) CianTech else WarningAmber,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (useInternetConnection) "Conexión por Internet" else "Conexión por Red Local (LAN)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (useInternetConnection) {
+                                    "Funciona desde cualquier red Wi-Fi o datos móviles (https://kynectia.maldo.uk)."
+                                } else {
+                                    "Solo dentro de tu red local Wi-Fi (http://192.168.20.8:4000)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            checked = useInternetConnection,
+                            onCheckedChange = { useInternet ->
+                                useInternetConnection = useInternet
+                                sessionManager.isInternetMode = useInternet
+                                urlInput = sessionManager.baseUrl
+                                isTestingConnection = true
+                                connectionStatus = null
+                                coroutineScope.launch {
+                                    val status = testHealthConnection(sessionManager.baseUrl)
+                                    connectionStatus = status
+                                    isTestingConnection = false
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Blanco,
+                                checkedTrackColor = CianTech,
+                                uncheckedThumbColor = Blanco,
+                                uncheckedTrackColor = WarningAmber.copy(alpha = 0.7f)
+                            )
+                        )
+                    }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = DarkBorder)
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     OutlinedTextField(
                         value = urlInput,
@@ -420,9 +537,13 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
-                            selected = urlInput == SessionManager.HOST_LAN_URL,
-                            onClick = { urlInput = SessionManager.HOST_LAN_URL },
-                            label = { Text("Wi-Fi (192.168.0.24)", fontSize = 11.sp) },
+                            selected = urlInput == SessionManager.INTERNET_URL,
+                            onClick = {
+                                useInternetConnection = true
+                                sessionManager.isInternetMode = true
+                                urlInput = SessionManager.INTERNET_URL
+                            },
+                            label = { Text("Internet (HTTPS)", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
                                 selectedLabelColor = Blanco,
@@ -431,9 +552,13 @@ fun SettingsScreen(
                             )
                         )
                         FilterChip(
-                            selected = urlInput == SessionManager.ADB_REVERSE_URL,
-                            onClick = { urlInput = SessionManager.ADB_REVERSE_URL },
-                            label = { Text("localhost:4000", fontSize = 11.sp) },
+                            selected = urlInput == SessionManager.HOST_LAN_URL,
+                            onClick = {
+                                useInternetConnection = false
+                                sessionManager.isInternetMode = false
+                                urlInput = SessionManager.HOST_LAN_URL
+                            },
+                            label = { Text("LAN (192.168.20.8)", fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KynectiaLime,
                                 selectedLabelColor = Blanco,
@@ -443,7 +568,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -452,6 +577,7 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 sessionManager.baseUrl = urlInput.trim()
+                                useInternetConnection = sessionManager.isInternetMode
                                 isTestingConnection = true
                                 connectionStatus = null
 
@@ -523,8 +649,8 @@ suspend fun testHealthConnection(baseUrl: String): String = withContext(Dispatch
         }
 
         val client = OkHttpClient.Builder()
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectTimeout(8000, TimeUnit.MILLISECONDS)
+            .readTimeout(8000, TimeUnit.MILLISECONDS)
             .build()
 
         val request = Request.Builder().url(healthUrl).build()

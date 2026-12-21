@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
                                         onRotateScreen = { viewModel.cycleOrientation(this@MainActivity) },
                                         onToggleSound = { viewModel.toggleSound() },
                                         onToggleTheme = { viewModel.toggleThemeMode() },
+                                        onNetworkModeChanged = { viewModel.onNetworkConnectionModeChanged() },
                                         onDismissOfflineWarning = { viewModel.dismissOfflineWarning() },
                                         onPromptSignOut = { viewModel.promptSignOutDialog() },
                                         onConfirmSignOut = { viewModel.signOut() },

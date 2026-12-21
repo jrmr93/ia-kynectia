@@ -115,9 +115,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     private val sseOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
-            .writeTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -176,16 +176,33 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         java.util.Collections.synchronizedSet(LinkedHashSet())
 
     init {
+        TvApiClient.init(application.applicationContext)
         TvSessionStorage.init(application.applicationContext)
         TvOfflineCacheStorage.init(application.applicationContext)
         TvLocalMediaCache.init(application.applicationContext)
         TvThemeManager.init(application.applicationContext)
+        TvMusicControlManager.initAndAutoResumeIfEnabled(application.applicationContext)
         TvSessionStorage.getOrientationMode()?.let { savedOrient ->
             TvDisplayOrientation.entries.find { it.name == savedOrient }?.let {
                 _orientationMode.value = it
             }
         }
         restoreOrInitSession()
+    }
+
+    /**
+     * Reinicia el canal SSE y sincroniza datos al alternar entre modo Internet (HTTPS) y Red Local (LAN).
+     */
+    fun onNetworkConnectionModeChanged() {
+        val activeSessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
+        sseJob?.cancel()
+        isSseConnected = false
+        if (!activeSessionId.isNullOrBlank() && !TvTrainingRepository.isLocalOnlyMode.value) {
+            startSseStream(activeSessionId)
+        }
+        if (_uiState.value is TvUiState.RoutinesCatalog) {
+            openRoutinesCatalog()
+        }
     }
 
     /**

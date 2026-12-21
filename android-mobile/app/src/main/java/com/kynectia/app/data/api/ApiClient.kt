@@ -40,9 +40,9 @@ object ApiClient {
         }
 
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
-            .writeTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectTimeout(8000, TimeUnit.MILLISECONDS)
+            .readTimeout(10000, TimeUnit.MILLISECONDS)
+            .writeTimeout(10000, TimeUnit.MILLISECONDS)
             .addInterceptor { chain ->
                 val requestBuilder = chain.request().newBuilder()
                 sessionManager.authToken?.let { token ->
@@ -68,24 +68,11 @@ object ApiClient {
     fun resolveMediaUrl(context: Context, urlOrPath: String?): String? {
         if (urlOrPath.isNullOrBlank()) return null
         val sessionManager = SessionManager.getInstance(context)
-        val isEmulator = sessionManager.isEmulator
-
-        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
-            if (urlOrPath.contains("://localhost") || urlOrPath.contains("://127.0.0.1") || urlOrPath.contains("://10.0.2.2") || urlOrPath.contains("://192.168.0.24")) {
-                return urlOrPath
-                    .replace("://localhost", "://192.168.20.8")
-                    .replace("://127.0.0.1", "://192.168.20.8")
-                    .replace("://10.0.2.2", "://192.168.20.8")
-                    .replace("://192.168.0.24", "://192.168.20.8")
-            }
-            return urlOrPath
-        }
-
         val baseUrl = sessionManager.baseUrl
         val root = try {
             val uri = java.net.URI(baseUrl)
             val host = if (uri.host == "localhost" || uri.host == "127.0.0.1" || uri.host == "10.0.2.2" || uri.host == "192.168.0.24") {
-                "192.168.20.8"
+                if (sessionManager.isInternetMode) "kynectia.maldo.uk" else "192.168.20.8"
             } else {
                 uri.host
             }
@@ -97,6 +84,27 @@ object ApiClient {
         } catch (_: Exception) {
             baseUrl.substringBefore("/api/v1").removeSuffix("/")
         }
+
+        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
+            val isKynectiaHost = urlOrPath.contains("://localhost") ||
+                urlOrPath.contains("://127.0.0.1") ||
+                urlOrPath.contains("://10.0.2.2") ||
+                urlOrPath.contains("://192.168.0.24") ||
+                urlOrPath.contains("://192.168.20.8") ||
+                urlOrPath.contains("://kynectia.maldo.uk")
+            if (isKynectiaHost) {
+                return try {
+                    val uri = java.net.URI(urlOrPath)
+                    val path = uri.rawPath ?: ""
+                    val query = uri.rawQuery?.let { "?$it" } ?: ""
+                    "$root$path$query"
+                } catch (_: Exception) {
+                    urlOrPath
+                }
+            }
+            return urlOrPath
+        }
+
         val cleanPath = if (urlOrPath.startsWith("/")) urlOrPath else "/$urlOrPath"
         return "$root$cleanPath"
     }
