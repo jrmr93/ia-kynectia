@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import com.kynectia.app.data.model.*
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
+import com.kynectia.app.music.ActiveWorkoutPipState
+import com.kynectia.app.music.WorkoutKeepAliveService
 import com.kynectia.app.utils.VideoThumbnailManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -567,16 +569,7 @@ class WorkoutPlayerViewModel(
             }
             syncStateToTv()
 
-            val exIdAtLog = currentEx.exercise_id
-            startRestTimer(onTimerFinished = {
-                val latestState = _uiState.value
-                val latestRoutine = latestState.routine ?: return@startRestTimer
-                val latestSets = latestState.exerciseSetsMap[exIdAtLog] ?: return@startRestTimer
-                val allCompleted = latestSets.isNotEmpty() && latestSets.all { it.isCompleted }
-                if (allCompleted && latestState.currentExerciseIndex < latestRoutine.exercises.size - 1) {
-                    nextExercise()
-                }
-            })
+            startRestTimer(onTimerFinished = { advanceIfExerciseCompleted() })
         }
     }
 
@@ -636,7 +629,7 @@ class WorkoutPlayerViewModel(
                     )
                 }
                 syncStateToTv()
-                startRestTimer(onTimerFinished = {})
+                startRestTimer(onTimerFinished = { advanceIfExerciseCompleted() })
             } else {
                 restTimerJob?.cancel()
                 restRemainingMs = 0L
@@ -741,11 +734,27 @@ class WorkoutPlayerViewModel(
         syncStateToTv()
     }
 
+    /**
+     * Comprueba si todas las series del ejercicio actual ya están cumplidas (tras finalizar o saltar
+     * su descanso correspondiente) y cambia automáticamente al siguiente ejercicio.
+     */
+    private fun advanceIfExerciseCompleted() {
+        val latestState = _uiState.value
+        val latestRoutine = latestState.routine ?: return
+        val currentEx = latestRoutine.exercises.getOrNull(latestState.currentExerciseIndex) ?: return
+        val latestSets = latestState.exerciseSetsMap[currentEx.exercise_id] ?: return
+        val allCompleted = latestSets.isNotEmpty() && latestSets.all { it.isCompleted }
+        if (allCompleted && latestState.currentExerciseIndex < latestRoutine.exercises.size - 1) {
+            nextExercise()
+        }
+    }
+
     fun skipRest() {
         restTimerJob?.cancel()
         restRemainingMs = 0L
         _uiState.update { it.copy(isResting = false, restSecondsRemaining = 0) }
         syncStateToTv()
+        advanceIfExerciseCompleted()
     }
 
     fun jumpToExercise(index: Int) {
@@ -944,6 +953,8 @@ class WorkoutPlayerViewModel(
         }
 
         syncStateToTv(isFinished = true, summary = summary)
+        WorkoutKeepAliveService.clearWorkoutPipState()
+        WorkoutKeepAliveService.stop(appContext)
     }
 
     fun cancelWorkout() {
@@ -952,17 +963,41 @@ class WorkoutPlayerViewModel(
             repository.cancelWorkoutSession()
         }
         _uiState.update { it.copy(isWorkoutFinished = true, isResting = false) }
+        WorkoutKeepAliveService.clearWorkoutPipState()
+        WorkoutKeepAliveService.stop(appContext)
         // Limpiar el estado de la TV instantáneamente para que regrese al catálogo / modo monitor
         TvCastManager.resetWorkout(appContext)
     }
 
     fun syncStateToTv(isFinished: Boolean = false, summary: WorkoutSummaryResult? = null) {
-        if (!TvCastManager.isTvConnected.value) return
         val state = _uiState.value
-        val routine = state.routine ?: return
-        val currentExercise = routine.exercises.getOrNull(state.currentExerciseIndex)
+        val routine = state.routine
+        val currentExercise = routine?.exercises?.getOrNull(state.currentExerciseIndex)
         val currentSets = state.exerciseSetsMap[currentExercise?.exercise_id] ?: emptyList()
         val totalSets = if (currentSets.isNotEmpty()) currentSets.size else (currentExercise?.sets ?: 5)
+
+        // Mantener actualizado el estado de la mini-ventana PiP aunque no haya TV conectada
+        if (routine != null && !isFinished && !state.isWorkoutFinished) {
+            WorkoutKeepAliveService.updatePipState(
+                ActiveWorkoutPipState(
+                    isWorkoutActive = true,
+                    routineName = routine.name,
+                    exerciseName = currentExercise?.exercise_name ?: "Ejercicio",
+                    elapsedSeconds = state.elapsedWorkoutSeconds,
+                    currentSetNumber = state.currentSetNumber,
+                    totalSets = totalSets,
+                    isResting = state.isResting,
+                    restRemainingSeconds = state.restSecondsRemaining,
+                    restTotalSeconds = state.restSecondsTotal,
+                    isPaused = state.isPaused
+                )
+            )
+        } else {
+            WorkoutKeepAliveService.clearWorkoutPipState()
+        }
+
+        if (!TvCastManager.isTvConnected.value) return
+        if (routine == null) return
         val completedNumbers = currentSets.filter { it.isCompleted }.map { it.setNumber }
         val completedCount = completedNumbers.size
 

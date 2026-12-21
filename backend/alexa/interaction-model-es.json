@@ -1,0 +1,279 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "kynectia",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "NextSetIntent",
+          "slots": [],
+          "samples": [
+            "siguiente serie",
+            "registrar serie",
+            "registra la serie",
+            "serie completada",
+            "serie terminada",
+            "terminé la serie",
+            "termine la serie",
+            "listo",
+            "anota la serie",
+            "completa la serie"
+          ]
+        },
+        {
+          "name": "SkipRestIntent",
+          "slots": [],
+          "samples": [
+            "salta descanso",
+            "salta el descanso",
+            "saltar descanso",
+            "omite el descanso",
+            "termina el descanso",
+            "ya descansé",
+            "ya descanse",
+            "quitar descanso"
+          ]
+        },
+        {
+          "name": "NextExerciseIntent",
+          "slots": [],
+          "samples": [
+            "siguiente ejercicio",
+            "cambia de ejercicio",
+            "pasar al siguiente ejercicio",
+            "avanza de ejercicio",
+            "próximo ejercicio",
+            "proximo ejercicio"
+          ]
+        },
+        {
+          "name": "PreviousExerciseIntent",
+          "slots": [],
+          "samples": [
+            "ejercicio anterior",
+            "regresa al ejercicio anterior",
+            "vuelve al ejercicio anterior",
+            "retrocede de ejercicio"
+          ]
+        },
+        {
+          "name": "PauseWorkoutIntent",
+          "slots": [],
+          "samples": [
+            "pausa",
+            "pausar",
+            "pausa el entrenamiento",
+            "pausa la rutina",
+            "detén el entrenamiento",
+            "deten el entrenamiento"
+          ]
+        },
+        {
+          "name": "ResumeWorkoutIntent",
+          "slots": [],
+          "samples": [
+            "reanuda",
+            "reanudar",
+            "reanuda el entrenamiento",
+            "continúa",
+            "continua",
+            "continúa el entrenamiento",
+            "seguir entrenando"
+          ]
+        },
+        {
+          "name": "AddSetIntent",
+          "slots": [],
+          "samples": [
+            "agrega una serie",
+            "añade una serie",
+            "agregar serie",
+            "una serie más",
+            "una serie mas",
+            "otra serie"
+          ]
+        },
+        {
+          "name": "SetWeightIntent",
+          "slots": [
+            {
+              "name": "weight",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "pon {weight} kilos",
+            "cambia el peso a {weight}",
+            "cambia el peso a {weight} kilos",
+            "peso {weight}",
+            "peso {weight} kilos",
+            "carga {weight} kilos"
+          ]
+        },
+        {
+          "name": "AdjustWeightIntent",
+          "slots": [
+            {
+              "name": "direction",
+              "type": "KYNECTIA_DIRECTION"
+            },
+            {
+              "name": "delta",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "{direction} el peso",
+            "{direction} {delta} kilos",
+            "{direction} el peso {delta} kilos",
+            "{direction} la carga {delta} kilos"
+          ]
+        },
+        {
+          "name": "SetRepsIntent",
+          "slots": [
+            {
+              "name": "reps",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "pon {reps} repeticiones",
+            "cambia a {reps} repeticiones",
+            "{reps} repeticiones",
+            "pon {reps} reps"
+          ]
+        },
+        {
+          "name": "AdjustRestIntent",
+          "slots": [
+            {
+              "name": "direction",
+              "type": "KYNECTIA_DIRECTION"
+            },
+            {
+              "name": "seconds",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "{direction} {seconds} segundos de descanso",
+            "{direction} {seconds} segundos al descanso",
+            "{direction} descanso de {seconds} segundos",
+            "{direction} el descanso a {seconds} segundos"
+          ]
+        },
+        {
+          "name": "RepeatSetIntent",
+          "slots": [
+            {
+              "name": "setNumber",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "repite la serie {setNumber}",
+            "repetir serie {setNumber}",
+            "selecciona la serie {setNumber}",
+            "vuelve a la serie {setNumber}"
+          ]
+        },
+        {
+          "name": "WorkoutStatusIntent",
+          "slots": [],
+          "samples": [
+            "cómo voy",
+            "como voy",
+            "estado del entrenamiento",
+            "qué ejercicio toca",
+            "que ejercicio toca",
+            "cuánto descanso queda",
+            "cuanto descanso queda",
+            "en qué serie voy",
+            "en que serie voy"
+          ]
+        },
+        {
+          "name": "FinishWorkoutIntent",
+          "slots": [],
+          "samples": [
+            "termina el entrenamiento",
+            "terminar entrenamiento",
+            "finaliza el entrenamiento",
+            "finalizar rutina",
+            "acaba el entrenamiento"
+          ]
+        },
+        {
+          "name": "RotateTvIntent",
+          "slots": [],
+          "samples": [
+            "gira la pantalla",
+            "rota la pantalla",
+            "girar televisor",
+            "rotar tv"
+          ]
+        },
+        {
+          "name": "MusicControlIntent",
+          "slots": [
+            {
+              "name": "musicAction",
+              "type": "KYNECTIA_MUSIC_ACTION"
+            }
+          ],
+          "samples": [
+            "{musicAction} la música",
+            "{musicAction} música",
+            "{musicAction} canción",
+            "{musicAction} el volumen"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "KYNECTIA_DIRECTION",
+          "values": [
+            { "name": { "value": "sube" } },
+            { "name": { "value": "agrega" } },
+            { "name": { "value": "aumenta" } },
+            { "name": { "value": "suma" } },
+            { "name": { "value": "baja" } },
+            { "name": { "value": "quita" } },
+            { "name": { "value": "resta" } },
+            { "name": { "value": "pon" } },
+            { "name": { "value": "ajusta" } },
+            { "name": { "value": "cambia" } }
+          ]
+        },
+        {
+          "name": "KYNECTIA_MUSIC_ACTION",
+          "values": [
+            { "name": { "value": "siguiente" } },
+            { "name": { "value": "cambia" } },
+            { "name": { "value": "anterior" } },
+            { "name": { "value": "pausa" } },
+            { "name": { "value": "pon" } },
+            { "name": { "value": "sube" } },
+            { "name": { "value": "baja" } }
+          ]
+        }
+      ]
+    }
+  }
+}

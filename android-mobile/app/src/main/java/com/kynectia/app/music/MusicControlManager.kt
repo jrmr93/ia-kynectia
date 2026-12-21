@@ -35,6 +35,7 @@ data class MusicPlaybackState(
     val title: String? = null,
     val artist: String? = null,
     val sourceAppName: String? = null,
+    val sourcePackageName: String? = null,
     val artwork: Bitmap? = null,
     val artworkUrl: String? = null,
     val activeOrigin: String = "mobile", // "mobile" o "tv"
@@ -229,12 +230,14 @@ object MusicControlManager {
         var localTitle: String? = null
         var localArtist: String? = null
         var localApp: String? = null
+        var localPkg: String? = null
         var localArtwork: Bitmap? = null
         var localArtUri: String? = null
 
         if (controller != null) {
             val meta = controller.metadata
             val pbState = controller.playbackState
+            localPkg = controller.packageName
             localTitle = (meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
                 ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))?.takeIf { it.isNotBlank() }
             localArtist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -308,6 +311,7 @@ object MusicControlManager {
                 title = localTitle,
                 artist = localArtist,
                 sourceAppName = localApp,
+                sourcePackageName = localPkg,
                 artwork = localArtwork,
                 artworkUrl = localArtUri ?: serverEnrichedArtUrl,
                 activeOrigin = "mobile",
@@ -409,10 +413,52 @@ object MusicControlManager {
         }.sortedByDescending { it.isInstalled }
     }
 
+    /**
+     * Abre directamente la app de música que está reproduciendo (o la primera instalada)
+     * manteniendo viva Kynectia mediante Foreground Service + modo Picture-in-Picture (PiP).
+     */
+    fun openActiveMusicAppWithoutClosing(context: Context): Boolean {
+        val pm = context.packageManager
+        val current = _state.value
+
+        val candidatePkg = buildList {
+            current.sourcePackageName?.takeIf { it.isNotBlank() }?.let { add(it) }
+            val appName = current.sourceAppName.orEmpty()
+            when {
+                appName.contains("spotify", true) -> add("com.spotify.music")
+                appName.contains("youtube", true) -> add("com.google.android.apps.youtube.music")
+                appName.contains("apple", true) -> add("com.apple.android.music")
+                appName.contains("amazon", true) -> add("com.amazon.mp3")
+                appName.contains("deezer", true) -> add("deezer.android.app")
+                appName.contains("tidal", true) -> add("com.aspiro.tidal")
+                appName.contains("soundcloud", true) -> add("com.soundcloud.android")
+            }
+            knownApps.forEach { (_, _, pair) -> add(pair.first) }
+        }.distinct().firstOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
+
+        if (candidatePkg != null) {
+            val launchIntent = pm.getLaunchIntentForPackage(candidatePkg)
+            if (launchIntent != null) {
+                WorkoutKeepAliveService.start(context)
+                WorkoutKeepAliveService.requestPipOnLeave()
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return try {
+                    context.startActivity(launchIntent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+        return false
+    }
+
     fun launchMusicApp(context: Context, option: MusicAppOption): Boolean {
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(option.packageName)
             if (launchIntent != null) {
+                WorkoutKeepAliveService.start(context)
+                WorkoutKeepAliveService.requestPipOnLeave()
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launchIntent)
                 true

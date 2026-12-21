@@ -5,6 +5,7 @@ import { sendSuccess, sendError } from '../../utils/response';
 import { pool } from '../../database/pool';
 import { syncManager } from '../../utils/syncManager';
 import { PlansService } from '../plans/plans.service';
+import { cancelRestTimer, syncRestTransitionFromWorkoutState } from '../alexa/alexaTimers';
 import fs from 'fs';
 import https from 'https';
 import path from 'path';
@@ -75,7 +76,7 @@ function lookupItunesArtworkUrlIpv4(title?: string | null, artist?: string | nul
   });
 }
 
-interface TvWorkoutState {
+export interface TvWorkoutState {
   routineName: string;
   exerciseName: string;
   demoImageUrl?: string | null;
@@ -112,7 +113,7 @@ export interface TvRemoteCommand {
   timestamp: number;
 }
 
-interface TvSession {
+export interface TvSession {
   sessionId: string;
   pinCode: string;
   qrPayload: string;
@@ -443,6 +444,9 @@ export class TvService {
       serverNow: now,
     });
 
+    // Sincronizar transiciones de descanso con Alexa / Echo Spot si hay sesión Alexa reciente
+    syncRestTransitionFromWorkoutState(sessionId, prev, session.currentState);
+
     // Guardar en disco inmediatamente solo en cambios estructurales; en ticks de 1s hacerlo throttled
     saveSessionsToDisk(isStructuralChange);
     return { updated: true };
@@ -500,6 +504,7 @@ export class TvService {
     session.currentState = undefined;
     session.pendingCommands = [];
     saveSessionsToDisk(true);
+    void cancelRestTimer(sessionId);
 
     broadcastSse(tvStreamClients, sessionId, 'reset', {
       sessionId,
@@ -617,6 +622,42 @@ export class TvService {
     });
 
     return { action, sent: true };
+  }
+
+  /**
+   * Busca la sesión vinculada más reciente con un entrenamiento activo (o la última vinculada)
+   * para que asistentes externos como Amazon Alexa puedan controlar el entrenamiento en curso.
+   */
+  static findActiveWorkoutSession(athleteId?: number): TvSession | null {
+    if (tvSessions.size === 0) {
+      loadSessionsFromDisk();
+    }
+    const now = Date.now();
+    const allPaired = Array.from(tvSessions.values()).filter((s) => {
+      if (!s.isPaired) return false;
+      if (athleteId && s.pairedAthleteId && s.pairedAthleteId !== athleteId) return false;
+      return true;
+    });
+
+    // 1. Priorizar sesiones con entrenamiento activo no finalizado y actualizado recientemente (< 45 min)
+    const activeWorkouts = allPaired
+      .filter((s) => s.currentState && !s.currentState.isFinished && now - (s.currentState.lastUpdated || 0) < 45 * 60 * 1000)
+      .sort((a, b) => (b.currentState?.lastUpdated || 0) - (a.currentState?.lastUpdated || 0));
+
+    if (activeWorkouts.length > 0) {
+      return activeWorkouts[0];
+    }
+
+    // 2. Respaldo: última sesión vinculada con cliente SSE conectado o más reciente
+    const withClients = allPaired
+      .filter((s) => (mobileCommandClients.get(s.sessionId)?.size || 0) > 0 || (tvStreamClients.get(s.sessionId)?.size || 0) > 0)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    if (withClients.length > 0) {
+      return withClients[0];
+    }
+
+    return allPaired.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
   }
 
   static async updateMediaState(

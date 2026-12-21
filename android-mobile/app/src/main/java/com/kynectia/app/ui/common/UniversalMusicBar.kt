@@ -132,12 +132,10 @@ fun UniversalMusicBar(
                 .padding(horizontal = 10.dp, vertical = if (docked) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Carátula de la canción + título + artista + badge Celular/TV
+            // Carátula clickeable (abre directo la app de música en PiP sin cerrar Kynectia) + título/artista (abre panel)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { showMusicSheet = true }
                     .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -146,14 +144,19 @@ fun UniversalMusicBar(
                     modifier = Modifier
                         .size(if (docked) 38.dp else 42.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (isRemoteTvActive) Color(0x2EF59E0B) else KynectiaLime.copy(alpha = 0.18f)),
+                        .background(if (isRemoteTvActive) Color(0x2EF59E0B) else KynectiaLime.copy(alpha = 0.18f))
+                        .clickable {
+                            if (!MusicControlManager.openActiveMusicAppWithoutClosing(context)) {
+                                showMusicSheet = true
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     when {
                         musicState.artwork != null -> {
                             Image(
                                 bitmap = musicState.artwork!!.asImageBitmap(),
-                                contentDescription = primaryTitle,
+                                contentDescription = "Abrir app de música ($primaryTitle)",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -161,7 +164,7 @@ fun UniversalMusicBar(
                         !musicState.artworkUrl.isNullOrBlank() -> {
                             AsyncImage(
                                 model = musicState.artworkUrl,
-                                contentDescription = primaryTitle,
+                                contentDescription = "Abrir app de música ($primaryTitle)",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -169,15 +172,37 @@ fun UniversalMusicBar(
                         else -> {
                             Icon(
                                 imageVector = if (isRemoteTvActive || isControllingTv) Icons.Default.Tv else Icons.Default.MusicNote,
-                                contentDescription = null,
+                                contentDescription = "Abrir app de música",
                                 tint = if (isRemoteTvActive || isControllingTv) CalorieOrange else CianTech,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                    // Pequeño indicador en la esquina para señalar que la carátula abre la app musical en PiP
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xCC08142C)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInNew,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(8.dp)
+                        )
+                    }
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showMusicSheet = true }
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

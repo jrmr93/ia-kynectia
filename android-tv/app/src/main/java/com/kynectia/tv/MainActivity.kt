@@ -1,7 +1,9 @@
 package com.kynectia.tv
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import android.view.KeyEvent
+import coil.Coil
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kynectia.tv.music.TvKeepAliveService
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvUiState
@@ -301,6 +304,37 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppBackgrounded()
+        // Liberar caché de imágenes en RAM al pasar a segundo plano (p. ej. al abrir Spotify TV)
+        // para que Android TV no cierre el proceso de Kynectia TV por falta de memoria.
+        try {
+            Coil.imageLoader(applicationContext).memoryCache?.clear()
+        } catch (_: Exception) {}
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            try {
+                Coil.imageLoader(applicationContext).memoryCache?.clear()
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            TvKeepAliveService.stop(applicationContext)
+        }
+        super.onDestroy()
     }
 
     /**

@@ -21,10 +21,19 @@ object TvSessionStorage {
     private const val KEY_ATHLETE_NAME = "saved_athlete_name"
     private const val KEY_ATHLETE_ID = "saved_athlete_id"
     private const val KEY_DISPLAY_MODE = "saved_display_mode"
+    private const val KEY_ORIENTATION_MODE = "saved_orientation_mode"
+    private const val KEY_LAST_LIVE_WORKOUT_JSON = "saved_last_live_workout_json"
+    private const val KEY_LAST_LIVE_WORKOUT_TS = "saved_last_live_workout_ts"
 
     const val MODE_CATALOG = "catalog"
     const val MODE_MONITOR = "monitor"
     const val MODE_LOCAL = "local"
+
+    private val snapshotJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -98,6 +107,41 @@ object TvSessionStorage {
 
     fun getDisplayMode(): String {
         return prefs?.getString(KEY_DISPLAY_MODE, MODE_CATALOG) ?: MODE_CATALOG
+    }
+
+    fun saveOrientationMode(orientationName: String) {
+        prefs?.edit()?.putString(KEY_ORIENTATION_MODE, orientationName)?.apply()
+    }
+
+    fun getOrientationMode(): String? {
+        return prefs?.getString(KEY_ORIENTATION_MODE, null)
+    }
+
+    fun saveLastLiveWorkoutSnapshot(state: TvLiveWorkoutState?) {
+        val editor = prefs?.edit() ?: return
+        if (state == null || state.isFinished) {
+            editor.remove(KEY_LAST_LIVE_WORKOUT_JSON).remove(KEY_LAST_LIVE_WORKOUT_TS).apply()
+            return
+        }
+        try {
+            val encoded = snapshotJson.encodeToString(TvLiveWorkoutState.serializer(), state)
+            editor
+                .putString(KEY_LAST_LIVE_WORKOUT_JSON, encoded)
+                .putLong(KEY_LAST_LIVE_WORKOUT_TS, System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    fun getRecentLiveWorkoutSnapshot(maxAgeMs: Long = 30 * 60 * 1000L): TvLiveWorkoutState? {
+        val p = prefs ?: return null
+        val ts = p.getLong(KEY_LAST_LIVE_WORKOUT_TS, 0L)
+        if (ts <= 0L || System.currentTimeMillis() - ts > maxAgeMs) return null
+        val raw = p.getString(KEY_LAST_LIVE_WORKOUT_JSON, null) ?: return null
+        return try {
+            snapshotJson.decodeFromString(TvLiveWorkoutState.serializer(), raw)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun clearSession() {

@@ -48,6 +48,7 @@ data class TvMusicPlaybackState(
     val title: String? = null,
     val artist: String? = null,
     val sourceAppName: String? = null,
+    val sourcePackageName: String? = null,
     val artwork: Bitmap? = null,
     val artworkUrl: String? = null,
     val activeOrigin: String = "tv", // "tv" o "mobile"
@@ -246,11 +247,13 @@ object TvMusicControlManager {
         var localTitle: String? = null
         var localArtist: String? = null
         var localApp: String? = null
+        var localPkg: String? = null
         var localArtwork: Bitmap? = null
         var localArtUri: String? = null
 
         if (controller != null) {
             val meta = controller.metadata
+            localPkg = controller.packageName
             localTitle = (meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
                 ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))?.takeIf { it.isNotBlank() }
             localArtist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -346,6 +349,7 @@ object TvMusicControlManager {
                 title = localTitle,
                 artist = localArtist,
                 sourceAppName = localApp,
+                sourcePackageName = localPkg,
                 artwork = localArtwork,
                 artworkUrl = localArtUri ?: serverEnrichedArtUrl,
                 activeOrigin = "tv",
@@ -463,12 +467,71 @@ object TvMusicControlManager {
         }.sortedByDescending { it.installedPackage != null }
     }
 
+    /**
+     * Abre la app musical activa en la TV (Spotify TV, YouTube Music TV, etc.) iniciando
+     * antes TvKeepAliveService para que Android TV no cierre Kynectia TV en segundo plano.
+     */
+    fun openActiveMusicAppWithoutClosing(context: Context): Boolean {
+        val pm = context.packageManager
+        val current = _state.value
+
+        val candidatePackages = buildList {
+            current.sourcePackageName?.takeIf { it.isNotBlank() }?.let { add(it) }
+            val appName = current.sourceAppName.orEmpty()
+            when {
+                appName.contains("spotify", true) -> {
+                    add("com.spotify.tv.android")
+                    add("com.spotify.music")
+                }
+                appName.contains("youtube", true) -> {
+                    add("com.google.android.youtube.tvmusic")
+                    add("com.google.android.apps.youtube.music")
+                    add("com.google.android.youtube.tv")
+                }
+                appName.contains("apple", true) -> add("com.apple.android.music")
+                appName.contains("amazon", true) -> {
+                    add("com.amazon.music.tv")
+                    add("com.amazon.mp3")
+                }
+                appName.contains("deezer", true) -> {
+                    add("deezer.android.tv")
+                    add("deezer.android.app")
+                }
+                appName.contains("tidal", true) -> add("com.aspiro.tidal")
+            }
+            knownTvApps.forEach { (_, _, pkgs) -> addAll(pkgs) }
+        }.distinct()
+
+        val foundPkg = candidatePackages.firstOrNull { pkg ->
+            pm.getLeanbackLaunchIntentForPackage(pkg) != null || pm.getLaunchIntentForPackage(pkg) != null
+        } ?: return false
+
+        val intent = pm.getLeanbackLaunchIntentForPackage(foundPkg)
+            ?: pm.getLaunchIntentForPackage(foundPkg)
+            ?: return false
+
+        TvKeepAliveService.start(context)
+        setControlTarget(TvMusicControlTarget.TV)
+        // Reducir RAM antes de lanzar Spotify/YouTube Music para evitar que la TV cierre Kynectia
+        try {
+            coil.Coil.imageLoader(context.applicationContext).memoryCache?.clear()
+        } catch (_: Exception) {}
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun launchApp(context: Context, option: TvMusicAppOption): Boolean {
         val pkg = option.installedPackage ?: return false
         return try {
             val pm = context.packageManager
             val intent = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
             if (intent != null) {
+                TvKeepAliveService.start(context)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 true

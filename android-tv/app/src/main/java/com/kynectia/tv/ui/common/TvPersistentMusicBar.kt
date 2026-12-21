@@ -139,32 +139,64 @@ fun TvPersistentMusicBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
+                        // Carátula seleccionable con D-Pad OK -> abre la app de música sin cerrar Kynectia TV
+                        var isVertArtFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            onClick = {
+                                if (!TvMusicControlManager.openActiveMusicAppWithoutClosing(context)) {
+                                    showFullMusicDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isFromPhone) Color(0x2E2563EB) else KynectiaLime.copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                width = if (isVertArtFocused) 2.5.dp else 1.dp,
+                                color = if (isVertArtFocused) Color.White else CianTech.copy(alpha = 0.45f)
+                            ),
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isFromPhone) Color(0x2E2563EB) else KynectiaLime.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
+                                .onFocusChanged { isVertArtFocused = it.isFocused }
                         ) {
-                            when {
-                                musicState.artwork != null -> Image(
-                                    bitmap = musicState.artwork!!.asImageBitmap(),
-                                    contentDescription = titleText,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                !musicState.artworkUrl.isNullOrBlank() -> AsyncImage(
-                                    model = musicState.artworkUrl,
-                                    contentDescription = titleText,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                else -> Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = CianTech,
-                                    modifier = Modifier.size(26.dp)
-                                )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    musicState.artwork != null -> Image(
+                                        bitmap = musicState.artwork!!.asImageBitmap(),
+                                        contentDescription = "Abrir app de música ($titleText)",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    !musicState.artworkUrl.isNullOrBlank() -> AsyncImage(
+                                        model = musicState.artworkUrl,
+                                        contentDescription = "Abrir app de música ($titleText)",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    else -> Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = "Abrir app de música",
+                                        tint = CianTech,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(3.dp)
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isVertArtFocused) KynectiaBlue else Color(0xCC08142C)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.OpenInNew,
+                                        contentDescription = null,
+                                        tint = if (isVertArtFocused) Color.White else CianTech,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -318,32 +350,64 @@ fun TvPersistentMusicBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
+                    // Carátula seleccionable con D-Pad OK -> abre directo Spotify / YouTube Music TV sin cerrar Kynectia TV
+                    var isHorizArtFocused by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = {
+                            if (!TvMusicControlManager.openActiveMusicAppWithoutClosing(context)) {
+                                showFullMusicDialog = true
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isFromPhone) Color(0x2E2563EB) else KynectiaLime.copy(alpha = 0.18f),
+                        border = BorderStroke(
+                            width = if (isHorizArtFocused) 2.5.dp else 1.dp,
+                            color = if (isHorizArtFocused) Color.White else CianTech.copy(alpha = 0.4f)
+                        ),
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isFromPhone) Color(0x2E2563EB) else KynectiaLime.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
+                            .onFocusChanged { isHorizArtFocused = it.isFocused }
                     ) {
-                        when {
-                            musicState.artwork != null -> Image(
-                                bitmap = musicState.artwork!!.asImageBitmap(),
-                                contentDescription = titleText,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            !musicState.artworkUrl.isNullOrBlank() -> AsyncImage(
-                                model = musicState.artworkUrl,
-                                contentDescription = titleText,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = CianTech,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                musicState.artwork != null -> Image(
+                                    bitmap = musicState.artwork!!.asImageBitmap(),
+                                    contentDescription = "Abrir app de música ($titleText)",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                !musicState.artworkUrl.isNullOrBlank() -> AsyncImage(
+                                    model = musicState.artworkUrl,
+                                    contentDescription = "Abrir app de música ($titleText)",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Default.MusicNote,
+                                    contentDescription = "Abrir app de música",
+                                    tint = CianTech,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(2.dp)
+                                    .size(13.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isHorizArtFocused) KynectiaBlue else Color(0xCC08142C)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInNew,
+                                    contentDescription = null,
+                                    tint = if (isHorizArtFocused) Color.White else CianTech,
+                                    modifier = Modifier.size(8.dp)
+                                )
+                            }
                         }
                     }
 

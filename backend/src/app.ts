@@ -22,9 +22,11 @@ import mediaRoutes from './modules/media/media.routes';
 import auditRoutes from './modules/audit/audit.routes';
 import tvRoutes from './modules/tv/tv.routes';
 import syncRoutes from './modules/sync/sync.routes';
+import alexaRoutes from './modules/alexa/alexa.routes';
 
 export const createApp = (): Application => {
   const app = express();
+  app.set('trust proxy', 1);
 
   // 1. Seguridad HTTP y CORS (sin HSTS para servidores HTTP en red local LAN)
   app.use(
@@ -64,13 +66,20 @@ export const createApp = (): Application => {
     max: 10000,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.originalUrl.includes('/tv/') || req.originalUrl.includes('/sync/'),
+    skip: (req) => req.originalUrl.includes('/tv/') || req.originalUrl.includes('/sync/') || req.originalUrl.includes('/alexa'),
     message: { success: false, message: 'Demasiadas solicitudes desde esta IP, por favor intenta más tarde.' },
   });
   app.use(limiter);
 
-  // 3. Middlewares de parseo y logging
-  app.use(express.json({ limit: '10mb' }));
+  // 3. Middlewares de parseo y logging (guardando rawBody para validar firma criptográfica de Amazon Alexa)
+  app.use(
+    express.json({
+      limit: '10mb',
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf;
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   if (env.NODE_ENV !== 'test') {
@@ -101,6 +110,7 @@ export const createApp = (): Application => {
   apiV1.use('/audit', auditRoutes);
   apiV1.use('/tv', tvRoutes);
   apiV1.use('/sync', syncRoutes);
+  apiV1.use('/alexa', alexaRoutes);
 
   app.use('/api/v1', apiV1);
 
