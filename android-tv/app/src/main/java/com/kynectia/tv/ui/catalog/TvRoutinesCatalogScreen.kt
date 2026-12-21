@@ -46,6 +46,7 @@ import com.kynectia.tv.ui.common.TvOrientedDialog
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
+import com.kynectia.tv.system.TvAutoStartManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.common.TvBrandLogo
@@ -600,8 +601,8 @@ private fun TvRoutinesCatalogVerticalContent(
             )
 
             TvRemoteActionButton(
-                icon = Icons.Default.Palette,
-                label = "Temas",
+                icon = Icons.Default.Settings,
+                label = "Ajustes",
                 onClick = onToggleTheme,
                 compact = true,
                 modifier = Modifier
@@ -1122,8 +1123,8 @@ private fun TvRoutinesCatalogHorizontalContent(
                 )
 
                 TvRemoteActionButton(
-                    icon = Icons.Default.Palette,
-                    label = "Temas",
+                    icon = Icons.Default.Settings,
+                    label = "Ajustes",
                     compact = true,
                     onClick = onToggleTheme,
                     modifier = Modifier.focusProperties { down = firstFilterFocusRequester }
@@ -3010,9 +3011,13 @@ private fun TvVisualThemePickerDialog(
     val isVertical = orientation.isVerticalLayout
     val isDark = TvThemeManager.isDarkTheme
     val selectedTheme = TvThemeManager.selectedVisualTheme
+    val autoStartEnabled by TvAutoStartManager.isAutoStartEnabled.collectAsState()
+    var hasOverlayPermission by remember { mutableStateOf(TvAutoStartManager.canDrawOverlays(context)) }
     val firstFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        TvAutoStartManager.init(context)
+        hasOverlayPermission = TvAutoStartManager.canDrawOverlays(context)
         kotlinx.coroutines.delay(150)
         try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
     }
@@ -3023,14 +3028,15 @@ private fun TvVisualThemePickerDialog(
             color = DarkSurface,
             border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f)),
             modifier = Modifier
-                .fillMaxWidth(if (isVertical) 0.94f else 0.56f)
-                .widthIn(max = 580.dp)
+                .fillMaxWidth(if (isVertical) 0.94f else 0.58f)
+                .widthIn(max = 600.dp)
+                .heightIn(max = if (isVertical) 820.dp else 620.dp)
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
                     .padding(if (isVertical) 16.dp else 22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3049,17 +3055,17 @@ private fun TvVisualThemePickerDialog(
                                 .background(CianTech.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Palette, contentDescription = null, tint = CianTech, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = CianTech, modifier = Modifier.size(20.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Temas y Apariencia",
+                                text = "Ajustes y Temas de TV",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Solo cambia colores y estilos. Sincronizado con tu cuenta en TV y Mobile.",
+                                text = "Inicio automático al encender la TV, modo de color y tema visual.",
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -3072,6 +3078,124 @@ private fun TvVisualThemePickerDialog(
                         onClick = onDismiss
                     )
                 }
+
+                // SECCIÓN 1: AUTO-INICIO AL ENCENDER LA TV (NORMAL E INSTANTÁNEO)
+                Text(
+                    text = "INICIO AUTOMÁTICO EN TV",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                var isAutoStartFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = {
+                        val next = !autoStartEnabled
+                        TvAutoStartManager.setAutoStartEnabled(context, next)
+                        hasOverlayPermission = TvAutoStartManager.canDrawOverlays(context)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isAutoStartFocused -> KynectiaBlue
+                        autoStartEnabled -> Color(0x2210B981)
+                        else -> DarkSurfaceVariant
+                    },
+                    border = BorderStroke(
+                        width = if (isAutoStartFocused || autoStartEnabled) 2.dp else 1.dp,
+                        color = when {
+                            isAutoStartFocused -> Color.White
+                            autoStartEnabled -> SuccessGreen
+                            else -> DarkBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(firstFocusRequester)
+                        .onFocusChanged { isAutoStartFocused = it.isFocused }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PowerSettingsNew,
+                            contentDescription = null,
+                            tint = when {
+                                isAutoStartFocused -> Color.White
+                                autoStartEnabled -> SuccessGreen
+                                else -> CianTech
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Abrir Kynectia al encender la TV",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isAutoStartFocused) Color.White else TextPrimary,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Funciona con encendido normal y encendido instantáneo (standby).",
+                                fontSize = 10.sp,
+                                color = if (isAutoStartFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                isAutoStartFocused -> Color.White.copy(alpha = 0.22f)
+                                autoStartEnabled -> SuccessGreen.copy(alpha = 0.22f)
+                                else -> DarkBorder.copy(alpha = 0.5f)
+                            }
+                        ) {
+                            Text(
+                                text = if (autoStartEnabled) "ACTIVADO" else "DESACTIVADO",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = when {
+                                    isAutoStartFocused -> Color.White
+                                    autoStartEnabled -> SuccessGreen
+                                    else -> TextMuted
+                                },
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (autoStartEnabled && !hasOverlayPermission) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x22F59E0B),
+                        border = BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Android TV requiere el permiso 'Mostrar sobre otras apps' para abrir Kynectia automáticamente al encender.",
+                                fontSize = 10.sp,
+                                color = TextPrimary
+                            )
+                            TvRemoteActionButton(
+                                icon = Icons.Default.Security,
+                                label = "Conceder permiso en TV",
+                                compact = true,
+                                contentColor = KynectiaOrange,
+                                onClick = { TvAutoStartManager.openOverlayPermissionSettings(context) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = DarkBorder)
 
                 Text(
                     text = "MODO DE COLOR",
@@ -3090,9 +3214,7 @@ private fun TvVisualThemePickerDialog(
                         isPrimary = !isDark,
                         compact = true,
                         onClick = { TvThemeManager.setDarkTheme(context, false, syncToAccount = true) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(firstFocusRequester)
+                        modifier = Modifier.weight(1f)
                     )
                     TvRemoteActionButton(
                         icon = Icons.Default.DarkMode,

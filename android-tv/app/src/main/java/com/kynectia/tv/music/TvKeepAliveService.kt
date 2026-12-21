@@ -5,23 +5,79 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.kynectia.tv.MainActivity
 import com.kynectia.tv.R
+import com.kynectia.tv.system.TvAutoStartManager
 
 /**
- * Servicio ligero en primer plano para evitar que Android TV (especialmente TVs con poca RAM)
- * cierre el proceso de Kynectia TV mientras el usuario abre Spotify TV o YouTube Music TV
- * desde la carátula para cambiar de playlist o canción.
+ * Servicio ligero en primer plano para Android TV:
+ * 1. Mantiene vivo el proceso de Kynectia TV cuando el usuario abre Spotify TV / YouTube Music TV.
+ * 2. Escucha dinámicamente los eventos de Encendido Instantáneo (SCREEN_OFF -> SCREEN_ON y
+ *    DREAMING_STOPPED) para abrir Kynectia TV automáticamente al despertar la pantalla si el
+ *    usuario activó el ajuste de Auto-inicio.
  */
 class TvKeepAliveService : Service() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var wasScreenOff = false
+
+    @Volatile
+    private var lastAutoLaunchElapsedMs = 0L
+
+    @Volatile
+    private var receiverRegistered = false
+
+    private val screenWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    wasScreenOff = true
+                    Log.i(TAG, "🌙 Pantalla TV apagada / standby (encendido instantáneo armado)")
+                }
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_DREAMING_STOPPED -> {
+                    val shouldLaunch = wasScreenOff || action == Intent.ACTION_DREAMING_STOPPED
+                    wasScreenOff = false
+                    if (!shouldLaunch) return
+                    if (!TvAutoStartManager.isEnabled(context)) return
+
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAutoLaunchElapsedMs < 2500L) return
+                    lastAutoLaunchElapsedMs = now
+
+                    Log.i(TAG, "⚡ Encendido instantáneo detectado ($action): abriendo Kynectia TV...")
+                    mainHandler.postDelayed({
+                        if (TvAutoStartManager.isEnabled(applicationContext)) {
+                            TvAutoStartManager.launchKynectiaApp(applicationContext, "instant_wake:$action")
+                        }
+                    }, 650L)
+                }
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        TvAutoStartManager.init(applicationContext)
+        registerWakeReceiver()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -30,6 +86,7 @@ class TvKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
+        registerWakeReceiver()
         ensureChannel()
         val notification = buildNotification()
         try {
@@ -40,6 +97,39 @@ class TvKeepAliveService : Service() {
             }
         } catch (_: Exception) {}
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        unregisterWakeReceiver()
+        super.onDestroy()
+    }
+
+    private fun registerWakeReceiver() {
+        if (receiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_DREAMING_STOPPED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenWakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenWakeReceiver, filter)
+            }
+            receiverRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo registrar screenWakeReceiver: ${e.message}")
+        }
+    }
+
+    private fun unregisterWakeReceiver() {
+        if (!receiverRegistered) return
+        try {
+            unregisterReceiver(screenWakeReceiver)
+        } catch (_: Exception) {}
+        receiverRegistered = false
     }
 
     private fun stopForegroundCompat() {
@@ -62,7 +152,7 @@ class TvKeepAliveService : Service() {
                     "Kynectia TV Activa",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Mantiene viva la sesión de Kynectia TV mientras cambias de música"
+                    description = "Mantiene activa Kynectia TV y el inicio automático al encender la pantalla"
                     setShowBadge(false)
                 }
                 nm.createNotificationChannel(channel)
@@ -83,10 +173,17 @@ class TvKeepAliveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val autoStartOn = TvAutoStartManager.isEnabled(applicationContext)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Kynectia TV • Entrenamiento en curso")
-            .setContentText("Pulsa Atrás o selecciona Kynectia TV para regresar al entrenamiento")
+            .setContentTitle(
+                if (autoStartOn) "Kynectia TV • Auto-inicio activo"
+                else "Kynectia TV • Entrenamiento en curso"
+            )
+            .setContentText(
+                if (autoStartOn) "Kynectia se abrirá automáticamente al encender la TV"
+                else "Pulsa Atrás o selecciona Kynectia TV para regresar al entrenamiento"
+            )
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -95,6 +192,7 @@ class TvKeepAliveService : Service() {
     }
 
     companion object {
+        private const val TAG = "TvKeepAliveService"
         private const val CHANNEL_ID = "kynectia_tv_keep_alive"
         private const val NOTIFICATION_ID = 4202
         private const val ACTION_STOP = "com.kynectia.tv.action.STOP_KEEP_ALIVE"

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.tv.music.TvKeepAliveService
+import com.kynectia.tv.system.TvAutoStartManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvUiState
@@ -50,6 +51,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TvAutoStartManager.init(applicationContext)
+        if (TvAutoStartManager.isEnabled(applicationContext)) {
+            TvKeepAliveService.start(applicationContext)
+        }
         setContent {
             KynectiaTvTheme {
                 val uiState by viewModel.uiState.collectAsState()
@@ -342,7 +347,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) {
+        if (isFinishing && !TvAutoStartManager.isEnabled(applicationContext)) {
             TvKeepAliveService.stop(applicationContext)
         }
         super.onDestroy()
