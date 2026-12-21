@@ -749,7 +749,7 @@ export class TvService {
           themeMode,
           session.pairedAthleteId,
         ])
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return { themeMode };
