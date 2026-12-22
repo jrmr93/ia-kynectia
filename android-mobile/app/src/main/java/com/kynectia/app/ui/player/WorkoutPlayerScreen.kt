@@ -249,12 +249,13 @@ fun WorkoutPlayerScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
             ) {
-                // 1. BANNER MULTIMEDIA SUPERIOR CON BOTONES FLOTANTES Y SEGMENTOS DE PROGRESO
+                // 1. BANNER MULTIMEDIA SUPERIOR CON FORMATO VERTICAL 9:16 COMPLETO
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(290.dp)
-                        .background(Color.Black)
+                        .height(380.dp)
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
                 ) {
                     val subscription by TrainingRepository.userSubscription.collectAsState()
                     val allowVideo = subscription.features.allowVideoPlayback
@@ -267,16 +268,30 @@ fun WorkoutPlayerScreen(
                     )
 
                     if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
+                        if (!resolvedImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = resolvedImageUrl,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                alpha = 0.22f
+                            )
+                        }
                         ExerciseVideoPlayer(
                             videoUrl = resolvedVideoUrl,
-                            modifier = Modifier.fillMaxSize()
+                            cornerRadius = 0.dp,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(9f / 16f)
                         )
                     } else if (!resolvedImageUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = resolvedImageUrl,
                             contentDescription = currentExercise.exercise_name,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(9f / 16f),
+                            contentScale = ContentScale.Fit
                         )
                         if (!resolvedVideoUrl.isNullOrBlank() && !allowVideo) {
                             Surface(
@@ -617,6 +632,13 @@ fun WorkoutPlayerScreen(
                             )
                         }
                     }
+
+                    MobileExerciseEnglishSubtitle(
+                        exerciseName = currentExercise.exercise_name ?: "",
+                        exerciseNameEn = resolveMobileExerciseNameEn(currentExercise, state.availableExercisesCatalog),
+                        glassStyle = false,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
 
                     Spacer(modifier = Modifier.height(6.dp))
                     MobileEquipmentBadge(

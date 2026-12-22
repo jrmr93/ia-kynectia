@@ -300,6 +300,16 @@ fun ExerciseCard(
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
                 )
+                exercise.name_en?.trim()?.takeIf { it.isNotBlank() && !it.equals(exercise.name.trim(), ignoreCase = true) }?.let { nameEn ->
+                    Text(
+                        text = nameEn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                        color = KynectiaBlueLight.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 exercise.primary_muscle_name?.let { muscle ->
                     Text(
@@ -474,27 +484,44 @@ fun ExerciseDetailDialog(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // 1. PANEL MULTIMEDIA HERO (Video o Imagen Demostrativa con control de plan)
+                    // 1. PANEL MULTIMEDIA HERO (Formato vertical 9:16 para visualizar el ejercicio completo)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(230.dp),
+                            .height(420.dp),
                         shape = RoundedCornerShape(18.dp),
-                        color = DarkSurface,
+                        color = Color.Black,
                         border = BorderStroke(1.dp, DarkBorder)
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (!resolvedVideoUrl.isNullOrBlank() && features.allowVideoPlayback) {
+                                if (!resolvedImageUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = resolvedImageUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                        alpha = 0.2f
+                                    )
+                                }
                                 ExerciseVideoPlayer(
                                     videoUrl = resolvedVideoUrl,
-                                    modifier = Modifier.fillMaxSize()
+                                    cornerRadius = 12.dp,
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .aspectRatio(9f / 16f)
                                 )
                             } else if (!resolvedImageUrl.isNullOrBlank()) {
                                 AsyncImage(
                                     model = resolvedImageUrl,
                                     contentDescription = exercise.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .aspectRatio(9f / 16f),
+                                    contentScale = ContentScale.Fit
                                 )
                                 if (!resolvedVideoUrl.isNullOrBlank() && !features.allowVideoPlayback) {
                                     Surface(
@@ -567,6 +594,15 @@ fun ExerciseDetailDialog(
                                 fontSize = 20.sp,
                                 color = TextPrimary
                             )
+                            exercise.name_en?.trim()?.takeIf { it.isNotBlank() && !it.equals(exercise.name.trim(), ignoreCase = true) }?.let { nameEn ->
+                                Text(
+                                    text = nameEn,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    color = KynectiaBlueLight.copy(alpha = 0.88f)
+                                )
+                            }
                             if (!exercise.description.isNullOrBlank()) {
                                 Text(
                                     text = exercise.description,

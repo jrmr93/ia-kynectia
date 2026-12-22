@@ -6,6 +6,7 @@ import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUpload } from '../components/ImageUpload';
 import { HumanBodyVisualizer } from '../components/HumanBodyVisualizer';
+import { SuggestExercisesModal } from '../components/SuggestExercisesModal';
 import {
   Activity,
   Plus,
@@ -24,7 +25,13 @@ import {
   Filter,
   X,
   Sparkles,
-  Globe,
+  Copy,
+  Check,
+  Download,
+  ExternalLink,
+  KeyRound,
+  AlertTriangle,
+  Wand2,
 } from 'lucide-react';
 
 export const ExercisesView: React.FC = () => {
@@ -51,11 +58,13 @@ export const ExercisesView: React.FC = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
   const [deleteExercise, setDeleteExercise] = useState<Exercise | null>(null);
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
     name: '',
+    nameEn: '',
     description: '',
     executionInstructions: '',
     difficultyLevel: 'intermediate' as Exercise['difficulty_level'],
@@ -63,6 +72,8 @@ export const ExercisesView: React.FC = () => {
     demoImageUrl: '',
     demoVideoUrl: '',
     safetyRecommendations: '',
+    videoPrompt: '',
+    videoPromptGender: 'hombre' as 'hombre' | 'mujer',
     publicationStatus: 'published' as Exercise['publication_status'],
     isActive: true,
     primaryMuscleGroupId: 0,
@@ -73,16 +84,110 @@ export const ExercisesView: React.FC = () => {
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [videoInputMode, setVideoInputMode] = useState<'upload' | 'url'>('upload');
   const [autofilling, setAutofilling] = useState(false);
-  const [autofillMeta, setAutofillMeta] = useState<{ source: string; matchedName?: string } | null>(null);
+  const [autofillMeta, setAutofillMeta] = useState<{ source: string; matchedName?: string; primaryMuscleName?: string } | null>(null);
+
+  // Estado para Google Gemini AI y Prompt de Google Flow
+  const [geminiConfig, setGeminiConfig] = useState<{
+    configured: boolean;
+    source: 'env' | 'db' | null;
+    maskedKey: string | null;
+    model: string;
+  } | null>(null);
+  const [showGeminiConfig, setShowGeminiConfig] = useState(false);
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
+  const [geminiModelInput, setGeminiModelInput] = useState('gemini-3.5-flash-lite');
+  const [savingGeminiConfig, setSavingGeminiConfig] = useState(false);
+  const [generatingPrompt, setGeneratingPrompt] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
+
+  const fetchGeminiConfig = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        configured: boolean;
+        source: 'env' | 'db' | null;
+        maskedKey: string | null;
+        model: string;
+      }>('/exercises/gemini-config');
+      setGeminiConfig(res.data);
+      if (res.data?.model) {
+        setGeminiModelInput(res.data.model);
+      }
+    } catch {
+      setGeminiConfig(null);
+    }
+  }, []);
+
+  const handleSaveGeminiConfig = async () => {
+    const cleanKey = geminiApiKeyInput.trim();
+    if (!cleanKey && !geminiConfig?.configured) {
+      showToast('error', 'Ingresa tu API Key de Google Gemini.');
+      return;
+    }
+    setSavingGeminiConfig(true);
+    try {
+      const body: any = { model: geminiModelInput.trim() || 'gemini-3.5-flash-lite' };
+      if (cleanKey) body.apiKey = cleanKey;
+      const res = await apiRequest<{
+        configured: boolean;
+        source: 'env' | 'db' | null;
+        maskedKey: string | null;
+        model: string;
+      }>('/exercises/gemini-config', {
+        method: 'PUT',
+        body,
+      });
+      setGeminiConfig(res.data);
+      setGeminiApiKeyInput('');
+      setShowGeminiConfig(false);
+      showToast('success', `Gemini AI configurado correctamente (${res.data.model}).`);
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo guardar la configuración de Gemini AI.');
+    } finally {
+      setSavingGeminiConfig(false);
+    }
+  };
+
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback para origen HTTP en LAN
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyPrompt = async (text: string) => {
+    if (!text.trim()) return;
+    const ok = await copyTextSafe(text);
+    if (ok) {
+      setPromptCopied(true);
+      showToast('success', 'Prompt copiado. Pégalo en Google Flow junto con el logo de Kynectia.');
+      window.setTimeout(() => setPromptCopied(false), 2200);
+    } else {
+      showToast('error', 'No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.');
+    }
+  };
 
   const handleAutofillExercise = async () => {
     const trimmedName = formData.name.trim();
     if (trimmedName.length < 2) {
-      showToast('error', 'Ingresa primero el nombre del ejercicio para buscar su información.');
-      return;
-    }
-    if (!formData.primaryMuscleGroupId) {
-      showToast('error', 'Selecciona primero el músculo principal del ejercicio.');
+      showToast('error', 'Ingresa primero el nombre del ejercicio para autocompletar con Gemini AI.');
       return;
     }
 
@@ -90,48 +195,130 @@ export const ExercisesView: React.FC = () => {
     setAutofillMeta(null);
     try {
       const res = await apiRequest<{
+        nameEn?: string;
+        primaryMuscleGroupId: number;
+        primaryMuscleName: string;
         difficultyLevel: Exercise['difficulty_level'];
         exerciseType: Exercise['exercise_type'];
         secondaryMuscleGroupIds: number[];
         equipmentIds: number[];
+        createdEquipment?: { id: number; name: string; category: string }[];
         description: string;
         executionInstructions: string;
         safetyRecommendations: string;
         source: string;
+        model: string;
         matchedName?: string;
       }>('/exercises/autofill', {
         method: 'POST',
         body: {
           name: trimmedName,
-          primaryMuscleGroupId: formData.primaryMuscleGroupId,
+          primaryMuscleGroupId: formData.primaryMuscleGroupId || null,
         },
       });
 
       const info = res.data;
+      const nextPrimaryId = info.primaryMuscleGroupId || formData.primaryMuscleGroupId;
       setFormData((prev) => ({
         ...prev,
+        nameEn: info.nameEn || prev.nameEn,
+        primaryMuscleGroupId: nextPrimaryId,
         difficultyLevel: info.difficultyLevel || prev.difficultyLevel,
         exerciseType: info.exerciseType || prev.exerciseType,
         secondaryMuscleGroupIds: Array.isArray(info.secondaryMuscleGroupIds)
-          ? info.secondaryMuscleGroupIds.filter((id) => id !== prev.primaryMuscleGroupId)
+          ? info.secondaryMuscleGroupIds.filter((id) => id !== nextPrimaryId)
           : prev.secondaryMuscleGroupIds,
         equipmentIds: Array.isArray(info.equipmentIds) ? info.equipmentIds : prev.equipmentIds,
-        description: prev.description.trim() ? prev.description : (info.description || prev.description),
+        description: info.description || prev.description,
         executionInstructions: info.executionInstructions || prev.executionInstructions,
         safetyRecommendations: info.safetyRecommendations || prev.safetyRecommendations,
       }));
 
-      setAutofillMeta({ source: info.source, matchedName: info.matchedName });
+      setAutofillMeta({
+        source: info.source,
+        matchedName: info.matchedName,
+        primaryMuscleName: info.primaryMuscleName,
+      });
+      const createdEq = info.createdEquipment || [];
+      if (createdEq.length > 0) {
+        await fetchAuxiliaryData();
+      }
+      const eqSuffix =
+        createdEq.length > 0
+          ? ` Implementos creados: ${createdEq.map((e) => e.name).join(', ')}.`
+          : '';
       showToast(
         'success',
-        info.matchedName
-          ? `Campos rellenados automáticamente (coincidencia: ${info.matchedName}). Revisa y ajusta si lo deseas.`
-          : 'Campos rellenados automáticamente. Revisa y ajusta si lo deseas.'
+        `Ejercicio completado con ${info.source}. Músculo principal: ${info.primaryMuscleName}.${eqSuffix}`
       );
     } catch (err: any) {
-      showToast('error', err.message || 'No se pudo buscar la información del ejercicio en internet.');
+      const msg = err.message || 'No se pudo autocompletar el ejercicio con Gemini AI.';
+      showToast('error', msg);
+      if (msg.toLowerCase().includes('api key')) {
+        setShowGeminiConfig(true);
+      }
     } finally {
       setAutofilling(false);
+    }
+  };
+
+  const handleGenerateVideoPrompt = async () => {
+    const trimmedName = formData.name.trim();
+    if (trimmedName.length < 2) {
+      showToast('error', 'Ingresa primero el nombre del ejercicio para generar el prompt de Google Flow.');
+      return;
+    }
+
+    setGeneratingPrompt(true);
+    try {
+      const primaryMuscleName = muscleGroups.find((m) => m.id === formData.primaryMuscleGroupId)?.name || null;
+      const res = await apiRequest<{
+        videoPrompt: string;
+        gender: 'hombre' | 'mujer';
+        model: string;
+        savedToExercise: boolean;
+        logoUrl: string;
+      }>('/exercises/generate-video-prompt', {
+        method: 'POST',
+        body: {
+          exerciseId: editingExercise?.id || null,
+          name: trimmedName,
+          gender: formData.videoPromptGender,
+          primaryMuscleGroupId: formData.primaryMuscleGroupId || null,
+          primaryMuscleName,
+          secondaryMuscleGroupIds: formData.secondaryMuscleGroupIds,
+          equipmentIds: formData.equipmentIds,
+          difficultyLevel: formData.difficultyLevel,
+          exerciseType: formData.exerciseType,
+          executionInstructions: formData.executionInstructions,
+          safetyRecommendations: formData.safetyRecommendations,
+        },
+      });
+
+      setFormData((prev) => ({
+        ...prev,
+        videoPrompt: res.data.videoPrompt,
+        videoPromptGender: res.data.gender,
+      }));
+      if (res.data.savedToExercise) {
+        setEditingExercise((prev) =>
+          prev
+            ? { ...prev, video_prompt: res.data.videoPrompt, video_prompt_gender: res.data.gender }
+            : prev
+        );
+        fetchExercises();
+        showToast('success', 'Prompt para Google Flow generado y almacenado en el ejercicio.');
+      } else {
+        showToast('success', 'Prompt para Google Flow generado. Se guardará al registrar el ejercicio.');
+      }
+    } catch (err: any) {
+      const msg = err.message || 'No se pudo generar el prompt para Google Flow.';
+      showToast('error', msg);
+      if (msg.toLowerCase().includes('api key')) {
+        setShowGeminiConfig(true);
+      }
+    } finally {
+      setGeneratingPrompt(false);
     }
   };
 
@@ -245,8 +432,12 @@ export const ExercisesView: React.FC = () => {
   const handleOpenCreate = () => {
     setEditingExercise(null);
     setAutofillMeta(null);
+    setPromptCopied(false);
+    setShowGeminiConfig(false);
+    fetchGeminiConfig();
     setFormData({
       name: '',
+      nameEn: '',
       description: '',
       executionInstructions: '',
       difficultyLevel: 'intermediate',
@@ -254,9 +445,11 @@ export const ExercisesView: React.FC = () => {
       demoImageUrl: '',
       demoVideoUrl: '',
       safetyRecommendations: '',
+      videoPrompt: '',
+      videoPromptGender: 'hombre',
       publicationStatus: 'published',
       isActive: true,
-      primaryMuscleGroupId: muscleGroups[0]?.id || 0,
+      primaryMuscleGroupId: 0,
       secondaryMuscleGroupIds: [],
       equipmentIds: [],
     });
@@ -269,9 +462,13 @@ export const ExercisesView: React.FC = () => {
       const fullEx = res.data;
       setEditingExercise(fullEx);
       setAutofillMeta(null);
+      setPromptCopied(false);
+      setShowGeminiConfig(false);
+      fetchGeminiConfig();
 
       setFormData({
         name: fullEx.name,
+        nameEn: fullEx.name_en || '',
         description: fullEx.description || '',
         executionInstructions: fullEx.execution_instructions || '',
         difficultyLevel: fullEx.difficulty_level,
@@ -279,6 +476,8 @@ export const ExercisesView: React.FC = () => {
         demoImageUrl: fullEx.demo_image_url || '',
         demoVideoUrl: fullEx.demo_video_url || '',
         safetyRecommendations: fullEx.safety_recommendations || '',
+        videoPrompt: fullEx.video_prompt || '',
+        videoPromptGender: fullEx.video_prompt_gender === 'mujer' ? 'mujer' : 'hombre',
         publicationStatus: fullEx.publication_status,
         isActive: fullEx.is_active,
         primaryMuscleGroupId: fullEx.primary_muscle_id || (fullEx as any).primary_muscle?.id || 0,
@@ -395,7 +594,7 @@ export const ExercisesView: React.FC = () => {
             Repositorio maestro de movimientos, instrucciones técnicas, seguridad y multimedia ({totalCount} registrados).
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={() => setShowBodyVisualizer(!showBodyVisualizer)}
@@ -404,6 +603,22 @@ export const ExercisesView: React.FC = () => {
           >
             <Activity size={16} color="var(--accent-cyan)" />
             <span>{showBodyVisualizer ? 'Ocultar Modelo Anatómico' : 'Ver Modelo Anatómico'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsSuggestOpen(true)}
+            className="btn btn-secondary"
+            style={{
+              borderColor: 'rgba(0, 224, 255, 0.4)',
+              color: '#00E0FF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+            }}
+            title="Pedir a Gemini AI ejercicios nuevos por músculo sin repetir los existentes"
+          >
+            <Sparkles size={16} />
+            <span>Sugerir con IA</span>
           </button>
           <button onClick={handleOpenCreate} className="btn btn-primary">
             <Plus size={18} />
@@ -574,12 +789,14 @@ export const ExercisesView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <div
                         style={{
-                          width: '46px',
-                          height: '46px',
+                          width: ex.demo_video_url ? '36px' : '46px',
+                          height: ex.demo_video_url ? '64px' : '46px',
                           borderRadius: '8px',
                           background: ex.demo_image_url && !ex.demo_video_url
                             ? `url(${getMediaUrl(ex.demo_image_url)}) center/cover`
-                            : 'rgba(0, 242, 254, 0.1)',
+                            : ex.demo_video_url
+                              ? '#000000'
+                              : 'rgba(0, 242, 254, 0.1)',
                           border: '1px solid var(--border-subtle)',
                           display: 'flex',
                           alignItems: 'center',
@@ -596,7 +813,7 @@ export const ExercisesView: React.FC = () => {
                             loop
                             autoPlay
                             playsInline
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                           />
                         ) : !ex.demo_image_url ? (
                           <Activity size={18} color="var(--accent-cyan)" />
@@ -618,6 +835,11 @@ export const ExercisesView: React.FC = () => {
                       </div>
                       <div>
                         <p style={{ fontWeight: 600, color: '#ffffff' }}>{ex.name}</p>
+                        {ex.name_en && (
+                          <p style={{ fontSize: '0.74rem', color: 'var(--accent-cyan)', opacity: 0.85, margin: '1px 0 2px' }}>
+                            {ex.name_en}
+                          </p>
+                        )}
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                           {ex.routines_count || 0} rutina(s) activa(s)
                         </span>
@@ -772,7 +994,7 @@ export const ExercisesView: React.FC = () => {
         size="large"
       >
         <form onSubmit={handleSave}>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1.15fr 1fr', gap: '14px' }}>
             <div className="form-group">
               <label className="form-label">Nombre del Ejercicio *</label>
               <input
@@ -782,6 +1004,16 @@ export const ExercisesView: React.FC = () => {
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 placeholder="Ej. Press Militar con Barra"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Nombre en Inglés</label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.nameEn}
+                onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
+                placeholder="Ej. Barbell Overhead Press"
               />
             </div>
             <div className="form-group">
@@ -802,78 +1034,153 @@ export const ExercisesView: React.FC = () => {
             </div>
           </div>
 
-          {/* Barra de Búsqueda Inteligente en Internet (solo Panel Web) */}
+          {/* Barra de Autocompletado EXCLUSIVO con IA de Google Gemini */}
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '14px',
-              flexWrap: 'wrap',
+              flexDirection: 'column',
+              gap: '10px',
               padding: '12px 14px',
               marginBottom: '16px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.16) 0%, rgba(96, 165, 250, 0.08) 100%)',
-              border: '1px solid rgba(96, 165, 250, 0.35)',
+              background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.18) 0%, rgba(0, 224, 255, 0.08) 100%)',
+              border: '1px solid rgba(0, 224, 255, 0.35)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
-              <Globe size={18} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
-              <div style={{ fontSize: '0.8rem', lineHeight: 1.35 }}>
-                {autofillMeta ? (
-                  <>
-                    <div style={{ color: '#60A5FA', fontWeight: 600 }}>
-                      Información completada desde: {autofillMeta.source}
-                    </div>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-                      {autofillMeta.matchedName
-                        ? `Referencia encontrada: "${autofillMeta.matchedName}". Puedes editar cualquier campo antes de guardar.`
-                        : 'Puedes revisar y ajustar cualquier campo antes de guardar.'}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div style={{ color: '#ffffff', fontWeight: 600 }}>
-                      Autocompletado Inteligente desde Internet
-                    </div>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-                      Ingresa el nombre y músculo principal para rellenar dificultad, tipo, secundarios, implementos, pasos y seguridad.
-                    </div>
-                  </>
-                )}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
+                <Sparkles size={18} color="#00E0FF" style={{ flexShrink: 0 }} />
+                <div style={{ fontSize: '0.8rem', lineHeight: 1.35 }}>
+                  {autofillMeta ? (
+                    <>
+                      <div style={{ color: '#00E0FF', fontWeight: 700 }}>
+                        Completado con {autofillMeta.source}
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                        {autofillMeta.primaryMuscleName
+                          ? `Músculo principal asignado: ${autofillMeta.primaryMuscleName}. Revisa y ajusta si lo deseas.`
+                          : 'Puedes revisar y ajustar cualquier campo antes de guardar.'}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ color: '#ffffff', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>Autocompletar con IA de Gemini</span>
+                        {geminiConfig?.configured ? (
+                          <span className="badge badge-success" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                            Conectado • {geminiConfig.model}
+                          </span>
+                        ) : (
+                          <span className="badge badge-warning" style={{ fontSize: '0.68rem', padding: '1px 6px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <AlertTriangle size={10} /> API Key requerida
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                        Solo escribe el nombre del ejercicio. Gemini completará músculo principal, secundarios, dificultad, tipo, implementos, descripción, pasos y seguridad.
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiConfig((v) => !v)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 10px' }}
+                  title="Configurar API Key y modelo de Google Gemini"
+                >
+                  <KeyRound size={14} />
+                  <span>{geminiConfig?.configured ? 'Key Gemini' : 'Configurar Key'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAutofillExercise}
+                  disabled={autofilling || actionLoading || formData.name.trim().length < 2}
+                  className="btn btn-primary btn-sm"
+                  style={{
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '9px 14px',
+                    opacity: formData.name.trim().length < 2 ? 0.55 : 1,
+                  }}
+                  title={
+                    formData.name.trim().length < 2
+                      ? 'Escribe primero el nombre del ejercicio'
+                      : 'Completar automáticamente toda la información usando solo Gemini AI'
+                  }
+                >
+                  {autofilling ? (
+                    <>
+                      <RefreshCw size={15} className="spin-animation" />
+                      <span>Consultando Gemini...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={15} />
+                      <span>Autocompletar con Gemini</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleAutofillExercise}
-              disabled={autofilling || actionLoading || formData.name.trim().length < 2 || !formData.primaryMuscleGroupId}
-              className="btn btn-primary btn-sm"
-              style={{
-                whiteSpace: 'nowrap',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 14px',
-                opacity: formData.name.trim().length < 2 || !formData.primaryMuscleGroupId ? 0.55 : 1,
-              }}
-              title={
-                formData.name.trim().length < 2 || !formData.primaryMuscleGroupId
-                  ? 'Escribe el nombre del ejercicio y selecciona el músculo principal primero'
-                  : 'Buscar información en internet y rellenar los campos automáticamente'
-              }
-            >
-              {autofilling ? (
-                <>
-                  <RefreshCw size={15} className="spin-animation" />
-                  <span>Buscando...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles size={15} />
-                  <span>Buscar y Autocompletar</span>
-                </>
-              )}
-            </button>
+
+            {showGeminiConfig && (
+              <div
+                style={{
+                  marginTop: '4px',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  background: 'rgba(0, 0, 0, 0.32)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Configura tu clave de Google AI Studio (Gemini). Se guarda en la base de datos del servidor y no se expone completa al navegador.
+                  {geminiConfig?.configured && geminiConfig.maskedKey && (
+                    <span style={{ color: '#10b981', marginLeft: '6px' }}>
+                      Actual: {geminiConfig.maskedKey} ({geminiConfig.source === 'db' ? 'BD' : '.env'})
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    type="password"
+                    className="form-input"
+                    value={geminiApiKeyInput}
+                    onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                    placeholder={geminiConfig?.configured ? 'Dejar vacío para conservar la clave actual' : 'Pega aquí tu GEMINI_API_KEY (AIza...)'}
+                    style={{ padding: '7px 10px', fontSize: '0.82rem' }}
+                  />
+                  <select
+                    className="form-select"
+                    value={geminiModelInput}
+                    onChange={(e) => setGeminiModelInput(e.target.value)}
+                    style={{ padding: '7px 10px', fontSize: '0.82rem' }}
+                  >
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recomendado)</option>
+                    <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                    <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
+                    <option value="gemini-flash-latest">gemini-flash-latest</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleSaveGeminiConfig}
+                    disabled={savingGeminiConfig}
+                    className="btn btn-primary btn-sm"
+                    style={{ whiteSpace: 'nowrap', padding: '8px 12px' }}
+                  >
+                    {savingGeminiConfig ? 'Guardando...' : 'Guardar'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
@@ -1010,20 +1317,23 @@ export const ExercisesView: React.FC = () => {
                       <Trash2 size={13} /> Eliminar video
                     </button>
                   </div>
-                  <video
-                    src={getMediaUrl(formData.demoVideoUrl)}
-                    controls
-                    loop
-                    muted
-                    playsInline
-                    style={{
-                      width: '100%',
-                      maxHeight: '140px',
-                      borderRadius: '8px',
-                      background: '#000',
-                      objectFit: 'contain',
-                    }}
-                  />
+                  <div style={{ display: 'flex', justifyContent: 'center', background: '#05080f', borderRadius: '10px', padding: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
+                    <video
+                      src={getMediaUrl(formData.demoVideoUrl)}
+                      controls
+                      loop
+                      muted
+                      playsInline
+                      style={{
+                        width: '158px',
+                        aspectRatio: '9 / 16',
+                        maxHeight: '280px',
+                        borderRadius: '8px',
+                        background: '#000',
+                        objectFit: 'contain',
+                      }}
+                    />
+                  </div>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                     Almacenamiento: {formData.demoVideoUrl}
                   </span>
@@ -1087,6 +1397,17 @@ export const ExercisesView: React.FC = () => {
           </div>
 
           <div className="form-group">
+            <label className="form-label">Descripción General del Ejercicio</label>
+            <textarea
+              className="form-textarea"
+              style={{ minHeight: '62px' }}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder="Breve descripción técnica y objetivo principal del ejercicio..."
+            />
+          </div>
+
+          <div className="form-group">
             <label className="form-label">Instrucciones Paso a Paso de Ejecución</label>
             <textarea
               className="form-textarea"
@@ -1104,6 +1425,185 @@ export const ExercisesView: React.FC = () => {
               value={formData.safetyRecommendations}
               onChange={(e) => setFormData({ ...formData, safetyRecommendations: e.target.value })}
               placeholder="Cuidado con hiperextender la zona lumbar; mantener codos en ángulo de 45°..."
+            />
+          </div>
+
+          {/* Generador y Almacenamiento de Prompt para Google Flow (Video con Logo Kynectia) */}
+          <div
+            style={{
+              padding: '14px',
+              marginTop: '14px',
+              marginBottom: '12px',
+              borderRadius: '12px',
+              background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(0, 224, 255, 0.08) 100%)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
+                <Wand2 size={18} color="#10b981" style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.88rem' }}>
+                    Prompt de Video para Google Flow (con Logo Kynectia)
+                  </div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                    Genera y guarda un prompt en español listo para pegar en Google Flow junto con el logo de la marca para que el atleta vista la camiseta oficial.
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    background: 'rgba(0, 0, 0, 0.35)',
+                    borderRadius: '8px',
+                    padding: '3px',
+                    border: '1px solid rgba(255, 255, 255, 0.12)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, videoPromptGender: 'hombre' }))}
+                    className={`btn btn-sm ${formData.videoPromptGender === 'hombre' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: '0.76rem',
+                      border: 'none',
+                      background: formData.videoPromptGender === 'hombre' ? '#00a8e8' : 'transparent',
+                    }}
+                  >
+                    Hombre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, videoPromptGender: 'mujer' }))}
+                    className={`btn btn-sm ${formData.videoPromptGender === 'mujer' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      padding: '5px 12px',
+                      fontSize: '0.76rem',
+                      border: 'none',
+                      background: formData.videoPromptGender === 'mujer' ? '#ec4899' : 'transparent',
+                    }}
+                  >
+                    Mujer
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateVideoPrompt}
+                  disabled={generatingPrompt || actionLoading || formData.name.trim().length < 2}
+                  className="btn btn-primary btn-sm"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '8px 14px',
+                    background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                    border: 'none',
+                    opacity: formData.name.trim().length < 2 ? 0.55 : 1,
+                  }}
+                >
+                  {generatingPrompt ? (
+                    <>
+                      <RefreshCw size={14} className="spin-animation" />
+                      <span>Generando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 size={14} />
+                      <span>{editingExercise ? 'Generar y Guardar Prompt' : 'Generar Prompt'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Vista previa del logo oficial para adjuntar en Google Flow + acciones */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                background: 'rgba(0, 0, 0, 0.28)',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    background: '#05080f',
+                    borderRadius: '8px',
+                    padding: '6px 12px',
+                    border: '1px solid rgba(0, 224, 255, 0.25)',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <img
+                    src="/kynectia-logo-dark.png"
+                    alt="Logo oficial Kynectia"
+                    style={{ height: '24px', width: 'auto', display: 'block' }}
+                  />
+                </div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  Adjunta este logo en Google Flow como referencia visual junto con el prompt.
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <a
+                  href="/kynectia-logo-dark.png"
+                  download="kynectia-logo-dark.png"
+                  className="btn btn-secondary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+                >
+                  <Download size={13} />
+                  <span>Descargar Logo</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleCopyPrompt(formData.videoPrompt)}
+                  disabled={!formData.videoPrompt.trim()}
+                  className="btn btn-secondary btn-sm"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    opacity: !formData.videoPrompt.trim() ? 0.5 : 1,
+                    color: promptCopied ? '#10b981' : undefined,
+                  }}
+                >
+                  {promptCopied ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{promptCopied ? 'Copiado' : 'Copiar Prompt'}</span>
+                </button>
+                <a
+                  href="https://labs.google/fx/tools/flow"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none', color: '#00E0FF' }}
+                >
+                  <ExternalLink size={13} />
+                  <span>Abrir Google Flow</span>
+                </a>
+              </div>
+            </div>
+
+            <textarea
+              className="form-textarea"
+              style={{ minHeight: '115px', fontFamily: 'monospace', fontSize: '0.8rem', lineHeight: 1.45 }}
+              value={formData.videoPrompt}
+              onChange={(e) => setFormData({ ...formData, videoPrompt: e.target.value })}
+              placeholder="Aquí aparecerá el prompt en español listo para pegar en Google Flow (Gemini incluirá las instrucciones de ejecución, el género elegido y la camiseta con el logo oficial de Kynectia)..."
             />
           </div>
 
@@ -1134,7 +1634,19 @@ export const ExercisesView: React.FC = () => {
           <div>
             <div style={{ display: 'flex', gap: '20px', marginBottom: '20px', flexWrap: 'wrap' }}>
               {detailExercise.demo_video_url ? (
-                <div style={{ width: '260px', height: '175px', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-subtle)', background: '#000', position: 'relative' }}>
+                <div
+                  style={{
+                    width: '216px',
+                    aspectRatio: '9 / 16',
+                    maxHeight: '384px',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    border: '1px solid rgba(0, 242, 254, 0.25)',
+                    background: '#000',
+                    position: 'relative',
+                    flexShrink: 0,
+                  }}
+                >
                   <video
                     src={getMediaUrl(detailExercise.demo_video_url)}
                     autoPlay
@@ -1142,20 +1654,25 @@ export const ExercisesView: React.FC = () => {
                     muted
                     playsInline
                     controls
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                   />
-                  <div style={{ position: 'absolute', top: '8px', left: '8px', background: 'rgba(0,0,0,0.7)', borderRadius: '4px', padding: '2px 6px', fontSize: '0.68rem', color: '#00f2fe', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Film size={10} /> VIDEO DEMOSTRATIVO
+                  <div style={{ position: 'absolute', top: '8px', left: '8px', background: 'rgba(0,0,0,0.72)', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', color: '#00f2fe', display: 'flex', alignItems: 'center', gap: '4px', pointerEvents: 'none' }}>
+                    <Film size={10} /> 9:16 VERTICAL
                   </div>
                 </div>
               ) : detailExercise.demo_image_url ? (
                 <img
                   src={getMediaUrl(detailExercise.demo_image_url)}
                   alt={detailExercise.name}
-                  style={{ width: '220px', height: '160px', objectFit: 'cover', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}
+                  style={{ width: '180px', aspectRatio: '9 / 16', maxHeight: '320px', objectFit: 'contain', background: '#000', borderRadius: '12px', border: '1px solid var(--border-subtle)', flexShrink: 0 }}
                 />
               ) : null}
               <div style={{ flex: 1, minWidth: '240px' }}>
+                {detailExercise.name_en && (
+                  <p style={{ margin: '0 0 8px', fontSize: '0.88rem', color: 'var(--accent-cyan)', fontWeight: 500 }}>
+                    Nombre en inglés: {detailExercise.name_en}
+                  </p>
+                )}
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
                   <span className="badge badge-info">{detailExercise.primary_muscle_name || (detailExercise as any).primary_muscle?.name}</span>
                   <span className="badge badge-purple">
@@ -1225,6 +1742,51 @@ export const ExercisesView: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {detailExercise.video_prompt && (
+              <div style={{ marginBottom: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Wand2 size={16} color="#10b981" />
+                    <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#ffffff', margin: 0 }}>
+                      Prompt para Google Flow ({detailExercise.video_prompt_gender === 'mujer' ? 'Mujer' : 'Hombre'})
+                    </h4>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <a
+                      href="/kynectia-logo-dark.png"
+                      download="kynectia-logo-dark.png"
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none' }}
+                    >
+                      <Download size={12} /> Logo
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPrompt(detailExercise.video_prompt || '')}
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                    >
+                      <Copy size={12} /> Copiar Prompt
+                    </button>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    borderRadius: '8px',
+                    fontSize: '0.8rem',
+                    fontFamily: 'monospace',
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {detailExercise.video_prompt}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -1238,6 +1800,18 @@ export const ExercisesView: React.FC = () => {
         loading={actionLoading}
         onConfirm={handleDelete}
         onCancel={() => setDeleteExercise(null)}
+      />
+
+      {/* Modal Sugerir Ejercicios por Músculo con IA (Gemini) */}
+      <SuggestExercisesModal
+        isOpen={isSuggestOpen}
+        onClose={() => setIsSuggestOpen(false)}
+        muscleGroups={muscleGroups}
+        defaultMuscleId={selectedMuscleGroupId}
+        onAdded={() => {
+          fetchExercises();
+          fetchAuxiliaryData();
+        }}
       />
     </div>
   );

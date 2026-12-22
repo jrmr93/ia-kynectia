@@ -499,7 +499,13 @@ private fun TvLiveWorkoutHorizontalContent(
                         color = TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                    )
+                    TvExerciseEnglishSubtitle(
+                        exerciseName = state.exerciseName,
+                        exerciseNameEn = state.exerciseNameEn,
+                        glassStyle = false,
+                        modifier = Modifier.padding(bottom = 4.dp)
                     )
                     TvEquipmentBadge(
                         exerciseName = state.exerciseName,
@@ -956,6 +962,12 @@ private fun TvLiveWorkoutVerticalContent(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        TvExerciseEnglishSubtitle(
+                            exerciseName = state.exerciseName,
+                            exerciseNameEn = state.exerciseNameEn,
+                            glassStyle = false,
+                            compact = true
+                        )
                         TvEquipmentBadge(
                             exerciseName = state.exerciseName,
                             equipmentNames = state.equipmentNames,
@@ -1176,6 +1188,12 @@ private fun TvLiveWorkoutVerticalContent(
                                     color = TextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                TvExerciseEnglishSubtitle(
+                                    exerciseName = state.exerciseName,
+                                    exerciseNameEn = state.exerciseNameEn,
+                                    glassStyle = false,
+                                    compact = true
                                 )
                                 TvEquipmentBadge(
                                     exerciseName = state.exerciseName,
@@ -2901,6 +2919,39 @@ private fun TvGuideSafetyPanel(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun TvExerciseEnglishSubtitle(
+    exerciseName: String,
+    exerciseNameEn: String?,
+    modifier: Modifier = Modifier,
+    glassStyle: Boolean = true,
+    compact: Boolean = false
+) {
+    val resolvedNameEn = remember(exerciseName, exerciseNameEn) {
+        if (!exerciseNameEn.isNullOrBlank()) {
+            exerciseNameEn.trim()
+        } else {
+            TvOfflineCacheStorage.getCachedExercises()
+                ?.find { it.name.equals(exerciseName, ignoreCase = true) }
+                ?.name_en
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+    if (!resolvedNameEn.isNullOrBlank() && !resolvedNameEn.equals(exerciseName.trim(), ignoreCase = true)) {
+        Text(
+            text = resolvedNameEn,
+            fontSize = if (compact) 11.sp else 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            color = if (glassStyle) CristalCyan.copy(alpha = 0.85f) else CianTech.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
     }
 }
 

@@ -679,6 +679,12 @@ private fun TvCristalHorizontalOverlay(
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 19.sp
                         )
+                        TvExerciseEnglishSubtitle(
+                            exerciseName = state.exerciseName,
+                            exerciseNameEn = state.exerciseNameEn,
+                            glassStyle = true,
+                            compact = true
+                        )
                         TvEquipmentBadge(
                             exerciseName = state.exerciseName,
                             equipmentNames = state.equipmentNames,
@@ -1547,6 +1553,12 @@ private fun TvCristalVerticalOverlay(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 19.sp
+                        )
+                        TvExerciseEnglishSubtitle(
+                            exerciseName = state.exerciseName,
+                            exerciseNameEn = state.exerciseNameEn,
+                            glassStyle = true,
+                            compact = true
                         )
                         TvEquipmentBadge(
                             exerciseName = state.exerciseName,

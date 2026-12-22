@@ -79,6 +79,7 @@ function lookupItunesArtworkUrlIpv4(title?: string | null, artist?: string | nul
 export interface TvWorkoutState {
   routineName: string;
   exerciseName: string;
+  exerciseNameEn?: string | null;
   demoImageUrl?: string | null;
   demoVideoUrl?: string | null;
   executionInstructions?: string | null;
@@ -1190,6 +1191,7 @@ const updateStateSchema = z.object({
   sessionId: z.string().min(1),
   routineName: z.string(),
   exerciseName: z.string(),
+  exerciseNameEn: z.string().nullable().optional(),
   demoImageUrl: z.string().nullable().optional(),
   demoVideoUrl: z.string().nullable().optional(),
   executionInstructions: z.string().nullable().optional(),

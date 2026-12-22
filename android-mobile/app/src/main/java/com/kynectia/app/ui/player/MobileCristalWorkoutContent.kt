@@ -114,6 +114,15 @@ fun MobileCristalWorkoutContent(
         // CAPA 0: VIDEO DEL EJERCICIO A PANTALLA COMPLETA DE FONDO
         // ============================================================
         if (!resolvedVideoUrl.isNullOrBlank() && allowVideo) {
+            if (!resolvedImageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = resolvedImageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.2f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             ExerciseVideoPlayer(
                 videoUrl = resolvedVideoUrl,
                 modifier = Modifier.fillMaxSize(),
@@ -123,7 +132,7 @@ fun MobileCristalWorkoutContent(
             AsyncImage(
                 model = resolvedImageUrl,
                 contentDescription = currentExercise.exercise_name,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -408,6 +417,12 @@ fun MobileCristalWorkoutContent(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 20.sp
+                        )
+
+                        MobileExerciseEnglishSubtitle(
+                            exerciseName = currentExercise.exercise_name ?: "",
+                            exerciseNameEn = resolveMobileExerciseNameEn(currentExercise, state.availableExercisesCatalog),
+                            glassStyle = true
                         )
 
                         MobileEquipmentBadge(
@@ -873,6 +888,42 @@ fun MobileCristalWorkoutContent(
             }
             } // fin if (!panelsHidden) consola inferior
         }
+    }
+}
+
+@Composable
+internal fun resolveMobileExerciseNameEn(
+    exercise: RoutineExerciseDetail,
+    catalog: List<com.kynectia.app.data.model.Exercise>
+): String? {
+    return remember(exercise.exercise_id, exercise.exercise_name, exercise.exercise_name_en, catalog) {
+        exercise.exercise_name_en?.trim()?.takeIf { it.isNotBlank() }
+            ?: catalog.find {
+                it.id == exercise.exercise_id ||
+                    it.name.equals(exercise.exercise_name ?: "", ignoreCase = true)
+            }?.name_en?.trim()?.takeIf { it.isNotBlank() }
+    }
+}
+
+@Composable
+internal fun MobileExerciseEnglishSubtitle(
+    exerciseName: String,
+    exerciseNameEn: String?,
+    modifier: Modifier = Modifier,
+    glassStyle: Boolean = true
+) {
+    val clean = exerciseNameEn?.trim()
+    if (!clean.isNullOrBlank() && !clean.equals(exerciseName.trim(), ignoreCase = true)) {
+        Text(
+            text = clean,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            color = if (glassStyle) CristalCyan.copy(alpha = 0.85f) else KynectiaBlueLight.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
     }
 }
 

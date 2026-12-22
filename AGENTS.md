@@ -44,5 +44,6 @@ El código fuente se edita y versiona localmente en este repositorio, pero **sie
 
 ## 3. Convenciones del Proyecto
 - Todo el texto visible para el usuario (UI y respuestas) debe estar en **español**.
+- Todos los mensajes de commit de Git deben escribirse en **español** siguiendo Conventional Commits (ej. `feat: ...`, `fix: ...`, `refactor: ...`).
 - La navegación en Android TV debe funcionar con control remoto D-Pad (sin atajos ocultos).
 - La sincronización en Modo Monitor entre móvil y TV usa **SSE en tiempo real** (`/api/v1/tv/stream/:sessionId` y `/api/v1/tv/commands/stream/:sessionId`) con polling HTTP como respaldo.

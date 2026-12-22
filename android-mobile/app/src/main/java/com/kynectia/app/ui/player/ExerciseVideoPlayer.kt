@@ -55,7 +55,8 @@ import com.kynectia.app.R
 fun ExerciseVideoPlayer(
     videoUrl: String,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 12.dp
+    cornerRadius: Dp = 12.dp,
+    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -213,7 +214,7 @@ fun ExerciseVideoPlayer(
                         view.apply {
                             player = exoPlayer
                             useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            this.resizeMode = resizeMode
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                             setKeepContentOnPlayerReset(true)
                             layoutParams = FrameLayout.LayoutParams(
@@ -225,6 +226,9 @@ fun ExerciseVideoPlayer(
                     update = { playerView ->
                         if (playerView.player !== exoPlayer) {
                             playerView.player = exoPlayer
+                        }
+                        if (playerView.resizeMode != resizeMode) {
+                            playerView.resizeMode = resizeMode
                         }
                     },
                     modifier = Modifier.fillMaxSize()

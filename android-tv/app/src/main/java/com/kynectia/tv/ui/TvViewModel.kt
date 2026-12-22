@@ -896,10 +896,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             ?: cachedExerciseMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
         val effectiveEquipment = currentEx?.equipment_names?.takeIf { it.isNotEmpty() }
             ?: cachedExerciseMatch?.resolvedEquipmentNames().orEmpty()
+        val effectiveNameEn = currentEx?.exercise_name_en?.takeIf { it.isNotBlank() }
+            ?: cachedExerciseMatch?.name_en?.takeIf { it.isNotBlank() }
 
         return TvLiveWorkoutState(
             routineName = routine?.name ?: "RUTINA EN TV",
             exerciseName = currentEx?.exercise_name ?: "Ejercicio",
+            exerciseNameEn = effectiveNameEn,
             demoImageUrl = currentEx?.let {
                 TvVideoThumbnailManager.resolvePersistedImageUrl(it.exercise_id, it.demo_image_url)
             },
@@ -946,6 +949,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             sessionId = sid,
                             routineName = built.routineName,
                             exerciseName = built.exerciseName,
+                            exerciseNameEn = built.exerciseNameEn,
                             demoImageUrl = built.demoImageUrl,
                             demoVideoUrl = built.demoVideoUrl,
                             executionInstructions = built.executionInstructions,

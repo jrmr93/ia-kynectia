@@ -103,6 +103,7 @@ export class WorkoutsService {
                    'specific_instructions', re.specific_instructions,
                    'exercise_id', e.id,
                    'exercise_name', e.name,
+                   'exercise_name_en', e.name_en,
                    'difficulty_level', e.difficulty_level,
                    'exercise_type', e.exercise_type,
                    'demo_image_url', e.demo_image_url,
@@ -153,7 +154,7 @@ export class WorkoutsService {
     const exercisesQuery = `
       SELECT re.id, re.sequence_order, re.sets, re.reps, re.duration_seconds,
              re.rest_seconds, re.recommended_weight_kg, re.specific_instructions,
-             e.id as exercise_id, e.name as exercise_name, e.difficulty_level,
+             e.id as exercise_id, e.name as exercise_name, e.name_en as exercise_name_en, e.difficulty_level,
              e.exercise_type, e.demo_image_url, e.demo_video_url,
              e.execution_instructions, e.safety_recommendations,
              COALESCE((

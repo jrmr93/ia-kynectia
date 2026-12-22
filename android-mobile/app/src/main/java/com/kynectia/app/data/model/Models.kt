@@ -48,6 +48,7 @@ data class RoutineExerciseDetail(
     val specific_instructions: String? = null,
     val exercise_id: Int = 0,
     val exercise_name: String? = null,
+    val exercise_name_en: String? = null,
     val difficulty_level: String? = null,
     val exercise_type: String? = null,
     val demo_image_url: String? = null,
@@ -61,6 +62,7 @@ data class RoutineExerciseDetail(
 data class Exercise(
     val id: Int,
     val name: String,
+    val name_en: String? = null,
     val description: String? = null,
     val execution_instructions: String? = null,
     val difficulty_level: String = "beginner",
@@ -180,6 +182,7 @@ data class TvLiveWorkoutPayload(
     val sessionId: String,
     val routineName: String,
     val exerciseName: String,
+    val exerciseNameEn: String? = null,
     val demoImageUrl: String? = null,
     val demoVideoUrl: String? = null,
     val executionInstructions: String? = null,

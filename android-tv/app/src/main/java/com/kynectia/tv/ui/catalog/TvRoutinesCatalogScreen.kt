@@ -176,12 +176,14 @@ fun TvRoutinesCatalogScreen(
     }
 
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showExercisesCatalog by remember { mutableStateOf(false) }
     var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
 
     val hasAnyModal = pendingRoutineToStart != null ||
         planLimitNotice != null ||
         blockedRoutineAttempt != null ||
         showHistory ||
+        showExercisesCatalog ||
         showThemeDialog ||
         routineToInspectExercises != null ||
         !offlineWarning.isNullOrBlank() ||
@@ -234,6 +236,7 @@ fun TvRoutinesCatalogScreen(
                 onInspectExercises = { routineToInspectExercises = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
+                onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = handleRotateClick,
@@ -269,6 +272,7 @@ fun TvRoutinesCatalogScreen(
                 onInspectExercises = { routineToInspectExercises = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
+                onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
                 onOpenCompanionStandby = onOpenCompanionStandby,
                 onRotateScreen = handleRotateClick,
@@ -563,6 +567,12 @@ fun TvRoutinesCatalogScreen(
             )
         }
 
+        if (showExercisesCatalog) {
+            TvExercisesCatalogDialog(
+                onClose = { showExercisesCatalog = false }
+            )
+        }
+
         if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
@@ -671,6 +681,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onInspectExercises: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
     onOpenCompanionStandby: () -> Unit,
     onRotateScreen: () -> Unit,
@@ -757,13 +768,23 @@ private fun TvRoutinesCatalogVerticalContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TvRemoteActionButton(
+                icon = Icons.Default.FitnessCenter,
+                label = "Ejercicios",
+                onClick = onOpenExercises,
+                compact = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(topBarFocusRequester)
+                    .tvDirFocus(down = firstFilterFocusRequester)
+            )
+
+            TvRemoteActionButton(
                 icon = Icons.Default.DateRange,
                 label = "Historial",
                 onClick = onOpenHistory,
                 compact = true,
                 modifier = Modifier
                     .weight(1f)
-                    .focusRequester(topBarFocusRequester)
                     .tvDirFocus(down = firstFilterFocusRequester)
             )
 
@@ -1302,6 +1323,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onInspectExercises: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
     onOpenCompanionStandby: () -> Unit,
     onRotateScreen: () -> Unit,
@@ -1426,13 +1448,21 @@ private fun TvRoutinesCatalogHorizontalContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvRemoteActionButton(
+                    icon = Icons.Default.FitnessCenter,
+                    label = "Ejercicios",
+                    compact = true,
+                    onClick = onOpenExercises,
+                    modifier = Modifier
+                        .focusRequester(topBarFocusRequester)
+                        .tvDirFocus(down = firstFilterFocusRequester)
+                )
+
+                TvRemoteActionButton(
                     icon = Icons.Default.DateRange,
                     label = "Historial",
                     compact = true,
                     onClick = onOpenHistory,
-                    modifier = Modifier
-                        .focusRequester(topBarFocusRequester)
-                        .tvDirFocus(down = firstFilterFocusRequester)
+                    modifier = Modifier.tvDirFocus(down = firstFilterFocusRequester)
                 )
 
                 if (isPaired) {

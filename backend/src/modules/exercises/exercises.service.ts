@@ -19,6 +19,7 @@ export interface ExerciseFilterOptions {
 
 export interface CreateExerciseDto {
   name: string;
+  nameEn?: string;
   description?: string;
   executionInstructions?: string;
   difficultyLevel: 'beginner' | 'intermediate' | 'advanced';
@@ -26,6 +27,8 @@ export interface CreateExerciseDto {
   demoImageUrl?: string;
   demoVideoUrl?: string;
   safetyRecommendations?: string;
+  videoPrompt?: string;
+  videoPromptGender?: 'hombre' | 'mujer';
   publicationStatus?: 'draft' | 'published' | 'archived';
   isActive?: boolean;
   primaryMuscleGroupId: number;
@@ -44,7 +47,7 @@ export class ExercisesService {
 
     if (options.search) {
       params.push(`%${options.search.trim().toLowerCase()}%`);
-      conditions.push(`(LOWER(e.name) LIKE $${params.length} OR LOWER(e.description) LIKE $${params.length})`);
+      conditions.push(`(LOWER(e.name) LIKE $${params.length} OR LOWER(COALESCE(e.name_en, '')) LIKE $${params.length} OR LOWER(e.description) LIKE $${params.length})`);
     }
 
     if (options.difficultyLevel) {
@@ -84,8 +87,9 @@ export class ExercisesService {
     const total = countRows[0].total;
 
     const query = `
-      SELECT e.id, e.name, e.description, e.execution_instructions, e.difficulty_level,
+      SELECT e.id, e.name, e.name_en, e.description, e.execution_instructions, e.difficulty_level,
              e.exercise_type, e.demo_image_url, e.demo_video_url, e.safety_recommendations,
+             e.video_prompt, e.video_prompt_gender,
              e.publication_status, e.is_active, e.created_at, e.updated_at,
              (SELECT m.name FROM exercise_muscles em
               JOIN muscle_groups m ON em.muscle_group_id = m.id
@@ -166,14 +170,16 @@ export class ExercisesService {
     return await withTransaction(async (client) => {
       const insertQuery = `
         INSERT INTO exercises (
-          name, description, execution_instructions, difficulty_level,
+          name, name_en, description, execution_instructions, difficulty_level,
           exercise_type, demo_image_url, demo_video_url, safety_recommendations,
+          video_prompt, video_prompt_gender,
           publication_status, is_active
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING *;
       `;
       const values = [
         dto.name.trim(),
+        dto.nameEn?.trim() || null,
         dto.description || null,
         dto.executionInstructions || null,
         dto.difficultyLevel,
@@ -181,6 +187,8 @@ export class ExercisesService {
         dto.demoImageUrl || null,
         dto.demoVideoUrl || null,
         dto.safetyRecommendations || null,
+        dto.videoPrompt || null,
+        dto.videoPromptGender === 'mujer' ? 'mujer' : 'hombre',
         dto.publicationStatus || 'published',
         dto.isActive !== undefined ? dto.isActive : true,
       ];
@@ -236,6 +244,113 @@ export class ExercisesService {
     });
   }
 
+  static async bulkCreate(items: CreateExerciseDto[], adminId?: number, adminEmail?: string) {
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    return await withTransaction(async (client) => {
+      const existingRes = await client.query<{ name: string }>(
+        'SELECT name FROM exercises WHERE deleted_at IS NULL;'
+      );
+      const existingSet = new Set(existingRes.rows.map((r) => normalize(r.name)));
+
+      const created: any[] = [];
+      const skipped: string[] = [];
+
+      for (const dto of items) {
+        const cleanName = dto.name.trim();
+        const norm = normalize(cleanName);
+        if (!cleanName || existingSet.has(norm)) {
+          if (cleanName) skipped.push(cleanName);
+          continue;
+        }
+
+        const insertQuery = `
+          INSERT INTO exercises (
+            name, name_en, description, execution_instructions, difficulty_level,
+            exercise_type, demo_image_url, demo_video_url, safety_recommendations,
+            video_prompt, video_prompt_gender,
+            publication_status, is_active
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          RETURNING *;
+        `;
+        const values = [
+          cleanName,
+          dto.nameEn?.trim() || null,
+          dto.description || null,
+          dto.executionInstructions || null,
+          dto.difficultyLevel,
+          dto.exerciseType,
+          dto.demoImageUrl || null,
+          dto.demoVideoUrl || null,
+          dto.safetyRecommendations || null,
+          dto.videoPrompt || null,
+          dto.videoPromptGender === 'mujer' ? 'mujer' : 'hombre',
+          dto.publicationStatus || 'published',
+          dto.isActive !== undefined ? dto.isActive : true,
+        ];
+
+        const { rows } = await client.query(insertQuery, values);
+        const ex = rows[0];
+        const exerciseId = ex.id;
+
+        await client.query(
+          `INSERT INTO exercise_muscles (exercise_id, muscle_group_id, is_primary)
+           VALUES ($1, $2, TRUE);`,
+          [exerciseId, dto.primaryMuscleGroupId]
+        );
+
+        if (dto.secondaryMuscleGroupIds && dto.secondaryMuscleGroupIds.length > 0) {
+          for (const smId of dto.secondaryMuscleGroupIds) {
+            if (smId !== dto.primaryMuscleGroupId) {
+              await client.query(
+                `INSERT INTO exercise_muscles (exercise_id, muscle_group_id, is_primary)
+                 VALUES ($1, $2, FALSE)
+                 ON CONFLICT DO NOTHING;`,
+                [exerciseId, smId]
+              );
+            }
+          }
+        }
+
+        if (dto.equipmentIds && dto.equipmentIds.length > 0) {
+          for (const eqId of dto.equipmentIds) {
+            await client.query(
+              `INSERT INTO exercise_equipment (exercise_id, equipment_id)
+               VALUES ($1, $2)
+               ON CONFLICT DO NOTHING;`,
+              [exerciseId, eqId]
+            );
+          }
+        }
+
+        await recordAuditLog({
+          adminId,
+          adminEmail,
+          action: 'CREATE',
+          entityType: 'exercises',
+          entityId: exerciseId,
+          newValues: { ...dto, source: 'ai_bulk_suggest' },
+        });
+
+        existingSet.add(norm);
+        created.push(ex);
+      }
+
+      if (created.length > 0) {
+        syncManager.bumpExercises();
+      }
+
+      return { created, skipped };
+    });
+  }
+
   static async update(id: number, dto: Partial<CreateExerciseDto>, adminId?: number, adminEmail?: string) {
     const existing = await this.getById(id);
 
@@ -243,20 +358,24 @@ export class ExercisesService {
       const updateQuery = `
         UPDATE exercises
         SET name = COALESCE($1, name),
-            description = COALESCE($2, description),
-            execution_instructions = COALESCE($3, execution_instructions),
-            difficulty_level = COALESCE($4, difficulty_level),
-            exercise_type = COALESCE($5, exercise_type),
-            demo_image_url = COALESCE($6, demo_image_url),
-            demo_video_url = COALESCE($7, demo_video_url),
-            safety_recommendations = COALESCE($8, safety_recommendations),
-            publication_status = COALESCE($9, publication_status),
-            is_active = COALESCE($10, is_active)
-        WHERE id = $11 AND deleted_at IS NULL
+            name_en = CASE WHEN $14::boolean THEN $2 ELSE name_en END,
+            description = COALESCE($3, description),
+            execution_instructions = COALESCE($4, execution_instructions),
+            difficulty_level = COALESCE($5, difficulty_level),
+            exercise_type = COALESCE($6, exercise_type),
+            demo_image_url = COALESCE($7, demo_image_url),
+            demo_video_url = COALESCE($8, demo_video_url),
+            safety_recommendations = COALESCE($9, safety_recommendations),
+            video_prompt = COALESCE($10, video_prompt),
+            video_prompt_gender = COALESCE($11, video_prompt_gender),
+            publication_status = COALESCE($12, publication_status),
+            is_active = COALESCE($13, is_active)
+        WHERE id = $15 AND deleted_at IS NULL
         RETURNING *;
       `;
       const values = [
         dto.name ? dto.name.trim() : null,
+        dto.nameEn !== undefined ? (dto.nameEn?.trim() || null) : null,
         dto.description,
         dto.executionInstructions,
         dto.difficultyLevel,
@@ -264,8 +383,11 @@ export class ExercisesService {
         dto.demoImageUrl,
         dto.demoVideoUrl,
         dto.safetyRecommendations,
+        dto.videoPrompt !== undefined ? dto.videoPrompt : null,
+        dto.videoPromptGender !== undefined ? dto.videoPromptGender : null,
         dto.publicationStatus,
         dto.isActive,
+        dto.nameEn !== undefined,
         id,
       ];
 

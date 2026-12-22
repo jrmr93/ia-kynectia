@@ -115,14 +115,110 @@ export class ExercisesController {
     }
   }
 
+  static async getGeminiConfig(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const status = await ExerciseAutofillService.getGeminiConfigStatus();
+      sendSuccess(res, status, 'Estado de configuración de Gemini AI obtenido.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async saveGeminiConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { apiKey, model } = req.body;
+      const status = await ExerciseAutofillService.saveGeminiConfig(apiKey, model);
+      sendSuccess(res, status, 'Configuración de Gemini AI guardada correctamente.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async testGeminiConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { apiKey, model } = req.body || {};
+      const result = await ExerciseAutofillService.testGeminiConnection(apiKey, model);
+      sendSuccess(res, result, `Conexión exitosa con Google Gemini (${result.model}) en ${result.latencyMs} ms.`);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { name, primaryMuscleGroupId } = req.body;
-      const result = await ExerciseAutofillService.autofill({
-        name,
-        primaryMuscleGroupId,
-      });
-      sendSuccess(res, result, 'Información del ejercicio obtenida correctamente.');
+      const result = await ExerciseAutofillService.autofill(
+        {
+          name,
+          primaryMuscleGroupId: primaryMuscleGroupId ?? null,
+        },
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(res, result, 'Información del ejercicio generada con Gemini AI.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async generateVideoPrompt(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ExerciseAutofillService.generateGoogleFlowVideoPrompt(req.body);
+      sendSuccess(
+        res,
+        result,
+        result.savedToExercise
+          ? 'Prompt para Google Flow generado y guardado en el ejercicio.'
+          : 'Prompt para Google Flow generado. Guarda el ejercicio para almacenarlo en la base de datos.'
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getExistingByMuscle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const muscleGroupId = parseIdParam(req.params.muscleId);
+      const result = await ExerciseAutofillService.listExistingByMuscle(muscleGroupId);
+      sendSuccess(res, result, 'Ejercicios existentes por grupo muscular obtenidos.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async suggestByMuscle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ExerciseAutofillService.suggestByMuscle(
+        req.body,
+        req.admin?.id,
+        req.admin?.email
+      );
+      const extraEquip =
+        result.createdEquipment.length > 0
+          ? ` Se crearon ${result.createdEquipment.length} implemento(s) nuevos.`
+          : '';
+      sendSuccess(
+        res,
+        result,
+        `Se encontraron ${result.suggestions.length} ejercicios nuevos sugeridos por Gemini (${result.model}).${extraEquip}`
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async bulkCreate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { exercises } = req.body;
+      const result = await ExercisesService.bulkCreate(exercises, req.admin?.id, req.admin?.email);
+      sendSuccess(
+        res,
+        result,
+        result.created.length > 0
+          ? `Se añadieron ${result.created.length} ejercicio(s) nuevos al catálogo.`
+          : 'No se añadieron ejercicios nuevos (ya existían en el catálogo).',
+        201
+      );
     } catch (error) {
       next(error);
     }

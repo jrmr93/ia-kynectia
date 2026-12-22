@@ -55,6 +55,7 @@ export interface Equipment {
 export interface Exercise {
   id: number;
   name: string;
+  name_en?: string;
   description?: string;
   execution_instructions?: string;
   difficulty_level: 'beginner' | 'intermediate' | 'advanced';
@@ -62,6 +63,8 @@ export interface Exercise {
   demo_image_url?: string;
   demo_video_url?: string;
   safety_recommendations?: string;
+  video_prompt?: string;
+  video_prompt_gender?: 'hombre' | 'mujer';
   publication_status: 'draft' | 'published' | 'archived';
   is_active: boolean;
   primary_muscle_name?: string;
@@ -77,6 +80,7 @@ export interface RoutineExercise {
   id?: number;
   exercise_id: number;
   exercise_name?: string;
+  exercise_name_en?: string;
   sequence_order: number;
   sets: number;
   reps: number;
