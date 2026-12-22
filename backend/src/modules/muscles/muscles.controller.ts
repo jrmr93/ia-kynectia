@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { MusclesService } from './muscles.service';
+import { CatalogAiService } from '../ai/catalogAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class MusclesController {
@@ -61,6 +62,37 @@ export class MusclesController {
       const id = parseIdParam(req.params.id);
       const result = await MusclesService.delete(id, req.admin?.id, req.admin?.email);
       sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.autofillMuscle(String(req.body?.name || ''));
+      sendSuccess(res, result, 'Descripción muscular generada con Gemini AI.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async suggest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.suggestMuscles(req.body?.count, req.body?.focusNotes);
+      sendSuccess(res, result, `Se sugirieron ${result.suggestions.length} grupos musculares nuevos.`);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async bulkCreate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.bulkCreateMuscles(
+        Array.isArray(req.body?.items) ? req.body.items : [],
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(res, result, `Se añadieron ${result.created.length} grupo(s) musculares.`, 201);
     } catch (error) {
       next(error);
     }

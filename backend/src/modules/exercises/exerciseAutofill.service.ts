@@ -147,7 +147,7 @@ function normalizeEquipmentCategory(raw?: string): string {
  * Si no existe, lo crea automáticamente (o lo restaura si estaba en soft-delete)
  * y registra la acción en auditoría.
  */
-async function createEquipmentCache() {
+export async function createEquipmentCache() {
   const { rows } = await pool.query<{
     id: number;
     name: string;
@@ -251,7 +251,7 @@ async function createEquipmentCache() {
   return { ensure, createdEquipment };
 }
 
-function normalizeExerciseName(name: string): string {
+export function normalizeExerciseName(name: string): string {
   return name
     .toLowerCase()
     .normalize('NFD')
@@ -422,7 +422,7 @@ async function fetchAvailableGeminiTextModels(apiKey: string): Promise<string[]>
   }
 }
 
-async function callGemini(
+export async function callGemini(
   prompt: string,
   options: {
     responseMimeType?: 'application/json' | 'text/plain';

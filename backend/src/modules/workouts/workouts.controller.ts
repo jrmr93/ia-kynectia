@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { WorkoutsService } from './workouts.service';
+import { CatalogAiService } from '../ai/catalogAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 function resolveUserId(req: Request): number {
@@ -243,6 +244,41 @@ export class WorkoutsController {
       const id = parseIdParam(req.params.id);
       const result = await WorkoutsService.delete(id, req.admin?.id, req.admin?.email);
       sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.autofillWorkout(String(req.body?.name || ''));
+      sendSuccess(res, result, 'Rutina autocompletada con Gemini AI.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async suggest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.suggestWorkouts(
+        req.body?.count,
+        req.body?.difficultyLevel,
+        req.body?.focusNotes
+      );
+      sendSuccess(res, result, `Se sugirieron ${result.suggestions.length} rutinas nuevas.`);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async bulkCreate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.bulkCreateWorkouts(
+        Array.isArray(req.body?.items) ? req.body.items : [],
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(res, result, `Se añadieron ${result.created.length} rutina(s) nuevas.`, 201);
     } catch (error) {
       next(error);
     }

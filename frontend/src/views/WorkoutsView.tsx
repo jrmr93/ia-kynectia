@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUpload } from '../components/ImageUpload';
+import { CatalogAiSuggestModal } from '../components/CatalogAiSuggestModal';
 import {
   CalendarCheck2,
   Plus,
@@ -20,6 +21,7 @@ import {
   ChevronRight,
   GripVertical,
   X,
+  Sparkles,
 } from 'lucide-react';
 
 export const WorkoutsView: React.FC = () => {
@@ -41,6 +43,8 @@ export const WorkoutsView: React.FC = () => {
   const [editingRoutine, setEditingRoutine] = useState<WorkoutRoutine | null>(null);
   const [deleteRoutine, setDeleteRoutine] = useState<WorkoutRoutine | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [autofilling, setAutofilling] = useState(false);
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -258,6 +262,44 @@ export const WorkoutsView: React.FC = () => {
     }
   };
 
+  const handleAutofillWorkout = async () => {
+    const cleanName = formData.name.trim();
+    if (cleanName.length < 2) {
+      showToast('error', 'Escribe primero el nombre de la rutina.');
+      return;
+    }
+    setAutofilling(true);
+    try {
+      const res = await apiRequest<{
+        description: string;
+        goal: string;
+        difficultyLevel: WorkoutRoutine['difficulty_level'];
+        category: string;
+        estimatedDurationMinutes: number;
+        exercises: RoutineExercise[];
+        source: string;
+      }>('/workouts/autofill', {
+        method: 'POST',
+        body: { name: cleanName },
+      });
+      const info = res.data;
+      setFormData((prev) => ({
+        ...prev,
+        description: info.description || prev.description,
+        goal: info.goal || prev.goal,
+        difficultyLevel: info.difficultyLevel || prev.difficultyLevel,
+        category: info.category || prev.category,
+        estimatedDurationMinutes: info.estimatedDurationMinutes || prev.estimatedDurationMinutes,
+        exercises: Array.isArray(info.exercises) && info.exercises.length > 0 ? info.exercises : prev.exercises,
+      }));
+      showToast('success', `Rutina completada con ${info.source} (${info.exercises?.length || 0} ejercicios asignados).`);
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo autocompletar la rutina con Gemini.');
+    } finally {
+      setAutofilling(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteRoutine) return;
     setActionLoading(true);
@@ -283,10 +325,21 @@ export const WorkoutsView: React.FC = () => {
             Diseño, secuenciación de ejercicios, series, repeticiones y versionado ({totalCount} rutinas).
           </p>
         </div>
-        <button onClick={handleOpenCreate} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Crear Nueva Rutina</span>
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setIsSuggestOpen(true)}
+            className="btn btn-secondary"
+            style={{ borderColor: 'rgba(0, 224, 255, 0.4)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
+          >
+            <Sparkles size={16} />
+            <span>Sugerir con IA</span>
+          </button>
+          <button onClick={handleOpenCreate} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Crear Nueva Rutina</span>
+          </button>
+        </div>
       </div>
 
       {/* Filtros */}
@@ -531,7 +584,19 @@ export const WorkoutsView: React.FC = () => {
         <form onSubmit={handleSave}>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
             <div className="form-group">
-              <label className="form-label">Nombre de la Rutina *</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
+                <label className="form-label" style={{ margin: 0 }}>Nombre de la Rutina *</label>
+                <button
+                  type="button"
+                  onClick={handleAutofillWorkout}
+                  disabled={autofilling || formData.name.trim().length < 2}
+                  className="btn btn-secondary btn-sm"
+                  style={{ borderColor: 'rgba(0, 224, 255, 0.4)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', fontSize: '0.75rem' }}
+                >
+                  {autofilling ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                  <span>{autofilling ? 'Generando...' : 'Autocompletar con Gemini'}</span>
+                </button>
+              </div>
               <input
                 type="text"
                 className="form-input"
@@ -872,6 +937,14 @@ export const WorkoutsView: React.FC = () => {
         loading={actionLoading}
         onConfirm={handleDelete}
         onCancel={() => setDeleteRoutine(null)}
+      />
+
+      <CatalogAiSuggestModal
+        isOpen={isSuggestOpen}
+        onClose={() => setIsSuggestOpen(false)}
+        kind="workouts"
+        existingItems={routines.map((r) => ({ id: r.id, name: r.name }))}
+        onAdded={fetchRoutines}
       />
     </div>
   );

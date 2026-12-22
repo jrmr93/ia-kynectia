@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUpload } from '../components/ImageUpload';
+import { CatalogAiSuggestModal } from '../components/CatalogAiSuggestModal';
 import {
   Layers,
   Plus,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Activity,
+  Sparkles,
 } from 'lucide-react';
 
 export const MusclesView: React.FC = () => {
@@ -26,6 +28,8 @@ export const MusclesView: React.FC = () => {
   const [editingMuscle, setEditingMuscle] = useState<MuscleGroup | null>(null);
   const [deleteMuscle, setDeleteMuscle] = useState<MuscleGroup | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [autofilling, setAutofilling] = useState(false);
+  const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [hoveredMuscleId, setHoveredMuscleId] = useState<number | null>(null);
 
   const [formData, setFormData] = useState({
@@ -108,6 +112,27 @@ export const MusclesView: React.FC = () => {
     }
   };
 
+  const handleAutofillMuscle = async () => {
+    const cleanName = formData.name.trim();
+    if (cleanName.length < 2) {
+      showToast('error', 'Escribe primero el nombre del grupo muscular.');
+      return;
+    }
+    setAutofilling(true);
+    try {
+      const res = await apiRequest<{ description: string; source: string }>('/muscles/autofill', {
+        method: 'POST',
+        body: { name: cleanName },
+      });
+      setFormData((prev) => ({ ...prev, description: res.data.description || prev.description }));
+      showToast('success', `Autocompletado con ${res.data.source}.`);
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo autocompletar con Gemini.');
+    } finally {
+      setAutofilling(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteMuscle) return;
     setActionLoading(true);
@@ -133,10 +158,21 @@ export const MusclesView: React.FC = () => {
             Anatomía deportiva y segmentación para categorización de ejercicios ({muscles.length} grupos registrados).
           </p>
         </div>
-        <button onClick={handleOpenCreate} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Nuevo Grupo Muscular</span>
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setIsSuggestOpen(true)}
+            className="btn btn-secondary"
+            style={{ borderColor: 'rgba(0, 224, 255, 0.4)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
+          >
+            <Sparkles size={16} />
+            <span>Sugerir con IA</span>
+          </button>
+          <button onClick={handleOpenCreate} className="btn btn-primary">
+            <Plus size={18} />
+            <span>Nuevo Grupo Muscular</span>
+          </button>
+        </div>
       </div>
 
       {/* Barra de Filtros y Búsqueda */}
@@ -331,7 +367,19 @@ export const MusclesView: React.FC = () => {
       >
         <form onSubmit={handleSave}>
           <div className="form-group">
-            <label className="form-label">Nombre del Grupo Muscular *</label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
+              <label className="form-label" style={{ margin: 0 }}>Nombre del Grupo Muscular *</label>
+              <button
+                type="button"
+                onClick={handleAutofillMuscle}
+                disabled={autofilling || formData.name.trim().length < 2}
+                className="btn btn-secondary btn-sm"
+                style={{ borderColor: 'rgba(0, 224, 255, 0.4)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', fontSize: '0.75rem' }}
+              >
+                {autofilling ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                <span>{autofilling ? 'Generando...' : 'Autocompletar con Gemini'}</span>
+              </button>
+            </div>
             <input
               type="text"
               className="form-input"
@@ -401,6 +449,14 @@ export const MusclesView: React.FC = () => {
         loading={actionLoading}
         onConfirm={handleDelete}
         onCancel={() => setDeleteMuscle(null)}
+      />
+
+      <CatalogAiSuggestModal
+        isOpen={isSuggestOpen}
+        onClose={() => setIsSuggestOpen(false)}
+        kind="muscles"
+        existingItems={muscles.map((m) => ({ id: m.id, name: m.name }))}
+        onAdded={fetchMuscles}
       />
     </div>
   );

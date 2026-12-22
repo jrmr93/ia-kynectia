@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { EquipmentService } from './equipment.service';
+import { CatalogAiService } from '../ai/catalogAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class EquipmentController {
@@ -62,6 +63,41 @@ export class EquipmentController {
       const id = parseIdParam(req.params.id);
       const result = await EquipmentService.delete(id, req.admin?.id, req.admin?.email);
       sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.autofillEquipment(String(req.body?.name || ''));
+      sendSuccess(res, result, 'Información del implemento generada con Gemini AI.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async suggest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.suggestEquipment(
+        req.body?.count,
+        req.body?.category,
+        req.body?.focusNotes
+      );
+      sendSuccess(res, result, `Se sugirieron ${result.suggestions.length} implementos nuevos.`);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async bulkCreate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await CatalogAiService.bulkCreateEquipment(
+        Array.isArray(req.body?.items) ? req.body.items : [],
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(res, result, `Se añadieron ${result.created.length} implemento(s).`, 201);
     } catch (error) {
       next(error);
     }

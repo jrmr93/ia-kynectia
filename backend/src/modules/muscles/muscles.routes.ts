@@ -20,6 +20,9 @@ const toggleActiveSchema = z.object({
 router.use(requireAuth);
 
 router.get('/', MusclesController.list);
+router.post('/autofill', requirePermission('muscles:manage'), MusclesController.autofill);
+router.post('/suggest', requirePermission('muscles:manage'), MusclesController.suggest);
+router.post('/bulk-create', requirePermission('muscles:manage'), MusclesController.bulkCreate);
 router.get('/:id', MusclesController.getById);
 router.post('/', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema }), MusclesController.create);
 router.put('/:id', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema.partial() }), MusclesController.update);
