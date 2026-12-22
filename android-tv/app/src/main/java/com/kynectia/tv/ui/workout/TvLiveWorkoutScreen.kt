@@ -499,7 +499,13 @@ private fun TvLiveWorkoutHorizontalContent(
                         color = TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 6.dp)
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                    )
+                    TvEquipmentBadge(
+                        exerciseName = state.exerciseName,
+                        equipmentNames = state.equipmentNames,
+                        glassStyle = false,
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
 
                     // Video / Imagen (seleccionable con mando D-Pad para abrir instrucciones y recomendaciones)
@@ -950,6 +956,12 @@ private fun TvLiveWorkoutVerticalContent(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        TvEquipmentBadge(
+                            exerciseName = state.exerciseName,
+                            equipmentNames = state.equipmentNames,
+                            glassStyle = false,
+                            compact = true
+                        )
 
                         // Contenedor de video con relación exacta (16:9) -> 100% del ancho visible sin franjas negras
                         var isVerticalVideoFocused by remember { mutableStateOf(false) }
@@ -1164,6 +1176,12 @@ private fun TvLiveWorkoutVerticalContent(
                                     color = TextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                TvEquipmentBadge(
+                                    exerciseName = state.exerciseName,
+                                    equipmentNames = state.equipmentNames,
+                                    glassStyle = false,
+                                    compact = true
                                 )
                             }
 
@@ -2882,6 +2900,61 @@ private fun TvGuideSafetyPanel(
                     color = TextSecondary
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun TvEquipmentBadge(
+    exerciseName: String,
+    equipmentNames: List<String>,
+    modifier: Modifier = Modifier,
+    glassStyle: Boolean = true,
+    compact: Boolean = false
+) {
+    val resolvedNames = remember(exerciseName, equipmentNames) {
+        if (equipmentNames.isNotEmpty()) {
+            equipmentNames.filter { it.isNotBlank() }
+        } else {
+            TvOfflineCacheStorage.getCachedExercises()
+                ?.find { it.name.equals(exerciseName, ignoreCase = true) }
+                ?.resolvedEquipmentNames()
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+        }
+    }
+    val hasEquipment = resolvedNames.isNotEmpty()
+    val label = if (hasEquipment) resolvedNames.joinToString(" • ") else "Peso corporal"
+    val accent = if (glassStyle) CristalCyan else CianTech
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 7.dp else 9.dp,
+                vertical = if (compact) 2.5.dp else 3.5.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (hasEquipment) Icons.Default.FitnessCenter else Icons.Default.AccessibilityNew,
+                contentDescription = "Implemento",
+                tint = accent,
+                modifier = Modifier.size(if (compact) 11.dp else 13.dp)
+            )
+            Text(
+                text = label,
+                fontSize = if (compact) 9.5.sp else 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (glassStyle) CristalTextPrimary else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

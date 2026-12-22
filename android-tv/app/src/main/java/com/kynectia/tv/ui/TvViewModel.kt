@@ -868,6 +868,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             ?: currentEx?.specific_instructions?.takeIf { it.isNotBlank() }
         val effectiveSafety = currentEx?.safety_recommendations?.takeIf { it.isNotBlank() }
             ?: cachedExerciseMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+        val effectiveEquipment = currentEx?.equipment_names?.takeIf { it.isNotEmpty() }
+            ?: cachedExerciseMatch?.resolvedEquipmentNames().orEmpty()
 
         return TvLiveWorkoutState(
             routineName = routine?.name ?: "RUTINA EN TV",
@@ -878,6 +880,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             demoVideoUrl = currentEx?.demo_video_url,
             executionInstructions = effectiveInstructions,
             safetyRecommendations = effectiveSafety,
+            equipmentNames = effectiveEquipment,
             currentExerciseIndex = currentExerciseIndex,
             totalExercises = exercises.size.coerceAtLeast(1),
             currentSetNumber = displayNextSet,
@@ -921,6 +924,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             demoVideoUrl = built.demoVideoUrl,
                             executionInstructions = built.executionInstructions,
                             safetyRecommendations = built.safetyRecommendations,
+                            equipmentNames = built.equipmentNames,
                             currentExerciseIndex = built.currentExerciseIndex,
                             totalExercises = built.totalExercises,
                             currentSetNumber = built.currentSetNumber,

@@ -679,6 +679,13 @@ private fun TvCristalHorizontalOverlay(
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 19.sp
                         )
+                        TvEquipmentBadge(
+                            exerciseName = state.exerciseName,
+                            equipmentNames = state.equipmentNames,
+                            glassStyle = true,
+                            compact = true,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
                     }
                     }
                 }
@@ -1540,6 +1547,12 @@ private fun TvCristalVerticalOverlay(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 19.sp
+                        )
+                        TvEquipmentBadge(
+                            exerciseName = state.exerciseName,
+                            equipmentNames = state.equipmentNames,
+                            glassStyle = true,
+                            compact = true
                         )
                         val detailLine = buildString {
                             append("SERIES: ${state.totalSets}")

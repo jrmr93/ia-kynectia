@@ -410,6 +410,11 @@ fun MobileCristalWorkoutContent(
                             lineHeight = 20.sp
                         )
 
+                        MobileEquipmentBadge(
+                            equipmentNames = resolveMobileEquipmentNames(currentExercise, state.availableExercisesCatalog),
+                            glassStyle = true
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -867,6 +872,64 @@ fun MobileCristalWorkoutContent(
                 }
             }
             } // fin if (!panelsHidden) consola inferior
+        }
+    }
+}
+
+@Composable
+internal fun resolveMobileEquipmentNames(
+    exercise: RoutineExerciseDetail,
+    catalog: List<com.kynectia.app.data.model.Exercise>
+): List<String> {
+    return remember(exercise.exercise_id, exercise.exercise_name, exercise.equipment_names, catalog) {
+        if (exercise.equipment_names.isNotEmpty()) {
+            exercise.equipment_names.filter { it.isNotBlank() }
+        } else {
+            catalog.find {
+                it.id == exercise.exercise_id ||
+                    it.name.equals(exercise.exercise_name ?: "", ignoreCase = true)
+            }?.resolvedEquipmentNames()
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+        }
+    }
+}
+
+@Composable
+internal fun MobileEquipmentBadge(
+    equipmentNames: List<String>,
+    modifier: Modifier = Modifier,
+    glassStyle: Boolean = true
+) {
+    val hasEquipment = equipmentNames.isNotEmpty()
+    val label = if (hasEquipment) equipmentNames.joinToString(" • ") else "Peso corporal"
+    val accent = if (glassStyle) CristalCyan else CianTech
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (hasEquipment) Icons.Default.FitnessCenter else Icons.Default.AccessibilityNew,
+                contentDescription = "Implemento",
+                tint = accent,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (glassStyle) CristalTextPrimary else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

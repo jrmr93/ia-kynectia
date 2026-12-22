@@ -173,6 +173,7 @@ data class TvLiveWorkoutState(
     val demoVideoUrl: String? = null,
     val executionInstructions: String? = null,
     val safetyRecommendations: String? = null,
+    val equipmentNames: List<String> = emptyList(),
     val currentExerciseIndex: Int = 0,
     val totalExercises: Int = 1,
     val currentSetNumber: Int = 1,
@@ -216,6 +217,7 @@ data class TvStatePushRequest(
     val demoVideoUrl: String? = null,
     val executionInstructions: String? = null,
     val safetyRecommendations: String? = null,
+    val equipmentNames: List<String> = emptyList(),
     val currentExerciseIndex: Int = 0,
     val totalExercises: Int = 1,
     val currentSetNumber: Int = 1,
@@ -273,7 +275,8 @@ data class RoutineExerciseDetail(
     val demo_image_url: String? = null,
     val demo_video_url: String? = null,
     val execution_instructions: String? = null,
-    val safety_recommendations: String? = null
+    val safety_recommendations: String? = null,
+    val equipment_names: List<String> = emptyList()
 )
 
 @Serializable
@@ -289,8 +292,14 @@ data class Exercise(
     val safety_recommendations: String? = null,
     val primary_muscle_group_id: Int? = null,
     val primary_muscle_name: String? = null,
+    val equipment: List<EquipmentItem> = emptyList(),
     val equipment_names: List<String> = emptyList()
-)
+) {
+    fun resolvedEquipmentNames(): List<String> {
+        if (equipment.isNotEmpty()) return equipment.map { it.name }
+        return equipment_names
+    }
+}
 
 @Serializable
 data class MuscleGroup(

@@ -618,7 +618,13 @@ fun WorkoutPlayerScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MobileEquipmentBadge(
+                        equipmentNames = resolveMobileEquipmentNames(currentExercise, state.availableExercisesCatalog),
+                        glassStyle = false
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // CHIPS RÁPIDOS: Rest timer 01:00 e Interval
                     Row(

@@ -1071,6 +1071,8 @@ class WorkoutPlayerViewModel(
             ?: currentExercise?.specific_instructions?.takeIf { it.isNotBlank() }
         val effectiveSafety = currentExercise?.safety_recommendations?.takeIf { it.isNotBlank() }
             ?: catalogMatch?.safety_recommendations?.takeIf { it.isNotBlank() }
+        val effectiveEquipment = currentExercise?.equipment_names?.takeIf { it.isNotEmpty() }
+            ?: catalogMatch?.resolvedEquipmentNames().orEmpty()
 
         val payload = TvLiveWorkoutPayload(
             sessionId = "",
@@ -1080,6 +1082,7 @@ class WorkoutPlayerViewModel(
             demoVideoUrl = currentExercise?.demo_video_url,
             executionInstructions = effectiveInstructions,
             safetyRecommendations = effectiveSafety,
+            equipmentNames = effectiveEquipment,
             currentExerciseIndex = state.currentExerciseIndex,
             totalExercises = routine.exercises.size,
             currentSetNumber = state.currentSetNumber,

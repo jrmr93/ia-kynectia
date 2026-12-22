@@ -108,7 +108,13 @@ export class WorkoutsService {
                    'demo_image_url', e.demo_image_url,
                    'demo_video_url', e.demo_video_url,
                    'execution_instructions', e.execution_instructions,
-                   'safety_recommendations', e.safety_recommendations
+                   'safety_recommendations', e.safety_recommendations,
+                   'equipment_names', COALESCE((
+                     SELECT json_agg(eq.name ORDER BY eq.name ASC)
+                     FROM exercise_equipment ee
+                     JOIN equipment eq ON ee.equipment_id = eq.id
+                     WHERE ee.exercise_id = e.id AND eq.deleted_at IS NULL
+                   ), '[]'::json)
                  ) ORDER BY re.sequence_order ASC
                )
                FROM routine_exercises re
@@ -149,7 +155,13 @@ export class WorkoutsService {
              re.rest_seconds, re.recommended_weight_kg, re.specific_instructions,
              e.id as exercise_id, e.name as exercise_name, e.difficulty_level,
              e.exercise_type, e.demo_image_url, e.demo_video_url,
-             e.execution_instructions, e.safety_recommendations
+             e.execution_instructions, e.safety_recommendations,
+             COALESCE((
+               SELECT json_agg(eq.name ORDER BY eq.name ASC)
+               FROM exercise_equipment ee
+               JOIN equipment eq ON ee.equipment_id = eq.id
+               WHERE ee.exercise_id = e.id AND eq.deleted_at IS NULL
+             ), '[]'::json) as equipment_names
       FROM routine_exercises re
       JOIN exercises e ON re.exercise_id = e.id
       WHERE re.routine_id = $1

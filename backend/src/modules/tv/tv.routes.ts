@@ -83,6 +83,7 @@ export interface TvWorkoutState {
   demoVideoUrl?: string | null;
   executionInstructions?: string | null;
   safetyRecommendations?: string | null;
+  equipmentNames?: string[];
   currentExerciseIndex: number;
   totalExercises: number;
   currentSetNumber: number;
@@ -1160,6 +1161,7 @@ const updateStateSchema = z.object({
   demoVideoUrl: z.string().nullable().optional(),
   executionInstructions: z.string().nullable().optional(),
   safetyRecommendations: z.string().nullable().optional(),
+  equipmentNames: z.array(z.string()).optional(),
   currentExerciseIndex: z.number().int().default(0),
   totalExercises: z.number().int().default(1),
   currentSetNumber: z.number().int().default(1),
