@@ -120,6 +120,8 @@ object TvMusicControlManager {
     private var wasBackgroundedOrScreenOff: Boolean = false
     @Volatile
     private var lastAutoResumeTriggeredMs: Long = 0L
+    @Volatile
+    private var lastScreenOffPauseMs: Long = 0L
     private var autoResumeJob: Job? = null
 
     private val _autoResumeEnabled = MutableStateFlow(true)
@@ -200,8 +202,118 @@ object TvMusicControlManager {
         )
     }
 
-    fun onScreenTurnedOff() {
+    /**
+     * Se invoca cuando la pantalla de la TV se apaga por completo, se suspende o entra en salvapantallas.
+     * Detiene inmediatamente la reproducción musical (Spotify Connect API y sesiones locales de la TV),
+     * cancelando cualquier reintento de auto-reanudación pendiente. Conserva el último destino/parlante
+     * guardado para que, al volver a encender la TV, pueda reanudarse si la opción está activa.
+     */
+    fun onScreenTurnedOff(context: Context? = null) {
         wasBackgroundedOrScreenOff = true
+        pendingResumeOnNetworkAvailable = false
+        autoResumeJob?.cancel()
+        autoResumeJob = null
+
+        val appCtx = context?.applicationContext ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScreenOffPauseMs < 1500L) return
+        lastScreenOffPauseMs = now
+
+        val p = ensurePrefs(appCtx)
+        val savedTargetName = p.getString(KEY_LAST_TARGET, null)
+        val savedTarget = TvMusicControlTarget.entries.find { it.name == savedTargetName }
+        val savedDeviceId = p.getString(KEY_LAST_SPOTIFY_DEVICE_ID, null)
+
+        // 1. Pausar sesiones locales activas en la TV (Spotify TV, YouTube Music TV, etc.)
+        var pausedAnyLocal = false
+        try {
+            val controllers = getActiveControllers(appCtx)
+            for (controller in controllers) {
+                val pbState = controller.playbackState?.state
+                if (pbState == PlaybackState.STATE_PLAYING ||
+                    pbState == PlaybackState.STATE_BUFFERING ||
+                    pbState == PlaybackState.STATE_CONNECTING
+                ) {
+                    try {
+                        controller.transportControls.pause()
+                        pausedAnyLocal = true
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 2. Respaldo por tecla multimedia explícita PAUSE (nunca PLAY_PAUSE) si hay audio local sonando
+        try {
+            val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am?.isMusicActive == true && !pausedAnyLocal) {
+                dispatchKey(appCtx, KeyEvent.KEYCODE_MEDIA_PAUSE)
+            }
+        } catch (_: Exception) {}
+
+        // 3. Actualizar estado visual local a pausado sin sobrescribir KEY_LAST_WAS_PLAYING
+        val prevState = _state.value
+        _state.value = prevState.copy(isPlaying = false)
+        spotifyConnectState = spotifyConnectState?.copy(isPlaying = false)
+
+        // 4. Pausar reproducción en Spotify Connect API (parlante activo) y publicar pausa al servidor
+        if (!TvTrainingRepository.isLocalOnlyMode.value) {
+            val shouldPauseSpotify = spotifyConnectState?.connected == true ||
+                _controlTarget.value == TvMusicControlTarget.SPOTIFY_API ||
+                savedTarget == TvMusicControlTarget.SPOTIFY_API ||
+                !savedDeviceId.isNullOrBlank()
+
+            val savedSession = TvSessionStorage.getSession()
+            val uid = resolveCurrentUserId()
+            val targetDeviceId = spotifyConnectState?.deviceId?.takeIf { it.isNotBlank() }
+                ?: savedDeviceId?.takeIf { it.isNotBlank() }
+
+            scope.launch {
+                if (shouldPauseSpotify) {
+                    var ok = false
+                    try {
+                        val res = TvApiClient.getService().controlSpotifyPlayback(
+                            SpotifyControlRequest(
+                                userId = uid,
+                                action = "PAUSE",
+                                deviceId = targetDeviceId
+                            )
+                        )
+                        ok = res.success && res.data?.ok == true
+                    } catch (_: Exception) {}
+                    if (!ok && targetDeviceId != null) {
+                        try {
+                            TvApiClient.getService().controlSpotifyPlayback(
+                                SpotifyControlRequest(
+                                    userId = uid,
+                                    action = "PAUSE",
+                                    deviceId = null
+                                )
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                if (savedSession != null && savedSession.isPaired && savedSession.sessionId.isNotBlank() &&
+                    !prevState.title.isNullOrBlank() && prevState.activeOrigin == "tv"
+                ) {
+                    try {
+                        TvApiClient.getService().publishMediaState(
+                            savedSession.sessionId,
+                            TvMediaNowPlayingPayload(
+                                origin = "tv",
+                                isPlaying = false,
+                                title = prevState.title,
+                                artist = prevState.artist,
+                                sourceAppName = prevState.sourceAppName ?: "Android TV",
+                                artworkBase64 = null,
+                                artworkUrl = prevState.artworkUrl,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     fun onScreenTurnedOn(context: Context) {
@@ -858,19 +970,23 @@ object TvMusicControlManager {
         }
     }
 
-    private fun getActiveController(context: Context): MediaController? {
-        if (!hasListenerPermission(context)) return null
+    private fun getActiveControllers(context: Context): List<MediaController> {
+        if (!hasListenerPermission(context)) return emptyList()
         return try {
             val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-                ?: return null
+                ?: return emptyList()
             val component = ComponentName(context, TvMusicListenerService::class.java)
-            val controllers = msm.getActiveSessions(component)
+            msm.getActiveSessions(component)
                 .filter { it.packageName != context.packageName }
-            controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-                ?: controllers.firstOrNull()
         } catch (_: Exception) {
-            null
+            emptyList()
         }
+    }
+
+    private fun getActiveController(context: Context): MediaController? {
+        val controllers = getActiveControllers(context)
+        return controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: controllers.firstOrNull()
     }
 
     private fun encodeArtworkToBase64(bitmap: Bitmap?): String? {

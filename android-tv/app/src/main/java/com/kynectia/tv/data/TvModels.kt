@@ -154,6 +154,7 @@ data class TvSessionStatus(
     val routinesVersion: Long = 0L,
     val exercisesVersion: Long = 0L,
     val userRoutines: List<WorkoutRoutine>? = null,
+    val activeSession: TvActiveWorkoutSessionData? = null,
     val state: TvLiveWorkoutState? = null,
     val tvCommands: List<TvRemoteCommandItem>? = null,
     val rotateCount: Int = 0,
@@ -349,8 +350,43 @@ data class TvCompletedSetPayload(
 )
 
 @Serializable
+data class TvActiveWorkoutSessionData(
+    val id: Int,
+    val user_id: Int,
+    val routine_id: Int? = null,
+    val routine_name: String,
+    val status: String = "in_progress",
+    val started_at: String? = null,
+    val duration_seconds: Int = 0,
+    val source: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class TvActiveWorkoutSessionResponse(
+    val hasActiveSession: Boolean = false,
+    val session: TvActiveWorkoutSessionData? = null
+)
+
+@Serializable
+data class TvStartWorkoutSessionRequest(
+    val userId: Int? = null,
+    val routineId: Int? = null,
+    val routineName: String,
+    val source: String = "tv",
+    val notes: String? = null
+)
+
+@Serializable
+data class TvCancelWorkoutSessionRequest(
+    val userId: Int? = null,
+    val sessionId: Int? = null
+)
+
+@Serializable
 data class TvFinishWorkoutSessionRequest(
     val userId: Int? = null,
+    val sessionId: Int? = null,
     val routineId: Int? = null,
     val routineName: String,
     val coverImageUrl: String? = null,

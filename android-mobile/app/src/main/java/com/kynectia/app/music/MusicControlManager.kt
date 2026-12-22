@@ -94,18 +94,6 @@ object MusicControlManager {
 
     @Volatile
     private var musicPrefs: SharedPreferences? = null
-    @Volatile
-    private var hasAttemptedStartupAutoResume: Boolean = false
-    @Volatile
-    private var wasBackgroundedOrScreenOff: Boolean = false
-    @Volatile
-    private var lastAutoResumeTriggeredMs: Long = 0L
-
-    private val _autoResumeEnabled = MutableStateFlow(true)
-    val autoResumeEnabled: StateFlow<Boolean> = _autoResumeEnabled.asStateFlow()
-
-    private val _lastSavedPlaybackSummary = MutableStateFlow<String?>(null)
-    val lastSavedPlaybackSummary: StateFlow<String?> = _lastSavedPlaybackSummary.asStateFlow()
 
     private fun ensurePrefs(context: Context): SharedPreferences {
         return musicPrefs ?: synchronized(this) {
@@ -113,29 +101,12 @@ object MusicControlManager {
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .also { p ->
                     musicPrefs = p
-                    _autoResumeEnabled.value = p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)
-                    updateSavedSummaryFromPrefs(p)
+                    // La autoreproducción de música es exclusiva de la app Android TV.
+                    if (p.contains(KEY_AUTO_RESUME_ENABLED)) {
+                        p.edit().putBoolean(KEY_AUTO_RESUME_ENABLED, false).apply()
+                    }
                 }
         }
-    }
-
-    private fun updateSavedSummaryFromPrefs(p: SharedPreferences) {
-        val targetName = p.getString(KEY_LAST_TARGET, null)
-        val devName = p.getString(KEY_LAST_SPOTIFY_DEVICE_NAME, null)
-        val target = MusicControlTarget.entries.find { it.name == targetName }
-        _lastSavedPlaybackSummary.value = when (target) {
-            MusicControlTarget.SPOTIFY_API -> if (!devName.isNullOrBlank()) "API Spotify · $devName" else "API Spotify"
-            MusicControlTarget.MOBILE -> "Audio local en este celular"
-            MusicControlTarget.TV -> "Pantalla Android TV"
-            else -> if (!devName.isNullOrBlank()) "API Spotify · $devName" else null
-        }
-    }
-
-    fun setAutoResumeEnabled(context: Context, enabled: Boolean) {
-        val p = ensurePrefs(context)
-        p.edit().putBoolean(KEY_AUTO_RESUME_ENABLED, enabled).apply()
-        _autoResumeEnabled.value = enabled
-        updateSavedSummaryFromPrefs(p)
     }
 
     private fun persistPlaybackSnapshot(
@@ -151,179 +122,14 @@ object MusicControlManager {
         if (!spotifyDeviceName.isNullOrBlank()) editor.putString(KEY_LAST_SPOTIFY_DEVICE_NAME, spotifyDeviceName)
         if (wasPlaying != null) editor.putBoolean(KEY_LAST_WAS_PLAYING, wasPlaying)
         editor.apply()
-        updateSavedSummaryFromPrefs(p)
     }
 
     /**
-     * Inicializa las preferencias musicales y, si la opción de recordar/reanudar está activada,
-     * restaura el último modo y dispositivo utilizado (p. ej. API Spotify + parlante activo)
-     * reanudando automáticamente la reproducción al abrir la app.
+     * Inicializa las preferencias musicales en la app móvil sin reanudar ni iniciar
+     * reproducción automáticamente (la autoreproducción es exclusiva de Android TV).
      */
-    fun initAndAutoResumeIfEnabled(context: Context) {
-        val appCtx = context.applicationContext
-        ensurePrefs(appCtx)
-        if (hasAttemptedStartupAutoResume) return
-        hasAttemptedStartupAutoResume = true
-        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1300L)
-    }
-
-    fun onAppBackgrounded() {
-        wasBackgroundedOrScreenOff = true
-    }
-
-    fun onScreenTurnedOff() {
-        wasBackgroundedOrScreenOff = true
-    }
-
-    fun onScreenTurnedOn(context: Context) {
-        val appCtx = context.applicationContext
-        ensurePrefs(appCtx)
-        if (!wasBackgroundedOrScreenOff) return
-        wasBackgroundedOrScreenOff = false
-        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 1100L)
-    }
-
-    fun onAppForegrounded(context: Context) {
-        val appCtx = context.applicationContext
-        ensurePrefs(appCtx)
-        if (!wasBackgroundedOrScreenOff) return
-        wasBackgroundedOrScreenOff = false
-        triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, delayMs = 850L)
-    }
-
-    private fun triggerAutoResumeIfEnabled(
-        context: Context,
-        forceResumeEvenIfPaused: Boolean,
-        delayMs: Long
-    ) {
-        val appCtx = context.applicationContext
-        val p = ensurePrefs(appCtx)
-        if (!p.getBoolean(KEY_AUTO_RESUME_ENABLED, true)) return
-
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastAutoResumeTriggeredMs < 4_000L) return
-        lastAutoResumeTriggeredMs = now
-
-        val savedTargetName = p.getString(KEY_LAST_TARGET, null)
-        val savedTarget = MusicControlTarget.entries.find { it.name == savedTargetName }
-        val savedDeviceId = p.getString(KEY_LAST_SPOTIFY_DEVICE_ID, null)
-        val savedDeviceName = p.getString(KEY_LAST_SPOTIFY_DEVICE_NAME, null)
-        val wasPlaying = p.getBoolean(KEY_LAST_WAS_PLAYING, false)
-        val shouldStartPlayback = forceResumeEvenIfPaused || wasPlaying
-
-        if (savedTarget != null) {
-            _controlTarget.value = savedTarget
-        }
-
-        val shouldResumeSpotifyApi = savedTarget == MusicControlTarget.SPOTIFY_API ||
-            (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == MusicControlTarget.AUTO))
-
-        scope.launch {
-            delay(delayMs)
-            if (!_autoResumeEnabled.value) return@launch
-            if (shouldResumeSpotifyApi) {
-                _controlTarget.value = MusicControlTarget.SPOTIFY_API
-                val uid = resolveUserId(appCtx)
-                try {
-                    val nowRes = ApiClient.getService(appCtx).getSpotifyNowPlaying(userId = uid)
-                    val sp = nowRes.data
-                    if (sp != null) {
-                        spotifyConnectState = sp
-                    }
-                    if (sp?.connected == true) {
-                        val alreadyPlaying = sp.isPlaying
-                        var targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
-                        if (!alreadyPlaying && shouldStartPlayback) {
-                            var resumed = false
-                            if (!targetDeviceId.isNullOrBlank()) {
-                                try {
-                                    val transferRes = ApiClient.getService(appCtx).transferSpotifyPlayback(
-                                        SpotifyTransferRequest(userId = uid, deviceId = targetDeviceId)
-                                    )
-                                    resumed = transferRes.success && transferRes.data?.transferred == true
-                                } catch (_: Exception) {}
-                            }
-                            if (!resumed) {
-                                try {
-                                    val playRes = ApiClient.getService(appCtx).controlSpotifyPlayback(
-                                        SpotifyControlRequest(
-                                            userId = uid,
-                                            action = "PLAY",
-                                            deviceId = targetDeviceId
-                                        )
-                                    )
-                                    resumed = playRes.success && playRes.data?.ok == true
-                                } catch (_: Exception) {}
-                            }
-                            if (!resumed) {
-                                try {
-                                    val devRes = ApiClient.getService(appCtx).getSpotifyDevices(userId = uid)
-                                    val firstAvail = devRes.data?.devices?.firstOrNull { !it.isRestricted }
-                                    if (firstAvail != null && firstAvail.id.isNotBlank()) {
-                                        targetDeviceId = firstAvail.id
-                                        ApiClient.getService(appCtx).transferSpotifyPlayback(
-                                            SpotifyTransferRequest(userId = uid, deviceId = firstAvail.id)
-                                        )
-                                    }
-                                } catch (_: Exception) {}
-                            }
-                            if (!savedDeviceName.isNullOrBlank()) {
-                                _spotifyStatusMessage.value = "Reanudando en $savedDeviceName..."
-                            }
-                            delay(700)
-                        }
-                        pollSpotifyConnectIfNeeded(appCtx, force = true, preferFast = true)
-                        delay(300)
-                        refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
-                        refreshSpotifyDevices(appCtx)
-                    }
-                } catch (_: Exception) {}
-            } else if (savedTarget == MusicControlTarget.MOBILE && shouldStartPlayback) {
-                try {
-                    if (BluetoothAudioManager.hasPermissions(appCtx)) {
-                        BluetoothAudioManager.forceConnectDefault(appCtx)
-                    }
-                } catch (_: Exception) {}
-                refreshState(appCtx, publishToRemote = false)
-                if (!_state.value.isPlaying) {
-                    dispatchMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                    delay(500)
-                    refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
-                }
-            } else if (savedTarget == MusicControlTarget.TV && shouldStartPlayback && TvCastManager.isTvConnected.value) {
-                refreshState(appCtx, publishToRemote = false)
-                if (!_state.value.isPlaying) {
-                    TvCastManager.sendTvMediaControl(appCtx, "PLAY_PAUSE")
-                }
-            } else if (shouldStartPlayback) {
-                // Fallback en modo AUTO: si Spotify API está conectado en el servidor, reanudar automáticamente
-                val uid = resolveUserId(appCtx)
-                try {
-                    val nowRes = ApiClient.getService(appCtx).getSpotifyNowPlaying(userId = uid)
-                    val sp = nowRes.data
-                    if (sp?.connected == true && !sp.isPlaying) {
-                        val targetId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
-                        if (!targetId.isNullOrBlank()) {
-                            ApiClient.getService(appCtx).transferSpotifyPlayback(
-                                SpotifyTransferRequest(userId = uid, deviceId = targetId)
-                            )
-                        } else {
-                            ApiClient.getService(appCtx).controlSpotifyPlayback(
-                                SpotifyControlRequest(userId = uid, action = "PLAY")
-                            )
-                        }
-                        delay(600)
-                        pollSpotifyConnectIfNeeded(appCtx, force = true, preferFast = true)
-                        refreshState(appCtx, publishToRemote = TvCastManager.isTvConnected.value)
-                    } else if (sp?.connected != true) {
-                        refreshState(appCtx, publishToRemote = false)
-                        if (!_state.value.isPlaying && !_state.value.title.isNullOrBlank()) {
-                            dispatchMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
+    fun init(context: Context) {
+        ensurePrefs(context.applicationContext)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

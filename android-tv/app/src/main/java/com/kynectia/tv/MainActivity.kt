@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,8 @@ import com.kynectia.tv.music.SpotifyVolumeHudState
 import com.kynectia.tv.music.TvKeepAliveService
 import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.system.TvAutoStartManager
+import com.kynectia.tv.system.TvMouseModeManager
+import com.kynectia.tv.system.TvWorkoutPanelsManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvUiState
@@ -52,6 +57,7 @@ import com.kynectia.tv.ui.common.LocalTvModalController
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvModalOverlayController
 import com.kynectia.tv.ui.common.TvModalOverlayHost
+import com.kynectia.tv.ui.common.TvMouseCursorOverlay
 import com.kynectia.tv.ui.common.TvPersistentMusicBar
 import com.kynectia.tv.ui.common.TvUserDeactivatedScreen
 
@@ -60,11 +66,14 @@ class MainActivity : ComponentActivity() {
     private val viewModel: TvViewModel by viewModels()
     private val modalOverlayController = TvModalOverlayController()
     private var screenReceiverRegistered = false
+    private var isBypassingToggleKey = false
 
     private val screenWakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> TvMusicControlManager.onScreenTurnedOff()
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_DREAMING_STARTED,
+                Intent.ACTION_SHUTDOWN -> TvMusicControlManager.onScreenTurnedOff(applicationContext)
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT,
                 Intent.ACTION_DREAMING_STOPPED -> TvMusicControlManager.onScreenTurnedOn(applicationContext)
@@ -83,6 +92,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TvAutoStartManager.init(applicationContext)
+        TvMouseModeManager.init(applicationContext)
+        TvWorkoutPanelsManager.init(applicationContext)
+        TvMouseModeManager.attachTouchDispatcher { ev ->
+            super.dispatchTouchEvent(ev)
+        }
         if (TvAutoStartManager.isEnabled(applicationContext) ||
             TvMusicControlManager.isAutoResumeEnabled(applicationContext)
         ) {
@@ -94,6 +108,8 @@ class MainActivity : ComponentActivity() {
         try {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_DREAMING_STARTED)
+                addAction(Intent.ACTION_SHUTDOWN)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_DREAMING_STOPPED)
@@ -112,11 +128,34 @@ class MainActivity : ComponentActivity() {
                 val orientationMode by viewModel.orientationMode.collectAsState()
                 val isSoundEnabled by viewModel.isSoundEnabled.collectAsState()
                 val isUserDeactivated by viewModel.isUserDeactivated.collectAsState()
+                val density = LocalDensity.current.density
+                var rootWidthPx by remember { mutableFloatStateOf(0f) }
+                var rootHeightPx by remember { mutableFloatStateOf(0f) }
+                var windowOffsetX by remember { mutableFloatStateOf(0f) }
+                var windowOffsetY by remember { mutableFloatStateOf(0f) }
+
+                LaunchedEffect(orientationMode, rootWidthPx, rootHeightPx, windowOffsetX, windowOffsetY, density) {
+                    TvMouseModeManager.updateViewport(
+                        orientation = orientationMode,
+                        physicalWidth = rootWidthPx,
+                        physicalHeight = rootHeightPx,
+                        density = density,
+                        windowOffsetX = windowOffsetX,
+                        windowOffsetY = windowOffsetY
+                    )
+                }
 
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(DarkBackground)
+                        .onGloballyPositioned { coords ->
+                            rootWidthPx = coords.size.width.toFloat()
+                            rootHeightPx = coords.size.height.toFloat()
+                            val pos = coords.positionInWindow()
+                            windowOffsetX = pos.x
+                            windowOffsetY = pos.y
+                        }
                 ) {
                     val contentModifier = when (orientationMode) {
                         TvDisplayOrientation.VERTICAL_90, TvDisplayOrientation.VERTICAL_270 -> {
@@ -390,6 +429,9 @@ class MainActivity : ComponentActivity() {
                                 onSignOut = { viewModel.signOut() }
                             )
                         }
+
+                        // PUNTERO SUPERPUESTO DEL MODO MOUSE (siempre visible sobre pantallas, modales y avisos)
+                        TvMouseCursorOverlay()
                     }
                     }
                 }
@@ -404,6 +446,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        TvMouseModeManager.cancelActiveInput()
+        TvMouseModeManager.cancelToggleKeyPending()
+        TvWorkoutPanelsManager.cancelToggleKeyPending()
         TvMusicControlManager.onTvUiForegroundChanged(applicationContext, false)
         super.onStop()
         viewModel.onAppBackgrounded()
@@ -412,6 +457,15 @@ class MainActivity : ComponentActivity() {
         try {
             Coil.imageLoader(applicationContext).memoryCache?.clear()
         } catch (_: Exception) {}
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            TvMouseModeManager.cancelActiveInput()
+            TvMouseModeManager.cancelToggleKeyPending()
+            TvWorkoutPanelsManager.cancelToggleKeyPending()
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -424,6 +478,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        TvMouseModeManager.cancelActiveInput()
+        TvMouseModeManager.cancelToggleKeyPending()
+        TvMouseModeManager.cancelKeyCapture()
+        TvWorkoutPanelsManager.cancelToggleKeyPending()
+        TvWorkoutPanelsManager.cancelKeyCapture()
+        TvMouseModeManager.attachTouchDispatcher(null)
         if (screenReceiverRegistered) {
             try { unregisterReceiver(screenWakeReceiver) } catch (_: Exception) {}
             screenReceiverRegistered = false
@@ -441,6 +501,42 @@ class MainActivity : ComponentActivity() {
      * El botón ATRÁS permite regresar o cancelar modales.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 0. Captura de tecla personalizada para Modo Mouse o para Ocultar/Mostrar Paneles
+        if (!isBypassingToggleKey) {
+            if (TvMouseModeManager.isCapturingToggleKey.value) {
+                if (TvMouseModeManager.handleCaptureKeyEvent(applicationContext, event)) {
+                    return true
+                }
+            }
+            if (TvWorkoutPanelsManager.isCapturingToggleKey.value) {
+                if (TvWorkoutPanelsManager.handleCaptureKeyEvent(applicationContext, event)) {
+                    return true
+                }
+            }
+            val replayShort: (KeyEvent, KeyEvent) -> Unit = { downEv, upEv ->
+                isBypassingToggleKey = true
+                try {
+                    dispatchKeyEvent(downEv)
+                    dispatchKeyEvent(upEv)
+                } finally {
+                    isBypassingToggleKey = false
+                }
+            }
+            // Tecla rápida asignada: mantener pulsada conmuta Modo Mouse; toque corto se reenvía normal
+            if (TvMouseModeManager.handleToggleShortcutKeyEvent(applicationContext, event, replayShort)) {
+                return true
+            }
+            // Tecla rápida asignada: mantener pulsada durante un entrenamiento oculta/muestra paneles
+            if (TvWorkoutPanelsManager.handleToggleShortcutKeyEvent(
+                    event = event,
+                    isInWorkout = viewModel.uiState.value is TvUiState.LiveWorkout,
+                    replayShortPress = replayShort
+                )
+            ) {
+                return true
+            }
+        }
+
         // En modo API Spotify, los botones físicos Vol+ / Vol- / Mute del control de la TV
         // controlan directamente el volumen del parlante Spotify Connect activo (sin tocar el audio interno de la TV).
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
@@ -574,13 +670,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Desestimar aviso modal con OK/ENTER si está visible
-            if (current is TvUiState.RoutinesCatalog && current.offlineWarning != null) {
+            // Desestimar aviso modal con OK/ENTER si está visible (solo fuera de modo mouse)
+            if (!TvMouseModeManager.isEnabled.value && current is TvUiState.RoutinesCatalog && current.offlineWarning != null) {
                 if (effectiveEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || effectiveEvent.keyCode == KeyEvent.KEYCODE_ENTER) {
                     viewModel.dismissOfflineWarning()
                     return true
                 }
             }
+        }
+
+        // Modo Mouse: recibe el evento ORIGINAL (sin el remapeo del focus finder), ya que el puntero
+        // se mueve directamente en las coordenadas visuales rotadas de la UI (Arriba/Abajo/Izquierda/Derecha
+        // coinciden siempre con lo que ve el usuario en 0°, 180°, Vertical Completa, 90° y 270°).
+        if (TvMouseModeManager.handleKeyEvent(event)) {
+            return true
         }
 
         // Dejar que el sistema de foco de Android TV y Compose maneje el D-Pad (UP, DOWN, LEFT, RIGHT, OK)

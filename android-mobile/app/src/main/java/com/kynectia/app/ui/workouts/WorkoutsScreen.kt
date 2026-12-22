@@ -396,7 +396,11 @@ fun WorkoutsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ENTRENAMIENTO EN CURSO",
+                                    text = if (activeSession!!.source.equals("tv", ignoreCase = true)) {
+                                        "ENTRENAMIENTO EN CURSO • EN TV"
+                                    } else {
+                                        "ENTRENAMIENTO EN CURSO"
+                                    },
                                     fontFamily = Exo2,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 11.sp,

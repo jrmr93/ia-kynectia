@@ -1,23 +1,24 @@
 package com.kynectia.tv.ui.common
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kynectia.tv.R
 import com.kynectia.tv.theme.*
 
 /**
  * Logotipo oficial de KYNECTIA para Google TV y pantallas grandes.
+ * Selecciona automáticamente la variante para tema oscuro o claro.
  */
 @Composable
 fun TvBrandLogo(
@@ -27,127 +28,81 @@ fun TvBrandLogo(
     subtitle: String? = "Tu entrenador en casa",
     horizontal: Boolean = true
 ) {
+    val logoRes = if (TvThemeManager.isDarkTheme) {
+        R.drawable.kynectia_logo_dark
+    } else {
+        R.drawable.kynectia_logo_light
+    }
+
+    if (!showText) {
+        TvIsotype(size = size, modifier = modifier)
+        return
+    }
+
     if (horizontal) {
-        Row(
+        Column(
             modifier = modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            TvIsotype(size = size)
-            if (showText) {
-                Column {
-                    Text(
-                        text = "KYNECTIA",
-                        fontFamily = Exo2,
-                        fontWeight = FontWeight.Black,
-                        fontSize = (size.value * 0.52f).sp,
-                        letterSpacing = 3.sp,
-                        color = TextPrimary,
-                        lineHeight = (size.value * 0.55f).sp
-                    )
-                    if (subtitle != null) {
-                        Text(
-                            text = subtitle,
-                            fontFamily = Exo2,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = (size.value * 0.22f).coerceAtLeast(11f).sp,
-                            letterSpacing = 1.2.sp,
-                            color = CianTech
-                        )
-                    }
-                }
+            Image(
+                painter = painterResource(id = logoRes),
+                contentDescription = "Kynectia",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height((size.value * 0.78f).coerceAtLeast(24f).dp)
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontFamily = Exo2,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.22f).coerceAtLeast(10f).sp,
+                    letterSpacing = 1.2.sp,
+                    color = CianTech,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
             }
         }
     } else {
         Column(
             modifier = modifier,
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TvIsotype(size = size)
-            if (showText) {
+            Image(
+                painter = painterResource(id = logoRes),
+                contentDescription = "Kynectia",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height((size.value * 0.72f).coerceAtLeast(30f).dp)
+            )
+            if (subtitle != null) {
                 Text(
-                    text = "KYNECTIA",
+                    text = subtitle,
                     fontFamily = Exo2,
-                    fontWeight = FontWeight.Black,
-                    fontSize = (size.value * 0.48f).sp,
-                    letterSpacing = 3.5.sp,
-                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.22f).coerceAtLeast(11f).sp,
+                    letterSpacing = 1.5.sp,
+                    color = CianTech,
                     textAlign = TextAlign.Center
                 )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        fontFamily = Exo2,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = (size.value * 0.22f).coerceAtLeast(11f).sp,
-                        letterSpacing = 1.5.sp,
-                        color = CianTech,
-                        textAlign = TextAlign.Center
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * Isotipo: K estilizada con punto de cabeza atleta en gradiente Cian Tech -> Azul Eléctrico.
+ * Isotipo oficial: K estilizada en gradiente Cian -> Azul.
  */
 @Composable
 fun TvIsotype(
     size: Dp = 64.dp,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-
-        val gradient = Brush.linearGradient(
-            colors = listOf(CianTech, AzulElectrico),
-            start = Offset(0f, 0f),
-            end = Offset(w, h)
-        )
-
-        // Punto / Cabeza de la silueta atlética
-        drawCircle(
-            brush = gradient,
-            radius = w * 0.09f,
-            center = Offset(w * 0.76f, h * 0.18f)
-        )
-
-        // Columna vertical izquierda
-        val colPath = Path().apply {
-            moveTo(w * 0.18f, h * 0.14f)
-            lineTo(w * 0.34f, h * 0.14f)
-            lineTo(w * 0.34f, h * 0.86f)
-            lineTo(w * 0.18f, h * 0.86f)
-            close()
-        }
-        drawPath(colPath, gradient)
-
-        // Brazo diagonal superior
-        val topArm = Path().apply {
-            moveTo(w * 0.34f, h * 0.50f)
-            lineTo(w * 0.64f, h * 0.24f)
-            lineTo(w * 0.84f, h * 0.24f)
-            lineTo(w * 0.48f, h * 0.56f)
-            lineTo(w * 0.34f, h * 0.50f)
-            close()
-        }
-        drawPath(topArm, gradient)
-
-        // Pierna diagonal inferior
-        val bottomLeg = Path().apply {
-            moveTo(w * 0.42f, h * 0.51f)
-            lineTo(w * 0.78f, h * 0.86f)
-            lineTo(w * 0.60f, h * 0.86f)
-            lineTo(w * 0.34f, h * 0.60f)
-            lineTo(w * 0.34f, h * 0.50f)
-            close()
-        }
-        drawPath(bottomLeg, gradient)
-    }
+    Image(
+        painter = painterResource(id = R.drawable.kynectia_icon_k),
+        contentDescription = "Kynectia",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
 }
 
 /**

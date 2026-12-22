@@ -124,6 +124,21 @@ interface TvApiService {
         @Body body: TvSaveExerciseThumbnailRequest
     ): ApiResponse<TvSaveExerciseThumbnailResponse>
 
+    @GET("workouts/sessions/active")
+    suspend fun getActiveWorkoutSession(
+        @Query("userId") userId: Int? = null
+    ): ApiResponse<TvActiveWorkoutSessionResponse>
+
+    @POST("workouts/sessions/start")
+    suspend fun startWorkoutSession(
+        @Body body: TvStartWorkoutSessionRequest
+    ): ApiResponse<TvActiveWorkoutSessionData>
+
+    @POST("workouts/sessions/cancel")
+    suspend fun cancelWorkoutSession(
+        @Body body: TvCancelWorkoutSessionRequest = TvCancelWorkoutSessionRequest()
+    ): ApiResponse<JsonElement?>
+
     @POST("workouts/sessions/finish")
     suspend fun finishWorkoutSession(@Body body: TvFinishWorkoutSessionRequest): ApiResponse<Unit>
 

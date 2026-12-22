@@ -3,6 +3,7 @@ import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
 import { syncManager } from '../../utils/syncManager';
 import { PlansService } from '../plans/plans.service';
+import { TvService } from '../tv/tv.routes';
 
 export interface WorkoutFilterOptions {
   search?: string;
@@ -410,6 +411,10 @@ export class WorkoutsService {
       dto.notes || null,
     ]);
 
+    try {
+      TvService.broadcastActiveSessionChange(userId, rows[0], false);
+    } catch (_e) {}
+
     return {
       session: rows[0],
       isNew: true,
@@ -418,7 +423,7 @@ export class WorkoutsService {
   }
 
   static async finishSession(userId: number, dto: any) {
-    return await withTransaction(async (client) => {
+    const completedSession = await withTransaction(async (client) => {
       let sessionRecord: any = null;
       if (dto.sessionId) {
         const { rows } = await client.query(
@@ -427,6 +432,18 @@ export class WorkoutsService {
         );
         if (rows.length > 0) {
           sessionRecord = rows[0];
+        }
+      }
+      if (!sessionRecord) {
+        const { rows: openRows } = await client.query(
+          `SELECT * FROM workout_sessions
+           WHERE user_id = $1 AND status = 'in_progress'
+           ORDER BY started_at DESC
+           LIMIT 1;`,
+          [userId]
+        );
+        if (openRows.length > 0) {
+          sessionRecord = openRows[0];
         }
       }
 
@@ -547,6 +564,13 @@ export class WorkoutsService {
 
       return sessionRecord;
     });
+
+    try {
+      const remaining = await this.getActiveSession(userId);
+      TvService.broadcastActiveSessionChange(userId, remaining.session || null, false);
+    } catch (_e) {}
+
+    return completedSession;
   }
 
   // =========================================================================
@@ -715,6 +739,10 @@ export class WorkoutsService {
       : `UPDATE workout_sessions SET status = 'cancelled', ended_at = NOW() WHERE user_id = $1 AND status = 'in_progress' RETURNING *;`;
     const params = sessionId ? [sessionId, userId] : [userId];
     const { rows } = await pool.query(query, params);
+    try {
+      const remaining = await this.getActiveSession(userId);
+      TvService.broadcastActiveSessionChange(userId, remaining.session || null, !remaining.hasActiveSession);
+    } catch (_e) {}
     return { cancelledCount: rows.length, sessions: rows };
   }
 

@@ -88,6 +88,7 @@ fun MobileCristalWorkoutContent(
     )
 
     var showMoreMenu by remember { mutableStateOf(false) }
+    var panelsHidden by remember { mutableStateOf(false) }
 
     val progressFraction = if (routine.exercises.isNotEmpty()) {
         ((state.currentExerciseIndex + 1).toFloat() / routine.exercises.size.toFloat()).coerceIn(0f, 1f)
@@ -144,35 +145,37 @@ fun MobileCristalWorkoutContent(
         }
 
         // Gradientes sutiles superior e inferior para legibilidad sobre el video
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xBF070C12), Color(0x4D070C12), Color.Transparent)
+        if (!panelsHidden) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xBF070C12), Color(0x4D070C12), Color.Transparent)
+                        )
                     )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(430.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color(0x73070C12), Color(0xD9060B10))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(430.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0x73070C12), Color(0xD9060B10))
+                        )
                     )
-                )
-        )
+            )
 
-        // Capa táctil central sobre el video para abrir instrucciones y tips
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable { onShowGuide() }
-        )
+            // Capa táctil central sobre el video para abrir instrucciones y tips
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onShowGuide() }
+            )
+        }
 
         // ============================================================
         // CAPA 1: PANELES CRISTAL FLOTANTES (SUPERIOR + CENTRO + CONSOLA)
@@ -254,78 +257,86 @@ fun MobileCristalWorkoutContent(
                             }
                         }
 
-                        // Botones de acción derecha: Girar TV (si conectado), Stats, Swap, Terminar, Más
+                        // Botones de acción derecha: Ocultar/Mostrar paneles, Girar TV, Stats, Swap, Terminar, Más
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (isTvConnected) {
-                                MobileCristalIconPill(
-                                    icon = Icons.Default.ScreenRotation,
-                                    contentDescription = "Girar TV",
-                                    tint = CristalCyan,
-                                    onClick = { TvCastManager.rotateTvScreen(context) }
-                                )
-                            }
                             MobileCristalIconPill(
-                                icon = Icons.Default.Leaderboard,
-                                contentDescription = "Estadísticas",
-                                onClick = onShowStats
+                                icon = if (panelsHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = if (panelsHidden) "Mostrar paneles" else "Ocultar paneles",
+                                tint = if (panelsHidden) CristalCyan else CristalTextPrimary,
+                                onClick = { panelsHidden = !panelsHidden }
                             )
-                            MobileCristalIconPill(
-                                icon = Icons.Default.Autorenew,
-                                contentDescription = "Sustituir",
-                                onClick = onShowSwap
-                            )
-                            MobileCristalIconPill(
-                                icon = Icons.Default.Flag,
-                                contentDescription = "Terminar",
-                                tint = CristalEmerald,
-                                onClick = onShowFinish
-                            )
-                            Box {
-                                MobileCristalIconPill(
-                                    icon = Icons.Default.MoreHoriz,
-                                    contentDescription = "Más opciones",
-                                    onClick = { showMoreMenu = true }
-                                )
-                                DropdownMenu(
-                                    expanded = showMoreMenu,
-                                    onDismissRequest = { showMoreMenu = false },
-                                    modifier = Modifier.background(Color(0xFF141E28))
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("📺 Transmitir a TV", color = CristalTextPrimary) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onShowTvCast()
-                                        }
+                            if (!panelsHidden) {
+                                if (isTvConnected) {
+                                    MobileCristalIconPill(
+                                        icon = Icons.Default.ScreenRotation,
+                                        contentDescription = "Girar TV",
+                                        tint = CristalCyan,
+                                        onClick = { TvCastManager.rotateTvScreen(context) }
                                     )
-                                    if (isTvConnected) {
+                                }
+                                MobileCristalIconPill(
+                                    icon = Icons.Default.Leaderboard,
+                                    contentDescription = "Estadísticas",
+                                    onClick = onShowStats
+                                )
+                                MobileCristalIconPill(
+                                    icon = Icons.Default.Autorenew,
+                                    contentDescription = "Sustituir",
+                                    onClick = onShowSwap
+                                )
+                                MobileCristalIconPill(
+                                    icon = Icons.Default.Flag,
+                                    contentDescription = "Terminar",
+                                    tint = CristalEmerald,
+                                    onClick = onShowFinish
+                                )
+                                Box {
+                                    MobileCristalIconPill(
+                                        icon = Icons.Default.MoreHoriz,
+                                        contentDescription = "Más opciones",
+                                        onClick = { showMoreMenu = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = showMoreMenu,
+                                        onDismissRequest = { showMoreMenu = false },
+                                        modifier = Modifier.background(Color(0xFF141E28))
+                                    ) {
                                         DropdownMenuItem(
-                                            text = { Text("🔄 Girar Pantalla TV", color = CristalTextPrimary) },
+                                            text = { Text("📺 Transmitir a TV", color = CristalTextPrimary) },
                                             onClick = {
                                                 showMoreMenu = false
-                                                TvCastManager.rotateTvScreen(context)
+                                                onShowTvCast()
+                                            }
+                                        )
+                                        if (isTvConnected) {
+                                            DropdownMenuItem(
+                                                text = { Text("🔄 Girar Pantalla TV", color = CristalTextPrimary) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    TvCastManager.rotateTvScreen(context)
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (state.isPaused) "▶️ Reanudar Rutina" else "⏸️ Pausar Rutina",
+                                                    color = CristalTextPrimary
+                                                )
+                                            },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                viewModel.togglePause()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("🏁 Finalizar Entrenamiento", color = CristalEmerald) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                onShowFinish()
                                             }
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.isPaused) "▶️ Reanudar Rutina" else "⏸️ Pausar Rutina",
-                                                color = CristalTextPrimary
-                                            )
-                                        },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            viewModel.togglePause()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("🏁 Finalizar Entrenamiento", color = CristalEmerald) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onShowFinish()
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -333,6 +344,7 @@ fun MobileCristalWorkoutContent(
                 }
 
                 // Tarjeta flotante del ejercicio actual (con segmentos y botón de instrucciones/tips)
+                if (!panelsHidden) {
                 MobileCristalGlassCard(
                     cornerRadius = 16.dp,
                     backgroundColor = CristalGlassSurface,
@@ -467,6 +479,7 @@ fun MobileCristalWorkoutContent(
                     }
                 }
             }
+            } // fin if (!panelsHidden) tarjeta ejercicio
 
             // 2. VENTANA CENTRAL ABIERTA DEL VIDEO (o ANILLO DE DESCANSO FLOTANTE)
             Box(
@@ -475,7 +488,7 @@ fun MobileCristalWorkoutContent(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                if (state.isResting) {
+                if (state.isResting && !panelsHidden) {
                     MobileCristalFloatingRestRing(
                         secondsRemaining = state.restSecondsRemaining,
                         secondsTotal = state.restSecondsTotal,
@@ -488,6 +501,7 @@ fun MobileCristalWorkoutContent(
             }
 
             // 3. CONSOLA INFERIOR UNIFICADA DE CRISTAL
+            if (!panelsHidden) {
             MobileCristalGlassCard(
                 cornerRadius = 22.dp,
                 backgroundColor = CristalGlassSurfaceStrong,
@@ -852,6 +866,7 @@ fun MobileCristalWorkoutContent(
                     }
                 }
             }
+            } // fin if (!panelsHidden) consola inferior
         }
     }
 }

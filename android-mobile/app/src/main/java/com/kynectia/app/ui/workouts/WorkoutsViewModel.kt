@@ -42,6 +42,9 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
     init {
         loadRoutines()
         viewModelScope.launch {
+            repository.syncActiveSessionFromBackend()
+        }
+        viewModelScope.launch {
             repository.refreshMyRoutines()
         }
         viewModelScope.launch {
@@ -89,6 +92,7 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
     fun loadRoutines() {
         viewModelScope.launch {
             try {
+                launch { repository.syncActiveSessionFromBackend() }
                 val allUnfiltered = repository.getWorkouts()
                 val allList = repository.getWorkouts(
                     search = _uiState.value.searchQuery.ifBlank { null },

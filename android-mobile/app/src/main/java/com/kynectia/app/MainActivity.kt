@@ -1,10 +1,6 @@
 package com.kynectia.app
 
 import android.app.PictureInPictureParams
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -50,37 +46,13 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private val isInPipModeFlow = MutableStateFlow(false)
-    private var screenReceiverRegistered = false
-
-    private val screenWakeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> MusicControlManager.onScreenTurnedOff()
-                Intent.ACTION_SCREEN_ON -> MusicControlManager.onScreenTurnedOn(applicationContext)
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         ThemeManager.init(applicationContext)
         TvCastManager.initialize(applicationContext)
-        MusicControlManager.initAndAutoResumeIfEnabled(applicationContext)
-
-        try {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(screenWakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(screenWakeReceiver, filter)
-            }
-            screenReceiverRegistered = true
-        } catch (_: Exception) {}
+        MusicControlManager.init(applicationContext)
 
         enableEdgeToEdge()
         setContent {
@@ -133,20 +105,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         TvCastManager.setAppInForeground(true)
-        MusicControlManager.onAppForegrounded(applicationContext)
     }
 
     override fun onStop() {
         TvCastManager.setAppInForeground(false)
-        MusicControlManager.onAppBackgrounded()
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (screenReceiverRegistered) {
-            try { unregisterReceiver(screenWakeReceiver) } catch (_: Exception) {}
-            screenReceiverRegistered = false
-        }
         if (isFinishing) {
             WorkoutKeepAliveService.stop(applicationContext)
         }

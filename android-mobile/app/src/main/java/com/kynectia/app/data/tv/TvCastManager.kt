@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
+import com.kynectia.app.data.model.ActiveWorkoutSessionData
 import com.kynectia.app.data.model.TvLiveWorkoutPayload
 import com.kynectia.app.data.model.TvMediaControlRequest
 import com.kynectia.app.data.model.TvMediaNowPlayingPayload
@@ -159,6 +161,8 @@ object TvCastManager {
                         if (_isTvConnected.value && !pairedSid.isNullOrBlank()) {
                             val status = api.getTvSessionStatus(pairedSid)
                             if (status.success && status.data != null) {
+                                ActiveSessionManager.initialize(context)
+                                ActiveSessionManager.syncFromBackend(status.data.activeSession)
                                 status.data.mediaState?.let { remoteMedia ->
                                     MusicControlManager.applyRemoteMediaState(remoteMedia)
                                 }
@@ -541,6 +545,28 @@ object TvCastManager {
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Error parseando comando SSE: ${e.message}")
                                     }
+                                } else if (eventName == "active_session" && dataBuilder.isNotEmpty()) {
+                                    try {
+                                        val json = JSONObject(dataBuilder.toString())
+                                        val activeObj = json.optJSONObject("activeSession")
+                                        ActiveSessionManager.initialize(ctx)
+                                        if (activeObj != null) {
+                                            val parsed = ActiveWorkoutSessionData(
+                                                id = activeObj.optInt("id", 0),
+                                                user_id = activeObj.optInt("user_id", 0),
+                                                routine_id = if (activeObj.isNull("routine_id")) null else activeObj.optInt("routine_id"),
+                                                routine_name = activeObj.optString("routine_name", "Entrenamiento"),
+                                                status = activeObj.optString("status", "in_progress"),
+                                                started_at = if (activeObj.isNull("started_at")) null else activeObj.optString("started_at"),
+                                                duration_seconds = activeObj.optInt("duration_seconds", 0),
+                                                source = if (activeObj.isNull("source")) null else activeObj.optString("source"),
+                                                notes = if (activeObj.isNull("notes")) null else activeObj.optString("notes")
+                                            )
+                                            ActiveSessionManager.syncFromBackend(if (parsed.id > 0) parsed else null)
+                                        } else {
+                                            ActiveSessionManager.syncFromBackend(null)
+                                        }
+                                    } catch (_: Exception) {}
                                 } else if (eventName == "media_state" && dataBuilder.isNotEmpty()) {
                                     try {
                                         val json = JSONObject(dataBuilder.toString())

@@ -832,6 +832,56 @@ export class TvService {
     return allPaired.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
   }
 
+  /**
+   * Notifica en tiempo real por SSE (a TV y móvil) cualquier cambio en la sesión de entrenamiento
+   * activa del usuario (inicio, finalización o cancelación) para que ambos reflejen el banner
+   * "Entrenamiento en curso" al instante y de forma bidireccional.
+   */
+  static broadcastActiveSessionChange(userId: number, activeSession: any | null, resetState = false): void {
+    if (!userId || userId <= 0) return;
+    if (tvSessions.size === 0) {
+      loadSessionsFromDisk();
+    }
+    const now = Date.now();
+    const virtualId = `mobile_user_${userId}`;
+    const notified = new Set<string>();
+
+    const notifySession = (sid: string) => {
+      if (notified.has(sid)) return;
+      notified.add(sid);
+      const s = tvSessions.get(sid);
+      if (resetState && s) {
+        s.currentState = undefined;
+        s.pendingCommands = [];
+        s.pendingTvCommands = [];
+        void cancelRestTimer(sid);
+        broadcastSse(tvStreamClients, sid, 'reset', {
+          sessionId: sid,
+          reset: true,
+          serverNow: now,
+        });
+      }
+      const payload = {
+        sessionId: sid,
+        hasActiveSession: Boolean(activeSession),
+        activeSession: activeSession || null,
+        serverNow: now,
+      };
+      broadcastSse(tvStreamClients, sid, 'active_session', payload);
+      broadcastSse(mobileCommandClients, sid, 'active_session', payload);
+    };
+
+    for (const [sid, s] of tvSessions.entries()) {
+      if (s.pairedAthleteId === userId || sid === virtualId) {
+        notifySession(sid);
+      }
+    }
+    notifySession(virtualId);
+    if (resetState) {
+      saveSessionsToDisk(true);
+    }
+  }
+
   static async updateMediaState(
     sessionId: string,
     payload: {
@@ -1156,6 +1206,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
 
   let isPairedUserActive = true;
   let subscription: any = null;
+  let activeSession: any = null;
   let accountUiTheme: string = session.uiTheme || 'default';
   let accountThemeMode: string | null = session.themeMode || null;
   if (session.pairedAthleteId) {
@@ -1172,6 +1223,19 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
       if (accountThemeMode === 'light' || accountThemeMode === 'dark') {
         session.themeMode = accountThemeMode;
       }
+    }
+    try {
+      const { rows: activeRows } = await pool.query(
+        `SELECT id, user_id, routine_id, routine_name, status, started_at, duration_seconds, source, notes
+         FROM workout_sessions
+         WHERE user_id = $1 AND status = 'in_progress'
+         ORDER BY started_at DESC
+         LIMIT 1;`,
+        [session.pairedAthleteId]
+      );
+      activeSession = activeRows.length > 0 ? activeRows[0] : null;
+    } catch (_e) {
+      activeSession = null;
     }
     try {
       subscription = await PlansService.getUserSubscriptionEntitlements(session.pairedAthleteId);
@@ -1194,6 +1258,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     pairedAthleteId: session.pairedAthleteId,
     isPairedUserActive,
     subscription,
+    activeSession,
     routinesVersion: versions.routinesVersion,
     exercisesVersion: versions.exercisesVersion,
     userRoutines: session.userRoutines || [],

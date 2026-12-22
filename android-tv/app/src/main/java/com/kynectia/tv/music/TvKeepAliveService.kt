@@ -45,10 +45,12 @@ class TvKeepAliveService : Service() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
             when (action) {
-                Intent.ACTION_SCREEN_OFF -> {
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_DREAMING_STARTED,
+                Intent.ACTION_SHUTDOWN -> {
                     wasScreenOff = true
-                    TvMusicControlManager.onScreenTurnedOff()
-                    Log.i(TAG, "🌙 Pantalla TV apagada / standby (encendido instantáneo armado)")
+                    TvMusicControlManager.onScreenTurnedOff(applicationContext)
+                    Log.i(TAG, "🌙 Pantalla TV apagada / standby ($action) — música pausada y encendido instantáneo armado")
                 }
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT,
@@ -117,6 +119,8 @@ class TvKeepAliveService : Service() {
         try {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_DREAMING_STARTED)
+                addAction(Intent.ACTION_SHUTDOWN)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_DREAMING_STOPPED)

@@ -370,8 +370,23 @@ class TrainingRepository(private val context: Context) {
         _completedWorkoutsHistory.value = _completedWorkoutsHistory.value + result
     }
 
+    suspend fun syncActiveSessionFromBackend(): ActiveSessionInfo? = withContext(Dispatchers.IO) {
+        try {
+            val user = sessionManager.getUserProfile()
+            val res = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getActiveWorkoutSession(userId = user?.id)
+            }
+            if (res?.success == true && res.data != null) {
+                ActiveSessionManager.syncFromBackend(res.data.session)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo sincronizar sesión activa desde backend: ${e.message}")
+        }
+        return@withContext ActiveSessionManager.activeSession.value
+    }
+
     suspend fun startWorkoutSession(routineId: Int, routineName: String): ActiveSessionInfo = withContext(Dispatchers.IO) {
-        ActiveSessionManager.startSession(routineId, routineName)
+        ActiveSessionManager.startSession(routineId, routineName, source = "mobile")
         try {
             val user = sessionManager.getUserProfile()
             val res = api.startWorkoutSession(

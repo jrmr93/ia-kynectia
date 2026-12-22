@@ -53,6 +53,8 @@ import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
 import com.kynectia.tv.system.TvAutoStartManager
+import com.kynectia.tv.system.TvMouseModeManager
+import com.kynectia.tv.system.TvWorkoutPanelsManager
 import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
@@ -4053,6 +4055,13 @@ private fun TvVisualThemePickerDialog(
     val isDark = TvThemeManager.isDarkTheme
     val selectedTheme = TvThemeManager.selectedVisualTheme
     val autoStartEnabled by TvAutoStartManager.isAutoStartEnabled.collectAsState()
+    val mouseModeEnabled by TvMouseModeManager.isEnabled.collectAsState()
+    val mouseToggleKey by TvMouseModeManager.toggleKeyBinding.collectAsState()
+    val isCapturingMouseKey by TvMouseModeManager.isCapturingToggleKey.collectAsState()
+    val mouseCaptureError by TvMouseModeManager.captureError.collectAsState()
+    val panelsToggleKey by TvWorkoutPanelsManager.toggleKeyBinding.collectAsState()
+    val isCapturingPanelsKey by TvWorkoutPanelsManager.isCapturingToggleKey.collectAsState()
+    val panelsCaptureError by TvWorkoutPanelsManager.captureError.collectAsState()
     val isInternetMode by TvApiClient.isInternetMode.collectAsState()
     val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
@@ -4063,6 +4072,8 @@ private fun TvVisualThemePickerDialog(
 
     LaunchedEffect(Unit) {
         TvAutoStartManager.init(context)
+        TvMouseModeManager.init(context)
+        TvWorkoutPanelsManager.init(context)
         hasOverlayPermission = TvAutoStartManager.canDrawOverlays(context)
         kotlinx.coroutines.delay(150)
         try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
@@ -4111,7 +4122,7 @@ private fun TvVisualThemePickerDialog(
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Inicio automático al encender la TV, modo de color y tema visual.",
+                                text = "Inicio automático, modo mouse, modo de color y tema visual.",
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -4236,6 +4247,196 @@ private fun TvVisualThemePickerDialog(
                                 contentColor = KynectiaOrange,
                                 onClick = { TvAutoStartManager.openOverlayPermissionSettings(context) },
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = DarkBorder)
+
+                // SECCIÓN 1B: MODO MOUSE CON CONTROL REMOTO DE TV
+                Text(
+                    text = "CONTROL REMOTO — MODO MOUSE",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+                var isMouseToggleFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = {
+                        TvMouseModeManager.setEnabled(context, !mouseModeEnabled)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = when {
+                        isMouseToggleFocused -> KynectiaBlue
+                        mouseModeEnabled -> CianTech.copy(alpha = 0.16f)
+                        else -> DarkSurfaceVariant
+                    },
+                    border = BorderStroke(
+                        width = if (isMouseToggleFocused || mouseModeEnabled) 2.dp else 1.dp,
+                        color = when {
+                            isMouseToggleFocused -> Color.White
+                            mouseModeEnabled -> CianTech
+                            else -> DarkBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isMouseToggleFocused = it.isFocused }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mouse,
+                            contentDescription = null,
+                            tint = when {
+                                isMouseToggleFocused -> Color.White
+                                mouseModeEnabled -> CianTech
+                                else -> TextSecondary
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Modo mouse",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMouseToggleFocused) Color.White else TextPrimary,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Usa las teclas de dirección para mover el puntero, el botón central para hacer clic y pulsación larga para mantener pulsado.",
+                                fontSize = 10.sp,
+                                color = if (isMouseToggleFocused) Color.White.copy(alpha = 0.85f) else TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = mouseModeEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = if (isMouseToggleFocused) Color.White.copy(alpha = 0.45f) else CianTech,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = if (isMouseToggleFocused) Color.White else TextSecondary,
+                                uncheckedTrackColor = if (isMouseToggleFocused) Color.White.copy(alpha = 0.2f) else DarkBackground,
+                                uncheckedBorderColor = if (isMouseToggleFocused) Color.White.copy(alpha = 0.7f) else DarkBorder
+                            )
+                        )
+                    }
+                }
+
+                // Tecla rápida del control remoto para conmutar el Modo Mouse (pulsación larga)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DarkSurfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, if (mouseToggleKey.isAssigned) CianTech.copy(alpha = 0.45f) else DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Keyboard,
+                            contentDescription = null,
+                            tint = if (mouseToggleKey.isAssigned) CianTech else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tecla para activar/desactivar",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (mouseToggleKey.isAssigned) {
+                                    "Mantén pulsada: ${mouseToggleKey.label}"
+                                } else {
+                                    "Sin asignar • Pulsa para elegir una tecla del control"
+                                },
+                                fontSize = 10.sp,
+                                color = if (mouseToggleKey.isAssigned) CianTech else TextSecondary
+                            )
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.TouchApp,
+                            label = if (mouseToggleKey.isAssigned) "Cambiar" else "Asignar",
+                            compact = true,
+                            isPrimary = !mouseToggleKey.isAssigned,
+                            onClick = { TvMouseModeManager.startKeyCapture() }
+                        )
+                        if (mouseToggleKey.isAssigned) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.DeleteOutline,
+                                label = if (isVertical) "" else "Quitar",
+                                compact = true,
+                                contentColor = KynectiaOrange,
+                                onClick = { TvMouseModeManager.clearToggleKey(context) }
+                            )
+                        }
+                    }
+                }
+
+                // Tecla rápida del control remoto para ocultar/mostrar paneles en entrenamiento (pulsación larga)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DarkSurfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, if (panelsToggleKey.isAssigned) CianTech.copy(alpha = 0.45f) else DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = if (panelsToggleKey.isAssigned) CianTech else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tecla para ocultar/mostrar paneles",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (panelsToggleKey.isAssigned) {
+                                    "Mantén pulsada en entrenamiento: ${panelsToggleKey.label}"
+                                } else {
+                                    "Sin asignar • Pulsa para elegir una tecla del control"
+                                },
+                                fontSize = 10.sp,
+                                color = if (panelsToggleKey.isAssigned) CianTech else TextSecondary
+                            )
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.TouchApp,
+                            label = if (panelsToggleKey.isAssigned) "Cambiar" else "Asignar",
+                            compact = true,
+                            isPrimary = !panelsToggleKey.isAssigned,
+                            onClick = { TvWorkoutPanelsManager.startKeyCapture() }
+                        )
+                        if (panelsToggleKey.isAssigned) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.DeleteOutline,
+                                label = if (isVertical) "" else "Quitar",
+                                compact = true,
+                                contentColor = KynectiaOrange,
+                                onClick = { TvWorkoutPanelsManager.clearToggleKey(context) }
                             )
                         }
                     }
@@ -4706,6 +4907,164 @@ private fun TvVisualThemePickerDialog(
                         onMoveRight = { TvThemeManager.moveCristalVideo(context, editVerticalFraming, 0.05f, 0f) },
                         onToggleFill = { TvThemeManager.toggleCristalVideoFillMode(context, editVerticalFraming) },
                         onReset = { TvThemeManager.resetCristalVideoFraming(context, editVerticalFraming) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (isCapturingMouseKey) {
+        TvOrientedDialog(
+            onDismissRequest = { TvMouseModeManager.cancelKeyCapture() },
+            dismissOnClickOutside = true
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = DarkSurface,
+                border = BorderStroke(1.5.dp, CianTech),
+                modifier = Modifier
+                    .fillMaxWidth(if (isVertical) 0.88f else 0.44f)
+                    .widthIn(max = 460.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CianTech.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Keyboard,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = "Presiona una tecla del control",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Pulsa el botón del control remoto que deseas mantener presionado para activar o desactivar el Modo Mouse.\n(Por ejemplo: Menú, Info, Play/Pausa, Mute o un botón de color).",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!mouseCaptureError.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0x22F59E0B),
+                            border = BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.7f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = mouseCaptureError.orEmpty(),
+                                fontSize = 11.sp,
+                                color = KynectiaOrange,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Pulsa Atrás o Cancelar para salir sin cambios.",
+                        fontSize = 10.sp,
+                        color = TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Cancelar",
+                        compact = true,
+                        onClick = { TvMouseModeManager.cancelKeyCapture() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    if (isCapturingPanelsKey) {
+        TvOrientedDialog(
+            onDismissRequest = { TvWorkoutPanelsManager.cancelKeyCapture() },
+            dismissOnClickOutside = true
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = DarkSurface,
+                border = BorderStroke(1.5.dp, CianTech),
+                modifier = Modifier
+                    .fillMaxWidth(if (isVertical) 0.88f else 0.44f)
+                    .widthIn(max = 460.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CianTech.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = "Presiona una tecla del control",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Pulsa el botón del control remoto que deseas mantener presionado para ocultar o mostrar los paneles durante el entrenamiento.\n(Por ejemplo: Menú, Info, Play/Pausa, Mute o un botón de color).",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!panelsCaptureError.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0x22F59E0B),
+                            border = BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.7f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = panelsCaptureError.orEmpty(),
+                                fontSize = 11.sp,
+                                color = KynectiaOrange,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Pulsa Atrás o Cancelar para salir sin cambios.",
+                        fontSize = 10.sp,
+                        color = TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Cancelar",
+                        compact = true,
+                        onClick = { TvWorkoutPanelsManager.cancelKeyCapture() },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

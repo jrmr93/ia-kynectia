@@ -529,6 +529,72 @@ class TvTrainingRepository(private val context: Context) {
         }
     }
 
+    suspend fun getActiveWorkoutSession(
+        userId: Int? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): TvActiveWorkoutSessionData? = withContext(Dispatchers.IO) {
+        if (localOnly) return@withContext null
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getActiveWorkoutSession(userId = userId)
+            }
+            if (response?.success == true && response.data != null) {
+                return@withContext response.data.session
+            }
+        } catch (_: Exception) {}
+        return@withContext null
+    }
+
+    suspend fun startWorkoutSession(
+        userId: Int? = null,
+        routineId: Int?,
+        routineName: String,
+        source: String = "tv",
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): TvActiveWorkoutSessionData? = withContext(Dispatchers.IO) {
+        if (localOnly) return@withContext null
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.startWorkoutSession(
+                    TvStartWorkoutSessionRequest(
+                        userId = userId,
+                        routineId = routineId,
+                        routineName = routineName,
+                        source = source
+                    )
+                )
+            }
+            if (response?.success == true && response.data != null) {
+                return@withContext response.data
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo registrar inicio de sesión en backend: ${e.message}")
+        }
+        return@withContext null
+    }
+
+    suspend fun cancelWorkoutSession(
+        userId: Int? = null,
+        sessionId: Int? = null,
+        localOnly: Boolean = _isLocalOnlyMode.value
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (localOnly) return@withContext true
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.cancelWorkoutSession(
+                    TvCancelWorkoutSessionRequest(
+                        userId = userId,
+                        sessionId = sessionId
+                    )
+                )
+            }
+            return@withContext response?.success == true
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo cancelar sesión en backend: ${e.message}")
+        }
+        return@withContext false
+    }
+
     suspend fun finishWorkoutSession(
         request: TvFinishWorkoutSessionRequest,
         localOnly: Boolean = _isLocalOnlyMode.value

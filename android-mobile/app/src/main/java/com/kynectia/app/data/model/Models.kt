@@ -169,6 +169,7 @@ data class TvPairResponse(
     val pairedAthleteName: String? = null,
     val pairedAthleteEmail: String? = null,
     val userRoutinesCount: Int? = 0,
+    val activeSession: ActiveWorkoutSessionData? = null,
     val mediaState: TvMediaNowPlayingPayload? = null
 )
 

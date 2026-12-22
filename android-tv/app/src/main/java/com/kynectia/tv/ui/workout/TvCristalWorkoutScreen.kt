@@ -61,6 +61,7 @@ import com.kynectia.tv.music.TvBluetoothAudioUiState
 import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.music.TvMusicControlTarget
 import com.kynectia.tv.music.TvMusicPlaybackState
+import com.kynectia.tv.system.TvWorkoutPanelsManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
@@ -130,8 +131,16 @@ fun TvCristalWorkoutContent(
     var showInternalMusicDialog by remember { mutableStateOf(false) }
     var showVideoFramingHud by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
+    val panelsHidden by TvWorkoutPanelsManager.isPanelsHidden.collectAsState()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            TvWorkoutPanelsManager.setPanelsHidden(false)
+        }
+    }
 
     val videoFramingFocusRequester = remember { FocusRequester() }
+    val togglePanelsFocusRequester = remember { FocusRequester() }
 
     val isVerticalLayout = orientationMode.isVerticalLayout
     val videoFraming = TvThemeManager.getCristalVideoFraming(isVerticalLayout)
@@ -223,12 +232,27 @@ fun TvCristalWorkoutContent(
     }
 
     // Watchdog anti-pérdida de foco: garantiza que Cristal NUNCA quede sin botón enfocado
-    LaunchedEffect(hasAnyFocusInCristal, anyOverlayOpen, state.exerciseName, state.isResting, orientationMode) {
+    LaunchedEffect(hasAnyFocusInCristal, anyOverlayOpen, panelsHidden, state.exerciseName, state.isResting, orientationMode) {
         if (!hasAnyFocusInCristal && !anyOverlayOpen) {
             delay(170)
             if (!hasAnyFocusInCristal && !anyOverlayOpen) {
-                try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+                try {
+                    if (panelsHidden) {
+                        togglePanelsFocusRequester.requestFocus()
+                    } else {
+                        primaryActionFocusRequester.requestFocus()
+                    }
+                } catch (_: Exception) {}
             }
+        }
+    }
+
+    // Al ocultar paneles, asegurar que el foco D-Pad quede inmediatamente en el botón de mostrar
+    LaunchedEffect(panelsHidden) {
+        if (panelsHidden) {
+            showVideoFramingHud = false
+            delay(70)
+            try { togglePanelsFocusRequester.requestFocus() } catch (_: Exception) {}
         }
     }
 
@@ -286,28 +310,30 @@ fun TvCristalWorkoutContent(
         }
 
         // Velos sutiles superior e inferior (no bloquean ni roban foco D-Pad)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isVerticalLayout) 210.dp else 155.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xB3070C12), Color(0x4D070C12), Color.Transparent)
+        if (!panelsHidden) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isVerticalLayout) 210.dp else 155.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xB3070C12), Color(0x4D070C12), Color.Transparent)
+                        )
                     )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isVerticalLayout) 390.dp else 245.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color(0x66070C12), Color(0xCC060B10))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isVerticalLayout) 390.dp else 245.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0x66070C12), Color(0xCC060B10))
+                        )
                     )
-                )
-        )
+            )
+        }
 
         // ============================================================
         // CAPA 1: INTERFAZ CRISTAL CON FOCO D-PAD DETERMINISTA
@@ -337,6 +363,9 @@ fun TvCristalWorkoutContent(
                     btState = btState,
                     isUsingSpotifyApi = isUsingSpotifyApi,
                     videoFramingActive = !videoFraming.isDefault,
+                    panelsHidden = panelsHidden,
+                    togglePanelsFocusRequester = togglePanelsFocusRequester,
+                    onTogglePanelsHidden = { TvWorkoutPanelsManager.togglePanelsHidden(showFeedback = false) },
                     onRotateScreen = onRotateScreen,
                     rotateFocusRequester = rotateFocusRequester,
                     primaryActionFocusRequester = primaryActionFocusRequester,
@@ -379,6 +408,9 @@ fun TvCristalWorkoutContent(
                     btState = btState,
                     isUsingSpotifyApi = isUsingSpotifyApi,
                     videoFramingActive = !videoFraming.isDefault,
+                    panelsHidden = panelsHidden,
+                    togglePanelsFocusRequester = togglePanelsFocusRequester,
+                    onTogglePanelsHidden = { TvWorkoutPanelsManager.togglePanelsHidden(showFeedback = false) },
                     onRotateScreen = onRotateScreen,
                     rotateFocusRequester = rotateFocusRequester,
                     primaryActionFocusRequester = primaryActionFocusRequester,
@@ -474,6 +506,9 @@ private fun TvCristalHorizontalOverlay(
     btState: TvBluetoothAudioUiState,
     isUsingSpotifyApi: Boolean,
     videoFramingActive: Boolean,
+    panelsHidden: Boolean,
+    togglePanelsFocusRequester: FocusRequester,
+    onTogglePanelsHidden: () -> Unit,
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester,
     primaryActionFocusRequester: FocusRequester,
@@ -583,31 +618,48 @@ private fun TvCristalHorizontalOverlay(
                             color = CristalCyan,
                             maxLines = 1
                         )
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(24.dp)
-                                .background(CristalGlassBorderSoft)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = state.routineName.ifBlank { "ENTRENAMIENTO" }.uppercase(),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CristalTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        if (!panelsHidden) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(24.dp)
+                                    .background(CristalGlassBorderSoft)
                             )
-                            Text(
-                                text = "Atleta: $athleteName",
-                                fontSize = 10.sp,
-                                color = CristalTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = state.routineName.ifBlank { "ENTRENAMIENTO" }.uppercase(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CristalTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Atleta: $athleteName",
+                                    fontSize = 10.sp,
+                                    color = CristalTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
+                        CristalTinyIconButton(
+                            icon = if (panelsHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = if (panelsHidden) "Mostrar paneles" else "Ocultar paneles",
+                            tint = if (panelsHidden) CristalCyan else CristalTextPrimary,
+                            onClick = onTogglePanelsHidden,
+                            modifier = Modifier
+                                .focusRequester(togglePanelsFocusRequester)
+                                .cristalDirFocus(
+                                    up = FocusRequester.Cancel,
+                                    down = if (panelsHidden) FocusRequester.Cancel else guideFocus,
+                                    left = FocusRequester.Cancel,
+                                    right = if (panelsHidden) FocusRequester.Cancel else topBtFocus
+                                )
+                        )
                     }
 
+                    if (!panelsHidden) {
                     HorizontalDivider(color = CristalGlassBorderSoft, thickness = 0.8.dp)
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -628,9 +680,11 @@ private fun TvCristalHorizontalOverlay(
                             lineHeight = 19.sp
                         )
                     }
+                    }
                 }
             }
 
+            if (!panelsHidden) {
             // 1B. Centro: EN VIVO + Anillo Progreso + Ejercicio + Sub-píldora
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -759,7 +813,7 @@ private fun TvCristalHorizontalOverlay(
                             .cristalDirFocus(
                                 up = FocusRequester.Cancel,
                                 down = if (state.isResting) restSkipFocus else activeSetFocus,
-                                left = guideFocus,
+                                left = togglePanelsFocusRequester,
                                 right = topAlexaFocus
                             )
                     )
@@ -785,8 +839,10 @@ private fun TvCristalHorizontalOverlay(
                     )
                 }
             }
+            } // fin if (!panelsHidden) 1B + 1C
         }
 
+        if (!panelsHidden) {
         // 2. ZONA CENTRAL DEL VIDEO (o ANILLO DE DESCANSO FLOTANTE)
         Box(
             modifier = Modifier
@@ -838,7 +894,7 @@ private fun TvCristalHorizontalOverlay(
                         .scale(guideScale)
                         .focusRequester(guideFocus)
                         .cristalDirFocus(
-                            up = if (state.isResting) restMinusFocus else topBtFocus,
+                            up = if (state.isResting) restMinusFocus else togglePanelsFocusRequester,
                             down = musicArtFocus,
                             left = FocusRequester.Cancel,
                             right = activeSetFocus
@@ -1182,6 +1238,7 @@ private fun TvCristalHorizontalOverlay(
                 }
             }
         }
+        } // fin if (!panelsHidden) zona central + consola inferior
     }
 }
 
@@ -1202,6 +1259,9 @@ private fun TvCristalVerticalOverlay(
     btState: TvBluetoothAudioUiState,
     isUsingSpotifyApi: Boolean,
     videoFramingActive: Boolean,
+    panelsHidden: Boolean,
+    togglePanelsFocusRequester: FocusRequester,
+    onTogglePanelsHidden: () -> Unit,
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester,
     primaryActionFocusRequester: FocusRequester,
@@ -1333,6 +1393,21 @@ private fun TvCristalVerticalOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            CristalTinyIconButton(
+                                icon = if (panelsHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = if (panelsHidden) "Mostrar paneles" else "Ocultar paneles",
+                                tint = if (panelsHidden) CristalCyan else CristalTextPrimary,
+                                onClick = onTogglePanelsHidden,
+                                modifier = Modifier
+                                    .focusRequester(togglePanelsFocusRequester)
+                                    .cristalDirFocus(
+                                        up = FocusRequester.Cancel,
+                                        left = FocusRequester.Cancel,
+                                        down = if (panelsHidden) FocusRequester.Cancel else titleCardFocus,
+                                        right = if (panelsHidden) FocusRequester.Cancel else topBtFocus
+                                    )
+                            )
+                            if (!panelsHidden) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (state.isPaused) Color(0x33F59E0B) else Color(0x2E00F28B),
@@ -1384,7 +1459,7 @@ private fun TvCristalVerticalOverlay(
                                     .focusRequester(topBtFocus)
                                     .cristalDirFocus(
                                         up = FocusRequester.Cancel,
-                                        left = FocusRequester.Cancel,
+                                        left = togglePanelsFocusRequester,
                                         down = titleCardFocus,
                                         right = topAlexaFocus
                                     )
@@ -1403,11 +1478,13 @@ private fun TvCristalVerticalOverlay(
                                         right = FocusRequester.Cancel
                                     )
                             )
+                            } // fin if (!panelsHidden) iconos derecha barra superior
                         }
                     }
                 }
 
                 // 1B. Tarjeta flotante del ejercicio actual (clickeable para ver instrucciones y tips)
+                if (!panelsHidden) {
                 var titleFocused by remember { mutableStateOf(false) }
                 val titleScale by animateFloatAsState(if (titleFocused) 1.02f else 1f, label = "titleScale")
                 Surface(
@@ -1479,8 +1556,10 @@ private fun TvCristalVerticalOverlay(
                         )
                     }
                 }
+                } // fin if (!panelsHidden) tarjeta ejercicio
             }
 
+            if (!panelsHidden) {
             // 2. ZONA CENTRAL ABIERTA DEL VIDEO (o ANILLO DE DESCANSO FLOTANTE)
             Box(
                 modifier = Modifier
@@ -1864,6 +1943,7 @@ private fun TvCristalVerticalOverlay(
                 }
             }
         }
+        } // fin if (!panelsHidden) zona central + consola inferior
     }
 }
 
