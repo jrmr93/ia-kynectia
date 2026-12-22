@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -2837,47 +2838,72 @@ private fun CristalEmbeddedMusicWidget(
     modifier: Modifier = Modifier
 ) {
     val isFromPhone = musicState.activeOrigin == "mobile"
-    val titleText = musicState.title ?: "Música"
-    val artistText = musicState.artist ?: musicState.sourceAppName ?: "Spotify • YouTube"
+    val titleText = musicState.title?.takeIf { it.isNotBlank() } ?: "Música"
+    val artistText = when {
+        !musicState.artist.isNullOrBlank() -> {
+            val appPrefix = musicState.sourceAppName?.takeIf { it.isNotBlank() }?.let { "$it • " } ?: ""
+            "$appPrefix${musicState.artist}"
+        }
+        !musicState.sourceAppName.isNullOrBlank() -> musicState.sourceAppName!!
+        else -> "Spotify • YouTube Music"
+    }
+    val deviceLabel = when {
+        isUsingSpotifyApi && !musicState.spotifyDeviceName.isNullOrBlank() -> musicState.spotifyDeviceName!!
+        !btState.connectedDeviceName.isNullOrBlank() -> btState.connectedDeviceName!!
+        !musicState.spotifyDeviceName.isNullOrBlank() -> musicState.spotifyDeviceName!!
+        isFromPhone -> "Celular"
+        else -> "Android TV"
+    }
+    val deviceIcon = when {
+        isUsingSpotifyApi && !musicState.spotifyDeviceName.isNullOrBlank() -> Icons.Default.Speaker
+        !btState.connectedDeviceName.isNullOrBlank() -> Icons.Default.BluetoothConnected
+        isFromPhone -> Icons.Default.Smartphone
+        else -> Icons.Default.Tv
+    }
+    val deviceColor = when {
+        isUsingSpotifyApi -> CristalSpotifyGreen
+        !btState.connectedDeviceName.isNullOrBlank() -> CristalEmerald
+        else -> CristalCyan
+    }
     val hasSpeakerBtn = musicState.isSpotifyApiConnected
 
     CristalGlassCard(
         cornerRadius = 14.dp,
         backgroundColor = CristalGlassTile,
-        borderColor = if (isUsingSpotifyApi) CristalSpotifyGreen.copy(alpha = 0.55f) else CristalGlassBorderSoft,
+        borderColor = if (isUsingSpotifyApi) CristalSpotifyGreen.copy(alpha = 0.6f) else CristalGlassBorderSoft,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 5.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            // FILA 1 compacta: Carátula + Título/Dispositivo + Artista (marquee suave, sin "...")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                // Carátula clickeable
                 var artFocused by remember { mutableStateOf(false) }
-                val artScale by animateFloatAsState(if (artFocused) 1.1f else 1f, label = "artScale")
+                val artScale by animateFloatAsState(if (artFocused) 1.08f else 1f, label = "artScale")
                 Surface(
                     onClick = onOpenApp,
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = Color(0x3316D6DF),
                     border = BorderStroke(
                         width = if (artFocused) 2.5.dp else 1.dp,
                         color = if (artFocused) Color.White else CristalGlassBorderSoft
                     ),
                     modifier = Modifier
-                        .size(if (compact) 32.dp else 36.dp)
+                        .size(if (compact) 30.dp else 32.dp)
                         .scale(artScale)
                         .focusRequester(artFocus)
                         .cristalDirFocus(
                             up = upFocus,
-                            down = if (!compact) prevFocus else downFocus,
+                            down = prevFocus,
                             left = FocusRequester.Cancel,
-                            right = if (compact) prevFocus else rightExitFocus
+                            right = rightExitFocus
                         )
                         .onFocusChanged { artFocused = it.isFocused }
                 ) {
@@ -2900,187 +2926,150 @@ private fun CristalEmbeddedMusicWidget(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
                                 tint = CristalCyan,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = titleText,
-                            fontSize = 11.sp,
+                            fontSize = if (compact) 10.5.sp else 11.5.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = CristalTextPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f)
+                                .basicMarquee(iterations = Int.MAX_VALUE)
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .widthIn(max = 110.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(deviceColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Icon(
+                                imageVector = deviceIcon,
+                                contentDescription = null,
+                                tint = deviceColor,
+                                modifier = Modifier.size(9.dp)
+                            )
+                            Text(
+                                text = deviceLabel,
+                                fontSize = 7.8.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = deviceColor,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            )
+                        }
                         if (isUsingSpotifyApi) {
                             Text(
                                 text = "API",
-                                fontSize = 8.sp,
+                                fontSize = 7.5.sp,
+                                lineHeight = 9.sp,
                                 fontWeight = FontWeight.Black,
                                 color = CristalSpotifyGreen,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(CristalSpotifyGreen.copy(alpha = 0.2f))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        } else if (musicState.isPlaying || !musicState.title.isNullOrBlank()) {
-                            Text(
-                                text = if (isFromPhone) "MÓVIL" else "TV",
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                                color = CristalCyan,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(CristalCyan.copy(alpha = 0.18f))
+                                    .background(CristalSpotifyGreen.copy(alpha = 0.22f))
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                     }
                     Text(
                         text = artistText,
-                        fontSize = 9.5.sp,
-                        color = CristalTextSecondary,
+                        fontSize = if (compact) 9.sp else 9.5.sp,
+                        lineHeight = 10.5.sp,
+                        color = if (musicState.isPlaying) CristalCyan else CristalTextSecondary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
-
-                if (compact) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        CristalTinyIconButton(
-                            icon = Icons.Default.SkipPrevious,
-                            contentDescription = "Anterior",
-                            onClick = onPrev,
-                            modifier = Modifier
-                                .focusRequester(prevFocus)
-                                .cristalDirFocus(up = upFocus, down = downFocus, left = artFocus, right = playFocus)
-                        )
-                        CristalTinyIconButton(
-                            icon = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (musicState.isPlaying) "Pausar" else "Reproducir",
-                            tint = CristalEmerald,
-                            onClick = onPlayPause,
-                            modifier = Modifier
-                                .focusRequester(playFocus)
-                                .cristalDirFocus(up = upFocus, down = downFocus, left = prevFocus, right = nextFocus)
-                        )
-                        CristalTinyIconButton(
-                            icon = Icons.Default.SkipNext,
-                            contentDescription = "Siguiente",
-                            onClick = onNext,
-                            modifier = Modifier
-                                .focusRequester(nextFocus)
-                                .cristalDirFocus(
-                                    up = upFocus,
-                                    down = downFocus,
-                                    left = playFocus,
-                                    right = if (hasSpeakerBtn) speakerFocus else appsFocus
-                                )
-                        )
-                        if (hasSpeakerBtn) {
-                            CristalTinyIconButton(
-                                icon = Icons.Default.SpeakerGroup,
-                                contentDescription = "Parlante Spotify",
-                                tint = CristalSpotifyGreen,
-                                onClick = onOpenSpeakers,
-                                modifier = Modifier
-                                    .focusRequester(speakerFocus)
-                                    .cristalDirFocus(up = upFocus, down = downFocus, left = nextFocus, right = appsFocus)
-                            )
-                        }
-                        CristalTinyIconButton(
-                            icon = Icons.Default.LibraryMusic,
-                            contentDescription = "Apps de música",
-                            tint = CristalCyan,
-                            onClick = onOpenApps,
-                            modifier = Modifier
-                                .focusRequester(appsFocus)
-                                .cristalDirFocus(
-                                    up = upFocus,
-                                    down = downFocus,
-                                    left = if (hasSpeakerBtn) speakerFocus else nextFocus,
-                                    right = rightExitFocus
-                                )
-                        )
-                    }
-                }
             }
-            if (!compact) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        CristalTinyIconButton(
-                            icon = Icons.Default.SkipPrevious,
-                            contentDescription = "Anterior",
-                            onClick = onPrev,
-                            modifier = Modifier
-                                .focusRequester(prevFocus)
-                                .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = FocusRequester.Cancel, right = playFocus)
-                        )
-                        CristalTinyIconButton(
-                            icon = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (musicState.isPlaying) "Pausar" else "Reproducir",
-                            tint = CristalEmerald,
-                            onClick = onPlayPause,
-                            modifier = Modifier
-                                .focusRequester(playFocus)
-                                .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = prevFocus, right = nextFocus)
-                        )
-                        CristalTinyIconButton(
-                            icon = Icons.Default.SkipNext,
-                            contentDescription = "Siguiente",
-                            onClick = onNext,
-                            modifier = Modifier
-                                .focusRequester(nextFocus)
-                                .cristalDirFocus(
-                                    up = artFocus,
-                                    down = FocusRequester.Cancel,
-                                    left = playFocus,
-                                    right = if (hasSpeakerBtn) speakerFocus else appsFocus
-                                )
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (hasSpeakerBtn) {
-                            CristalTinyIconButton(
-                                icon = Icons.Default.SpeakerGroup,
-                                contentDescription = "Parlante Spotify",
-                                tint = CristalSpotifyGreen,
-                                onClick = onOpenSpeakers,
-                                modifier = Modifier
-                                    .focusRequester(speakerFocus)
-                                    .cristalDirFocus(up = artFocus, down = FocusRequester.Cancel, left = nextFocus, right = appsFocus)
+
+            // FILA 2 compacta: Controles de reproducción y acciones bien espaciados
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CristalTinyIconButton(
+                        icon = Icons.Default.SkipPrevious,
+                        contentDescription = "Anterior",
+                        onClick = onPrev,
+                        modifier = Modifier
+                            .focusRequester(prevFocus)
+                            .cristalDirFocus(up = artFocus, down = downFocus, left = FocusRequester.Cancel, right = playFocus)
+                    )
+                    CristalTinyIconButton(
+                        icon = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (musicState.isPlaying) "Pausar" else "Reproducir",
+                        tint = CristalEmerald,
+                        onClick = onPlayPause,
+                        modifier = Modifier
+                            .focusRequester(playFocus)
+                            .cristalDirFocus(up = artFocus, down = downFocus, left = prevFocus, right = nextFocus)
+                    )
+                    CristalTinyIconButton(
+                        icon = Icons.Default.SkipNext,
+                        contentDescription = "Siguiente",
+                        onClick = onNext,
+                        modifier = Modifier
+                            .focusRequester(nextFocus)
+                            .cristalDirFocus(
+                                up = artFocus,
+                                down = downFocus,
+                                left = playFocus,
+                                right = if (hasSpeakerBtn) speakerFocus else appsFocus
                             )
-                        }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (hasSpeakerBtn) {
                         CristalTinyIconButton(
-                            icon = Icons.Default.LibraryMusic,
-                            contentDescription = "Apps de música",
-                            tint = CristalCyan,
-                            onClick = onOpenApps,
+                            icon = Icons.Default.SpeakerGroup,
+                            contentDescription = "Parlante Spotify",
+                            tint = CristalSpotifyGreen,
+                            onClick = onOpenSpeakers,
                             modifier = Modifier
-                                .focusRequester(appsFocus)
-                                .cristalDirFocus(
-                                    up = artFocus,
-                                    down = FocusRequester.Cancel,
-                                    left = if (hasSpeakerBtn) speakerFocus else nextFocus,
-                                    right = rightExitFocus
-                                )
+                                .focusRequester(speakerFocus)
+                                .cristalDirFocus(up = artFocus, down = downFocus, left = nextFocus, right = appsFocus)
                         )
                     }
+                    CristalTinyIconButton(
+                        icon = Icons.Default.LibraryMusic,
+                        contentDescription = "Apps de música",
+                        tint = CristalCyan,
+                        onClick = onOpenApps,
+                        modifier = Modifier
+                            .focusRequester(appsFocus)
+                            .cristalDirFocus(
+                                up = artFocus,
+                                down = downFocus,
+                                left = if (hasSpeakerBtn) speakerFocus else nextFocus,
+                                right = rightExitFocus
+                            )
+                    )
                 }
             }
         }

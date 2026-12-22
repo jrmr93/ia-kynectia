@@ -15,6 +15,7 @@ import { WorkoutSessionsView } from './views/WorkoutSessionsView';
 import { PlansView } from './views/PlansView';
 import { AdsView } from './views/AdsView';
 import { AiSettingsView } from './views/AiSettingsView';
+import { AppConnectionView } from './views/AppConnectionView';
 import { AuditView } from './views/AuditView';
 import { RefreshCw } from 'lucide-react';
 
@@ -69,6 +70,8 @@ const AdminLayout: React.FC = () => {
         return { title: 'Gestión de Publicidad', subtitle: 'Campañas promocionales, banners dinámicos y métricas de clics' };
       case 'ai':
         return { title: 'Inteligencia Artificial (Gemini)', subtitle: 'Configuración de API Key, selección de modelo y prueba de conexión en tiempo real' };
+      case 'connection':
+        return { title: 'Conexión Apps', subtitle: 'Modo de conexión global (Internet HTTPS vs Red Local LAN) para Android TV y Mobile' };
       case 'audit':
         return { title: 'Auditoría y Seguridad', subtitle: 'Trazabilidad y registro inmutable de acciones administrativas en PostgreSQL' };
       default:
@@ -93,6 +96,7 @@ const AdminLayout: React.FC = () => {
         {activeTab === 'plans' && <PlansView />}
         {activeTab === 'ads' && <AdsView />}
         {activeTab === 'ai' && <AiSettingsView />}
+        {activeTab === 'connection' && <AppConnectionView />}
         {activeTab === 'audit' && <AuditView />}
       </div>
     </div>

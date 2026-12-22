@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -128,6 +129,21 @@ fun UniversalMusicBar(
         else -> "Spotify • Apple Music • YouTube Music"
     }
 
+    val connectedDeviceLabel = when {
+        isUsingSpotifyApi && !musicState.spotifyDeviceName.isNullOrBlank() -> musicState.spotifyDeviceName!!
+        !btState.connectedDeviceName.isNullOrBlank() -> btState.connectedDeviceName!!
+        !musicState.spotifyDeviceName.isNullOrBlank() -> musicState.spotifyDeviceName!!
+        isRemoteTvActive || isControllingTv -> "Android TV"
+        musicState.isPlaying || !musicState.title.isNullOrBlank() -> "Celular"
+        else -> null
+    }
+    val connectedDeviceIcon = when {
+        isUsingSpotifyApi && !musicState.spotifyDeviceName.isNullOrBlank() -> Icons.Default.Speaker
+        !btState.connectedDeviceName.isNullOrBlank() -> Icons.Default.BluetoothConnected
+        isRemoteTvActive || isControllingTv -> Icons.Default.Tv
+        else -> Icons.Default.Smartphone
+    }
+
     val shape = if (docked) RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp) else RoundedCornerShape(14.dp)
     val barBg = if (glassStyle) CristalGlassTile else DarkSurface
     val barBorder = if (glassStyle) {
@@ -135,12 +151,20 @@ fun UniversalMusicBar(
         else if (musicState.isPlaying || isRemoteTvActive) CristalCyan.copy(alpha = 0.55f)
         else CristalGlassBorderSoft
     } else {
-        if (musicState.isPlaying || isRemoteTvActive) CianTech.copy(alpha = 0.5f) else DarkBorder
+        if (isUsingSpotifyApi) SpotifyGreen.copy(alpha = 0.55f)
+        else if (musicState.isPlaying || isRemoteTvActive) CianTech.copy(alpha = 0.5f)
+        else DarkBorder
     }
     val primaryTextColor = if (glassStyle) CristalTextPrimary else TextPrimary
     val secondaryTextColor = if (glassStyle) CristalTextSecondary else TextSecondary
     val playBtnBg = if (glassStyle) CristalEmerald else KynectiaLime
     val playBtnTint = if (glassStyle) CristalOnEmerald else Blanco
+    val deviceAccentColor = when {
+        isUsingSpotifyApi -> SpotifyGreen
+        !btState.connectedDeviceName.isNullOrBlank() -> if (glassStyle) CristalEmerald else SuccessGreen
+        isRemoteTvActive || isControllingTv -> CalorieOrange
+        else -> if (glassStyle) CristalCyan else CianTech
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -148,25 +172,23 @@ fun UniversalMusicBar(
         color = barBg,
         border = BorderStroke(1.dp, barBorder)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = if (docked) 6.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 10.dp, vertical = if (docked) 5.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            // Carátula clickeable (abre directo la app de música en PiP sin cerrar Kynectia) + título/artista (abre panel)
+            // FILA 1 compacta: Carátula + Título/Dispositivo + Artista/App (sin "...")
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(if (docked) 38.dp else 42.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isRemoteTvActive) Color(0x2EF59E0B) else KynectiaLime.copy(alpha = 0.18f))
+                        .size(if (docked) 32.dp else 36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isRemoteTvActive) Color(0x2EF59E0B) else KynectiaLime.copy(alpha = 0.16f))
                         .clickable {
                             if (!MusicControlManager.openActiveMusicAppWithoutClosing(context)) {
                                 showMusicSheet = true
@@ -196,16 +218,15 @@ fun UniversalMusicBar(
                                 imageVector = if (isRemoteTvActive || isControllingTv) Icons.Default.Tv else Icons.Default.MusicNote,
                                 contentDescription = "Abrir app de música",
                                 tint = if (isRemoteTvActive || isControllingTv) CalorieOrange else CianTech,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    // Pequeño indicador en la esquina para señalar que la carátula abre la app musical en PiP
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(2.dp)
-                            .size(13.dp)
+                            .padding(1.dp)
+                            .size(11.dp)
                             .clip(CircleShape)
                             .background(Color(0xCC08142C)),
                         contentAlignment = Alignment.Center
@@ -214,7 +235,7 @@ fun UniversalMusicBar(
                             imageVector = Icons.Default.OpenInNew,
                             contentDescription = null,
                             tint = CianTech,
-                            modifier = Modifier.size(8.dp)
+                            modifier = Modifier.size(7.dp)
                         )
                     }
                 }
@@ -222,48 +243,72 @@ fun UniversalMusicBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showMusicSheet = true }
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { showMusicSheet = true },
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = primaryTitle,
                             fontFamily = Exo2,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
+                            lineHeight = 13.sp,
                             color = primaryTextColor,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f)
+                                .basicMarquee(iterations = Int.MAX_VALUE)
                         )
+                        if (connectedDeviceLabel != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = deviceAccentColor.copy(alpha = 0.14f),
+                                border = BorderStroke(0.7.dp, deviceAccentColor.copy(alpha = 0.5f)),
+                                modifier = Modifier.widthIn(max = 120.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = connectedDeviceIcon,
+                                        contentDescription = null,
+                                        tint = deviceAccentColor,
+                                        modifier = Modifier.size(9.5.dp)
+                                    )
+                                    Text(
+                                        text = connectedDeviceLabel,
+                                        color = deviceAccentColor,
+                                        fontSize = 8.5.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                    )
+                                }
+                            }
+                        }
                         if (isUsingSpotifyApi) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = SpotifyGreen.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f))
+                                border = BorderStroke(0.7.dp, SpotifyGreen.copy(alpha = 0.7f))
                             ) {
                                 Text(
-                                    text = "API SPOTIFY",
+                                    text = "API",
                                     color = SpotifyGreen,
-                                    fontSize = 8.sp,
+                                    fontSize = 7.5.sp,
+                                    lineHeight = 9.sp,
                                     fontWeight = FontWeight.Black,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        } else if (originTag != null) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (originTag == "TV") Color(0x2EF59E0B) else Color(0x2E2563EB)
-                            ) {
-                                Text(
-                                    text = originTag,
-                                    color = if (originTag == "TV") CalorieOrange else CianTech,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -271,151 +316,180 @@ fun UniversalMusicBar(
                     Text(
                         text = btState.statusMessage ?: subtitle,
                         fontSize = 10.sp,
+                        lineHeight = 11.5.sp,
                         color = when {
                             !btState.statusMessage.isNullOrBlank() -> if (glassStyle) CristalEmerald else SuccessGreen
                             musicState.isPlaying -> if (glassStyle) CristalCyan else CianTech
                             else -> secondaryTextColor
                         },
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
             }
 
-            // Controles multimedia universales: Anterior, Play/Pausa, Siguiente, Bluetooth (toque=conectar, mantener=panel), Apps
+            // FILA 2 compacta: Controles de reproducción + Bluetooth + Parlante Spotify + Apps + Alexa
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
-                    onClick = { MusicControlManager.skipPrevious(context) },
-                    modifier = Modifier.size(30.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Canción anterior",
-                        tint = primaryTextColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Surface(
-                    onClick = { MusicControlManager.togglePlayPause(context) },
-                    shape = CircleShape,
-                    color = playBtnBg,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    IconButton(
+                        onClick = { MusicControlManager.skipPrevious(context) },
+                        modifier = Modifier.size(28.dp)
+                    ) {
                         Icon(
-                            imageVector = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Reproducir o pausar música",
-                            tint = playBtnTint,
-                            modifier = Modifier.size(19.dp)
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = "Canción anterior",
+                            tint = primaryTextColor,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
 
-                IconButton(
-                    onClick = { MusicControlManager.skipNext(context) },
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Siguiente canción",
-                        tint = primaryTextColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Botón Bluetooth: toque corto = forzar conexión al predeterminado; mantener pulsado = escanear/vincular/predeterminado
-                val btConnected = btState.connectedDeviceName != null
-                Surface(
-                    shape = CircleShape,
-                    color = when {
-                        btConnected -> SuccessGreen.copy(alpha = 0.18f)
-                        btState.isConnecting -> CalorieOrange.copy(alpha = 0.18f)
-                        else -> CianTech.copy(alpha = 0.12f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            btConnected -> SuccessGreen.copy(alpha = 0.65f)
-                            btState.isConnecting -> CalorieOrange.copy(alpha = 0.65f)
-                            else -> CianTech.copy(alpha = 0.4f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = handleBluetoothShortTap,
-                            onLongClick = handleBluetoothLongPress
-                        )
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (btState.isConnecting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = CalorieOrange
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (btConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
-                                contentDescription = "Audio Bluetooth (mantener para configurar)",
-                                tint = if (btConnected) SuccessGreen else CianTech,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (musicState.isSpotifyApiConnected) {
                     Surface(
-                        onClick = { showSpeakerPickerDialog = true },
+                        onClick = { MusicControlManager.togglePlayPause(context) },
                         shape = CircleShape,
-                        color = SpotifyGreen.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.65f)),
+                        color = playBtnBg,
                         modifier = Modifier.size(30.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.SpeakerGroup,
-                                contentDescription = "Cambiar parlante Spotify",
-                                tint = SpotifyGreen,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = if (musicState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Reproducir o pausar música",
+                                tint = playBtnTint,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                }
 
-                IconButton(
-                    onClick = { showMusicSheet = true },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LibraryMusic,
-                        contentDescription = "Elegir app o modo de música",
-                        tint = CianTech,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-
-                // Botón pequeño siempre visible de Comandos de Voz Alexa
-                Surface(
-                    onClick = { showAlexaDialog = true },
-                    shape = CircleShape,
-                    color = Color(0xFF00CAFF).copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, Color(0xFF00CAFF).copy(alpha = 0.7f)),
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    IconButton(
+                        onClick = { MusicControlManager.skipNext(context) },
+                        modifier = Modifier.size(28.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.RecordVoiceOver,
-                            contentDescription = "Comandos de voz Alexa",
-                            tint = Color(0xFF00CAFF),
-                            modifier = Modifier.size(15.dp)
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Siguiente canción",
+                            tint = primaryTextColor,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    val btConnected = btState.connectedDeviceName != null
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            btConnected -> SuccessGreen.copy(alpha = 0.18f)
+                            btState.isConnecting -> CalorieOrange.copy(alpha = 0.18f)
+                            else -> CianTech.copy(alpha = 0.12f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                btConnected -> SuccessGreen.copy(alpha = 0.65f)
+                                btState.isConnecting -> CalorieOrange.copy(alpha = 0.65f)
+                                else -> CianTech.copy(alpha = 0.4f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .size(27.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = handleBluetoothShortTap,
+                                onLongClick = handleBluetoothLongPress
+                            )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (btState.isConnecting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 2.dp,
+                                    color = CalorieOrange
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (btConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                                    contentDescription = "Audio Bluetooth (mantener para configurar)",
+                                    tint = if (btConnected) SuccessGreen else CianTech,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (musicState.isSpotifyApiConnected) {
+                        Surface(
+                            onClick = { showSpeakerPickerDialog = true },
+                            shape = CircleShape,
+                            color = SpotifyGreen.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.65f)),
+                            modifier = Modifier.size(27.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.SpeakerGroup,
+                                    contentDescription = "Cambiar parlante Spotify",
+                                    tint = SpotifyGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = { showMusicSheet = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = CianTech.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LibraryMusic,
+                                contentDescription = "Elegir app o modo de música",
+                                tint = CianTech,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Apps",
+                                fontSize = 9.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CianTech,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { showAlexaDialog = true },
+                        shape = CircleShape,
+                        color = Color(0xFF00CAFF).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(0xFF00CAFF).copy(alpha = 0.7f)),
+                        modifier = Modifier.size(27.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.RecordVoiceOver,
+                                contentDescription = "Comandos de voz Alexa",
+                                tint = Color(0xFF00CAFF),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

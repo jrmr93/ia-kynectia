@@ -97,6 +97,12 @@ interface TvApiService {
         @Body body: TvReorderMyRoutinesRequest
     ): ApiResponse<TvMyRoutinesResponse>
 
+    @PUT("workouts/user/my-routines/{routineId}/exercises")
+    suspend fun updateMyRoutineExercises(
+        @Path("routineId") routineId: Int,
+        @Body body: TvUpdateMyRoutineExercisesRequest
+    ): ApiResponse<TvUpdateMyRoutineExercisesResponse>
+
     @POST("workouts/user/cyclic-setting")
     suspend fun setCyclicRoutinesSetting(
         @Body body: TvCyclicRoutinesSettingRequest

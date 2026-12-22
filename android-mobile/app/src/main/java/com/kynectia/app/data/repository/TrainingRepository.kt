@@ -200,10 +200,15 @@ class TrainingRepository(private val context: Context) {
     }
 
     suspend fun getWorkoutDetail(id: Int): WorkoutRoutine? = withContext(Dispatchers.IO) {
-        // Primero verificar si es una rutina personalizada guardada por el usuario
+        // Primero verificar si es una rutina personalizada guardada localmente
         val custom = customStorage.getById(id)
         if (custom != null) {
             return@withContext custom
+        }
+
+        // Verificar si es una copia privada de "Mis Rutinas" devuelta por el backend
+        _myRoutinesState.value.myRoutines.find { it.id == id }?.let {
+            if (it.exercises.isNotEmpty()) return@withContext it
         }
 
         // Consultar al backend para rutinas estándar
@@ -488,6 +493,31 @@ class TrainingRepository(private val context: Context) {
             Log.w(TAG, "Error quitando rutina $routineId de Mis Rutinas: ${e.message}")
         }
         return@withContext _myRoutinesState.value
+    }
+
+    suspend fun updateMyRoutineExercises(
+        routineId: Int,
+        name: String?,
+        exercises: List<UpdateMyRoutineExerciseItem>
+    ): WorkoutRoutine? = withContext(Dispatchers.IO) {
+        try {
+            val userId = sessionManager.getUserProfile().id.takeIf { it > 0 } ?: 1
+            val res = api.updateMyRoutineExercises(
+                routineId = routineId,
+                body = UpdateMyRoutineExercisesRequest(
+                    userId = userId,
+                    name = name,
+                    exercises = exercises
+                )
+            )
+            if (res.success && res.data != null) {
+                res.data.myRoutines?.let { _myRoutinesState.value = it }
+                return@withContext res.data.routine
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error actualizando ejercicios de Mis Rutinas ($routineId): ${e.message}")
+        }
+        return@withContext null
     }
 
     suspend fun moveMyRoutine(routineId: Int, delta: Int): MyRoutinesResponse = withContext(Dispatchers.IO) {

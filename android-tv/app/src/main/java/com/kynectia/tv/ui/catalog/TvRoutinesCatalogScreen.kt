@@ -178,12 +178,16 @@ fun TvRoutinesCatalogScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showExercisesCatalog by remember { mutableStateOf(false) }
     var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var routineLongPressMenu by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var routineToEditInMyRoutines by remember { mutableStateOf<WorkoutRoutine?>(null) }
 
     val hasAnyModal = pendingRoutineToStart != null ||
         planLimitNotice != null ||
         blockedRoutineAttempt != null ||
         showHistory ||
         showExercisesCatalog ||
+        routineLongPressMenu != null ||
+        routineToEditInMyRoutines != null ||
         showThemeDialog ||
         routineToInspectExercises != null ||
         !offlineWarning.isNullOrBlank() ||
@@ -234,6 +238,8 @@ fun TvRoutinesCatalogScreen(
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
                 onInspectExercises = { routineToInspectExercises = it },
+                onLongPressOutsideMyRoutines = { routineLongPressMenu = it },
+                onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenExercises = { showExercisesCatalog = true },
@@ -270,6 +276,8 @@ fun TvRoutinesCatalogScreen(
                 onRoutineFocused = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
                 onInspectExercises = { routineToInspectExercises = it },
+                onLongPressOutsideMyRoutines = { routineLongPressMenu = it },
+                onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenExercises = { showExercisesCatalog = true },
@@ -567,6 +575,102 @@ fun TvRoutinesCatalogScreen(
             )
         }
 
+        if (routineLongPressMenu != null) {
+            val targetRoutine = routineLongPressMenu!!
+            val myStateMenu by TvTrainingRepository.myRoutinesState.collectAsState()
+            val alreadyAdded = myStateMenu.routineIds.contains(targetRoutine.id) ||
+                myStateMenu.baseRoutineIds.contains(targetRoutine.id)
+            val primaryActionFocus = remember { FocusRequester() }
+            LaunchedEffect(targetRoutine.id, alreadyAdded) {
+                delay(120)
+                try { primaryActionFocus.requestFocus() } catch (_: Exception) {}
+            }
+            TvOrientedDialog(onDismissRequest = { routineLongPressMenu = null }) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = DarkSurface,
+                    border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.55f)),
+                    modifier = Modifier.widthIn(min = 340.dp, max = 460.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = if (alreadyAdded) "YA ESTÁ EN MIS RUTINAS" else "AGREGAR A MIS RUTINAS",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (alreadyAdded) SuccessGreen else CianTech,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = targetRoutine.name,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (alreadyAdded) {
+                                "Esta rutina ya se encuentra agregada en \"Mis Rutinas\". Puedes abrir \"Mis Rutinas\" para editarla o reordenarla."
+                            } else {
+                                "¿Deseas agregar \"${targetRoutine.name}\" a \"Mis Rutinas\"? Una vez allí podrás modificar sus ejercicios sin alterar la rutina base."
+                            },
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!alreadyAdded) {
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.BookmarkAdd,
+                                    label = "Agregar",
+                                    isPrimary = true,
+                                    onClick = {
+                                        onToggleMyRoutine(targetRoutine.id)
+                                        routineLongPressMenu = null
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(primaryActionFocus)
+                                )
+                            } else {
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.CheckCircle,
+                                    label = "Entendido",
+                                    isPrimary = true,
+                                    onClick = { routineLongPressMenu = null },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(primaryActionFocus)
+                                )
+                            }
+                            TvRemoteActionButton(
+                                icon = Icons.Default.Close,
+                                label = "Cerrar",
+                                onClick = { routineLongPressMenu = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (routineToEditInMyRoutines != null) {
+            TvEditMyRoutineDialog(
+                routine = routineToEditInMyRoutines!!,
+                onSaved = { updated ->
+                    activeRoutine = updated
+                    routineToEditInMyRoutines = null
+                },
+                onDismiss = { routineToEditInMyRoutines = null }
+            )
+        }
+
         if (showExercisesCatalog) {
             TvExercisesCatalogDialog(
                 onClose = { showExercisesCatalog = false }
@@ -679,6 +783,8 @@ private fun TvRoutinesCatalogVerticalContent(
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
     onInspectExercises: (WorkoutRoutine) -> Unit = {},
+    onLongPressOutsideMyRoutines: (WorkoutRoutine) -> Unit = {},
+    onEditMyRoutine: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
@@ -953,10 +1059,10 @@ private fun TvRoutinesCatalogVerticalContent(
         ) {
             if (routine != null) {
                 val myStateV by TvTrainingRepository.myRoutinesState.collectAsState()
-                val isInMyV = myStateV.routineIds.contains(routine.id)
+                val isInMyV = myStateV.routineIds.contains(routine.id) || myStateV.baseRoutineIds.contains(routine.id)
                 val myIdxV = myStateV.routineIds.indexOf(routine.id)
                 val isMyFilterV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-                val hasMyRowV = !routine.is_custom || (isMyFilterV && myIdxV >= 0)
+                val hasMyRowV = isMyFilterV || !routine.is_custom
 
                 Column(
                     modifier = Modifier
@@ -1152,7 +1258,7 @@ private fun TvRoutinesCatalogVerticalContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!routine.is_custom) {
+                            if (!routine.is_custom && !isMyFilterV) {
                                 TvRemoteActionButton(
                                     icon = if (isInMyV) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
                                     label = if (isInMyV) "En Mis Rutinas" else "+ Mis Rutinas",
@@ -1165,16 +1271,28 @@ private fun TvRoutinesCatalogVerticalContent(
                                         .tvDirFocus(down = startButtonFocusRequester)
                                 )
                             }
+                            if (isMyFilterV) {
+                                TvRemoteActionButton(
+                                    icon = Icons.Default.Edit,
+                                    label = "Editar",
+                                    contentColor = CianTech,
+                                    compact = true,
+                                    onClick = { onEditMyRoutine(routine) },
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .focusRequester(myRoutineBtnFocus)
+                                        .tvDirFocus(down = startButtonFocusRequester)
+                                )
+                            }
                             if (isMyFilterV && myIdxV >= 0) {
                                 TvRemoteActionButton(
                                     icon = Icons.Default.KeyboardArrowUp,
-                                    label = "Subir (#${myIdxV + 1})",
+                                    label = "Subir",
                                     compact = true,
                                     contentColor = CianTech,
                                     onClick = { if (myIdxV > 0) onMoveMyRoutine(routine.id, -1) },
                                     modifier = Modifier
-                                        .weight(0.75f)
-                                        .then(if (routine.is_custom) Modifier.focusRequester(myRoutineBtnFocus) else Modifier)
+                                        .weight(0.6f)
                                         .tvDirFocus(down = startButtonFocusRequester)
                                 )
                                 TvRemoteActionButton(
@@ -1184,7 +1302,7 @@ private fun TvRoutinesCatalogVerticalContent(
                                     contentColor = CianTech,
                                     onClick = { if (myIdxV < myStateV.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
                                     modifier = Modifier
-                                        .weight(0.65f)
+                                        .weight(0.6f)
                                         .tvDirFocus(down = startButtonFocusRequester)
                                 )
                             }
@@ -1275,6 +1393,7 @@ private fun TvRoutinesCatalogVerticalContent(
                     isReordering = isThisReordering,
                     onStartReorder = { onStartReorderRoutine(r.id) },
                     onStopReorder = onStopReorderRoutine,
+                    onLongPressMenu = if (!isMyFilterListV) { { onLongPressOutsideMyRoutines(r) } } else null,
                     onMoveUp = { if (index > 0) onMoveMyRoutine(r.id, -1) },
                     onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(r.id, 1) },
                     onFocused = { onRoutineFocused(r) },
@@ -1321,6 +1440,8 @@ private fun TvRoutinesCatalogHorizontalContent(
     onRoutineFocused: (WorkoutRoutine) -> Unit,
     onStartRoutine: (WorkoutRoutine) -> Unit,
     onInspectExercises: (WorkoutRoutine) -> Unit = {},
+    onLongPressOutsideMyRoutines: (WorkoutRoutine) -> Unit = {},
+    onEditMyRoutine: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
@@ -1704,6 +1825,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                                     isReordering = isThisReordering,
                                     onStartReorder = { onStartReorderRoutine(routine.id) },
                                     onStopReorder = onStopReorderRoutine,
+                                    onLongPressMenu = if (!isMyFilterListH) { { onLongPressOutsideMyRoutines(routine) } } else null,
                                     onMoveUp = { if (index > 0) onMoveMyRoutine(routine.id, -1) },
                                     onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(routine.id, 1) },
                                     onFocused = { onRoutineFocused(routine) },
@@ -1745,10 +1867,10 @@ private fun TvRoutinesCatalogHorizontalContent(
                 val routine = activeRoutine
                 if (routine != null) {
                     val myStateH by TvTrainingRepository.myRoutinesState.collectAsState()
-                    val isInMyH = myStateH.routineIds.contains(routine.id)
+                    val isInMyH = myStateH.routineIds.contains(routine.id) || myStateH.baseRoutineIds.contains(routine.id)
                     val myIdxH = myStateH.routineIds.indexOf(routine.id)
                     val isMyFilterH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-                    val hasMyRowH = !routine.is_custom || (isMyFilterH && myIdxH >= 0)
+                    val hasMyRowH = isMyFilterH || !routine.is_custom
 
                     Column(
                         modifier = Modifier
@@ -1960,7 +2082,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (!routine.is_custom) {
+                                if (!routine.is_custom && !isMyFilterH) {
                                     TvRemoteActionButton(
                                         icon = if (isInMyH) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd,
                                         label = if (isInMyH) "En Mis Rutinas" else "+ Mis Rutinas",
@@ -1976,16 +2098,31 @@ private fun TvRoutinesCatalogHorizontalContent(
                                             )
                                     )
                                 }
+                                if (isMyFilterH) {
+                                    TvRemoteActionButton(
+                                        icon = Icons.Default.Edit,
+                                        label = "Editar",
+                                        contentColor = CianTech,
+                                        compact = true,
+                                        onClick = { onEditMyRoutine(routine) },
+                                        modifier = Modifier
+                                            .weight(0.8f)
+                                            .focusRequester(myRoutineBtnFocus)
+                                            .tvDirFocus(
+                                                left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
+                                                down = startButtonFocusRequester
+                                            )
+                                    )
+                                }
                                 if (isMyFilterH && myIdxH >= 0) {
                                     TvRemoteActionButton(
                                         icon = Icons.Default.KeyboardArrowUp,
-                                        label = "Subir (#${myIdxH + 1})",
+                                        label = "Subir",
                                         compact = true,
                                         contentColor = CianTech,
                                         onClick = { if (myIdxH > 0) onMoveMyRoutine(routine.id, -1) },
                                         modifier = Modifier
-                                            .weight(0.8f)
-                                            .then(if (routine.is_custom) Modifier.focusRequester(myRoutineBtnFocus) else Modifier)
+                                            .weight(0.65f)
                                             .tvDirFocus(down = startButtonFocusRequester)
                                     )
                                     TvRemoteActionButton(
@@ -1995,7 +2132,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         contentColor = CianTech,
                                         onClick = { if (myIdxH < myStateH.routineIds.lastIndex) onMoveMyRoutine(routine.id, 1) },
                                         modifier = Modifier
-                                            .weight(0.7f)
+                                            .weight(0.65f)
                                             .tvDirFocus(down = startButtonFocusRequester)
                                     )
                                 }
@@ -2292,6 +2429,7 @@ fun TvRoutineCard(
     isReordering: Boolean = false,
     onStartReorder: () -> Unit = {},
     onStopReorder: () -> Unit = {},
+    onLongPressMenu: (() -> Unit)? = null,
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {},
     onFocused: () -> Unit,
@@ -2390,7 +2528,7 @@ fun TvRoutineCard(
                     }
                 }
 
-                if (isReorderable && isCenter) {
+                if ((isReorderable || onLongPressMenu != null) && isCenter) {
                     return@onPreviewKeyEvent when (native.action) {
                         AndroidKeyEvent.ACTION_DOWN -> {
                             if (native.isLongPress || native.repeatCount >= 1) {
@@ -2399,7 +2537,7 @@ fun TvRoutineCard(
                                     holdJob = null
                                     longTriggered = true
                                     ignoreNextCenterUp = true
-                                    onStartReorder()
+                                    if (isReorderable) onStartReorder() else onLongPressMenu?.invoke()
                                 }
                             } else if (native.repeatCount == 0) {
                                 longTriggered = false
@@ -2410,7 +2548,7 @@ fun TvRoutineCard(
                                     if (!longTriggered) {
                                         longTriggered = true
                                         ignoreNextCenterUp = true
-                                        onStartReorder()
+                                        if (isReorderable) onStartReorder() else onLongPressMenu?.invoke()
                                     }
                                 }
                             }
@@ -2617,6 +2755,7 @@ fun TvRoutineCompactVerticalCard(
     isReordering: Boolean = false,
     onStartReorder: () -> Unit = {},
     onStopReorder: () -> Unit = {},
+    onLongPressMenu: (() -> Unit)? = null,
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {},
     onFocused: () -> Unit,
@@ -2715,7 +2854,7 @@ fun TvRoutineCompactVerticalCard(
                     }
                 }
 
-                if (isReorderable && isCenter) {
+                if ((isReorderable || onLongPressMenu != null) && isCenter) {
                     return@onPreviewKeyEvent when (native.action) {
                         AndroidKeyEvent.ACTION_DOWN -> {
                             if (native.isLongPress || native.repeatCount >= 1) {
@@ -2724,7 +2863,7 @@ fun TvRoutineCompactVerticalCard(
                                     holdJob = null
                                     longTriggered = true
                                     ignoreNextCenterUp = true
-                                    onStartReorder()
+                                    if (isReorderable) onStartReorder() else onLongPressMenu?.invoke()
                                 }
                             } else if (native.repeatCount == 0) {
                                 longTriggered = false
@@ -2735,7 +2874,7 @@ fun TvRoutineCompactVerticalCard(
                                     if (!longTriggered) {
                                         longTriggered = true
                                         ignoreNextCenterUp = true
-                                        onStartReorder()
+                                        if (isReorderable) onStartReorder() else onLongPressMenu?.invoke()
                                     }
                                 }
                             }

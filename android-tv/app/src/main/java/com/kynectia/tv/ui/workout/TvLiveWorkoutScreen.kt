@@ -40,7 +40,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -2729,10 +2731,27 @@ private fun TvExerciseGuideDialog(
                 }
 
                 if (effectiveVertical) {
+                    val vScrollState = rememberScrollState()
+                    val vScope = rememberCoroutineScope()
+                    DisposableEffect(vScrollState) {
+                        val rawHandler: (Int) -> Boolean = { deltaPx ->
+                            if (vScrollState.maxValue <= 0) {
+                                false
+                            } else {
+                                val target = (vScrollState.value + deltaPx).coerceIn(0, vScrollState.maxValue)
+                                vScope.launch { vScrollState.animateScrollTo(target) }
+                                true
+                            }
+                        }
+                        com.kynectia.tv.system.TvExerciseScrollController.register(rawHandler)
+                        onDispose {
+                            com.kynectia.tv.system.TvExerciseScrollController.unregister(rawHandler)
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(vScrollState),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TvGuideInstructionsPanel(parsedSteps, allowInstructions, planName, Modifier.fillMaxWidth(), scrollable = false)
@@ -2774,14 +2793,62 @@ private fun TvGuideInstructionsPanel(
     modifier: Modifier = Modifier,
     scrollable: Boolean = true
 ) {
+    val panelScroll = rememberScrollState()
+    val panelScope = rememberCoroutineScope()
+    var panelFocused by remember { mutableStateOf(false) }
+
+    DisposableEffect(scrollable, panelFocused, panelScroll) {
+        val rawHandler: (Int) -> Boolean = { deltaPx ->
+            if (!scrollable || !panelFocused || panelScroll.maxValue <= 0) {
+                false
+            } else {
+                val target = (panelScroll.value + deltaPx).coerceIn(0, panelScroll.maxValue)
+                panelScope.launch { panelScroll.animateScrollTo(target) }
+                true
+            }
+        }
+        if (scrollable && panelFocused) {
+            com.kynectia.tv.system.TvExerciseScrollController.register(rawHandler)
+        }
+        onDispose {
+            com.kynectia.tv.system.TvExerciseScrollController.unregister(rawHandler)
+        }
+    }
+
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(
+            if (scrollable) {
+                Modifier
+                    .onPreviewKeyEvent { keyEvent ->
+                        val native = keyEvent.nativeKeyEvent
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            when (native.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    if (panelScroll.value < panelScroll.maxValue) {
+                                        panelScope.launch { panelScroll.animateScrollTo((panelScroll.value + 160).coerceAtMost(panelScroll.maxValue)) }
+                                        true
+                                    } else false
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                                    if (panelScroll.value > 0) {
+                                        panelScope.launch { panelScroll.animateScrollTo((panelScroll.value - 160).coerceAtLeast(0)) }
+                                        true
+                                    } else false
+                                }
+                                else -> false
+                            }
+                        } else false
+                    }
+                    .onFocusChanged { panelFocused = it.isFocused }
+                    .focusable()
+            } else Modifier
+        ),
         shape = RoundedCornerShape(14.dp),
         color = DarkBackground,
-        border = BorderStroke(1.dp, DarkBorder)
+        border = BorderStroke(if (panelFocused) 2.dp else 1.dp, if (panelFocused) CianTech else DarkBorder)
     ) {
         Column(
-            modifier = (if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
+            modifier = (if (scrollable) Modifier.fillMaxSize().verticalScroll(panelScroll) else Modifier.fillMaxWidth())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -2791,7 +2858,7 @@ private fun TvGuideInstructionsPanel(
             ) {
                 Icon(Icons.Default.FormatListNumbered, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
                 Text(
-                    text = "PASO A PASO",
+                    text = if (scrollable && panelScroll.maxValue > 0) "PASO A PASO • ↑/↓" else "PASO A PASO",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     color = CianTech,

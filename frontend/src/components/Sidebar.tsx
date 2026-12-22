@@ -11,6 +11,7 @@ import {
   Megaphone,
   ShieldAlert,
   Sparkles,
+  Wifi,
 } from 'lucide-react';
 import { KynectiaLogo } from './KynectiaLogo';
 
@@ -25,6 +26,7 @@ export type NavigationTab =
   | 'plans'
   | 'ads'
   | 'ai'
+  | 'connection'
   | 'audit';
 
 interface SidebarProps {
@@ -44,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
     { id: 'plans' as NavigationTab, label: 'Planes y Precios', icon: CreditCard },
     { id: 'ads' as NavigationTab, label: 'Publicidad', icon: Megaphone },
     { id: 'ai' as NavigationTab, label: 'IA', icon: Sparkles },
+    { id: 'connection' as NavigationTab, label: 'Conexión Apps', icon: Wifi },
     { id: 'audit' as NavigationTab, label: 'Auditoría', icon: ShieldAlert },
   ];
 

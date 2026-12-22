@@ -49,6 +49,7 @@ router.get('/user/history', WorkoutsController.getUserHistory);
 router.get('/user/my-routines', WorkoutsController.getMyRoutines);
 router.post('/user/my-routines', WorkoutsController.addMyRoutine);
 router.put('/user/my-routines/reorder', WorkoutsController.reorderMyRoutines);
+router.put('/user/my-routines/:routineId/exercises', WorkoutsController.updateMyRoutineExercises);
 router.delete('/user/my-routines/:routineId', WorkoutsController.removeMyRoutine);
 router.post('/user/cyclic-setting', WorkoutsController.setCyclicRoutinesSetting);
 router.get('/admin/sessions', WorkoutsController.getAllSessionsAdmin);

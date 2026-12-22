@@ -46,7 +46,7 @@ export class WorkoutsService {
     const limit = Math.min(100, Math.max(1, options.limit || 10));
     const offset = (page - 1) * limit;
 
-    const conditions: string[] = ['wr.deleted_at IS NULL'];
+    const conditions: string[] = ['wr.deleted_at IS NULL', 'wr.owner_user_id IS NULL'];
     const params: any[] = [];
 
     if (options.search) {
@@ -602,7 +602,10 @@ export class WorkoutsService {
     const lastCompletedRoutineName: string | null = userRow.last_completed_routine_name ?? null;
 
     const { rows: myRows } = await pool.query(
-      `SELECT umr.routine_id, umr.sort_order, umr.added_at, wr.name AS routine_name
+      `SELECT umr.routine_id, umr.sort_order, umr.added_at,
+              wr.name AS routine_name,
+              wr.owner_user_id,
+              wr.base_routine_id
        FROM user_my_routines umr
        JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
        WHERE umr.user_id = $1
@@ -611,12 +614,70 @@ export class WorkoutsService {
     );
 
     const routineIds: number[] = myRows.map((r: any) => Number(r.routine_id));
+    const baseRoutineIds: number[] = Array.from(
+      new Set(
+        myRows
+          .map((r: any) => (r.base_routine_id != null ? Number(r.base_routine_id) : Number(r.routine_id)))
+          .filter((n: number) => Number.isInteger(n) && n > 0)
+      )
+    );
     const items = myRows.map((r: any, idx: number) => ({
       routineId: Number(r.routine_id),
+      baseRoutineId: r.base_routine_id != null ? Number(r.base_routine_id) : null,
+      isCustomCopy: r.owner_user_id != null,
       routineName: r.routine_name,
       sortOrder: idx,
       addedAt: r.added_at,
     }));
+
+    // Devolver también las rutinas completas (incluyendo copias personales privadas con sus ejercicios)
+    const { rows: myFullRows } = routineIds.length > 0
+      ? await pool.query(
+          `SELECT wr.id, wr.name, wr.description, wr.cover_image_url, wr.goal,
+                  wr.difficulty_level, wr.category, wr.estimated_duration_minutes,
+                  wr.publication_status, wr.version, wr.is_active,
+                  wr.owner_user_id, wr.base_routine_id,
+                  (wr.owner_user_id IS NOT NULL) AS is_custom,
+                  COALESCE((
+                    SELECT json_agg(
+                      json_build_object(
+                        'id', re.id,
+                        'sequence_order', re.sequence_order,
+                        'sets', re.sets,
+                        'reps', re.reps,
+                        'duration_seconds', re.duration_seconds,
+                        'rest_seconds', re.rest_seconds,
+                        'recommended_weight_kg', re.recommended_weight_kg,
+                        'specific_instructions', re.specific_instructions,
+                        'exercise_id', e.id,
+                        'exercise_name', e.name,
+                        'exercise_name_en', e.name_en,
+                        'difficulty_level', e.difficulty_level,
+                        'exercise_type', e.exercise_type,
+                        'demo_image_url', e.demo_image_url,
+                        'demo_video_url', e.demo_video_url,
+                        'execution_instructions', e.execution_instructions,
+                        'safety_recommendations', e.safety_recommendations,
+                        'equipment_names', COALESCE((
+                          SELECT json_agg(eq.name ORDER BY eq.name ASC)
+                          FROM exercise_equipment ee
+                          JOIN equipment eq ON ee.equipment_id = eq.id
+                          WHERE ee.exercise_id = e.id AND eq.deleted_at IS NULL
+                        ), '[]'::json)
+                      ) ORDER BY re.sequence_order ASC
+                    )
+                    FROM routine_exercises re
+                    JOIN exercises e ON re.exercise_id = e.id
+                    WHERE re.routine_id = wr.id
+                  ), '[]'::json) AS exercises
+           FROM workout_routines wr
+           WHERE wr.id = ANY($1::int[]) AND wr.deleted_at IS NULL;`,
+          [routineIds]
+        )
+      : { rows: [] };
+    const fullById = new Map<number, any>();
+    for (const r of myFullRows) fullById.set(Number(r.id), r);
+    const myRoutines = routineIds.map((id) => fullById.get(id)).filter(Boolean);
 
     let suggestedNextRoutineId: number | null = null;
     let suggestedNextRoutineName: string | null = null;
@@ -659,7 +720,9 @@ export class WorkoutsService {
 
     return {
       routineIds,
+      baseRoutineIds,
       items,
+      myRoutines,
       cyclicRoutinesEnabled,
       lastCompletedRoutineId,
       lastCompletedRoutineName,
@@ -680,6 +743,20 @@ export class WorkoutsService {
       throw { statusCode: 404, message: 'Rutina no encontrada.' };
     }
 
+    // Verificar que ni esta rutina ni una copia suya basada en ella estén ya en Mis Rutinas
+    const { rows: already } = await pool.query(
+      `SELECT umr.routine_id
+       FROM user_my_routines umr
+       JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
+       WHERE umr.user_id = $1 AND (wr.id = $2 OR wr.base_routine_id = $2)
+       LIMIT 1;`,
+      [userId, routineId]
+    );
+    if (already.length > 0) {
+      const updated = await this.getMyRoutines(userId);
+      return updated;
+    }
+
     const { rows: maxRows } = await pool.query(
       'SELECT COALESCE(MAX(sort_order), -1)::int AS max_order FROM user_my_routines WHERE user_id = $1;',
       [userId]
@@ -698,11 +775,165 @@ export class WorkoutsService {
     return updated;
   }
 
+  /**
+   * Permite modificar una rutina DENTRO de "Mis Rutinas" (añadir, quitar, reordenar ejercicios,
+   * cambiar series/reps/descanso o nombre) SIN tocar jamás la rutina predefinida/base.
+   * Si la rutina aún era predefinida (owner_user_id IS NULL), crea una copia privada del usuario
+   * y actualiza el enlace en user_my_routines conservando su posición exacta.
+   */
+  static async updateMyRoutineExercises(
+    userId: number,
+    routineId: number,
+    payload: {
+      name?: string;
+      exercises: Array<{
+        exerciseId: number;
+        sequenceOrder?: number;
+        sets?: number;
+        reps?: number;
+        durationSeconds?: number;
+        restSeconds?: number;
+        recommendedWeightKg?: number;
+        specificInstructions?: string;
+      }>;
+    }
+  ) {
+    const cleanExercises = Array.isArray(payload.exercises)
+      ? payload.exercises.filter((e) => Number.isInteger(Number(e.exerciseId)) && Number(e.exerciseId) > 0)
+      : [];
+
+    if (cleanExercises.length === 0) {
+      throw { statusCode: 400, message: 'La rutina debe tener al menos un ejercicio.' };
+    }
+
+    const targetRoutineId = await withTransaction(async (client) => {
+      // Buscar la entrada en Mis Rutinas (por id directo o por base_routine_id)
+      const { rows: linkRows } = await client.query(
+        `SELECT umr.id AS link_id, umr.routine_id, umr.sort_order,
+                wr.id, wr.name, wr.description, wr.cover_image_url, wr.goal,
+                wr.difficulty_level, wr.category, wr.estimated_duration_minutes,
+                wr.owner_user_id, wr.base_routine_id
+         FROM user_my_routines umr
+         JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
+         WHERE umr.user_id = $1 AND (wr.id = $2 OR wr.base_routine_id = $2)
+         LIMIT 1;`,
+        [userId, routineId]
+      );
+
+      if (linkRows.length === 0) {
+        throw {
+          statusCode: 403,
+          message: 'Solo puedes modificar rutinas que estén dentro de "Mis Rutinas".',
+        };
+      }
+
+      const current = linkRows[0];
+      let editableId = Number(current.id);
+      const isOwnedByUser = current.owner_user_id != null && Number(current.owner_user_id) === Number(userId);
+
+      // Si es una rutina predefinida/base, clonarla a una copia privada del usuario
+      if (!isOwnedByUser) {
+        const cloneRes = await client.query(
+          `INSERT INTO workout_routines (
+             name, description, cover_image_url, goal, difficulty_level,
+             category, estimated_duration_minutes, publication_status,
+             version, is_active, owner_user_id, base_routine_id
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'published', 1, TRUE, $8, $9)
+           RETURNING id;`,
+          [
+            payload.name?.trim() || current.name,
+            current.description,
+            current.cover_image_url,
+            current.goal || 'Personalizada',
+            current.difficulty_level || 'intermediate',
+            current.category || 'Fuerza',
+            current.estimated_duration_minutes || 45,
+            userId,
+            Number(current.id),
+          ]
+        );
+        editableId = Number(cloneRes.rows[0].id);
+
+        // Sustituir el enlace en user_my_routines manteniendo sort_order y added_at
+        await client.query(
+          'UPDATE user_my_routines SET routine_id = $1 WHERE id = $2;',
+          [editableId, current.link_id]
+        );
+      } else if (payload.name && payload.name.trim().length >= 2) {
+        await client.query(
+          'UPDATE workout_routines SET name = $1, version = version + 1, updated_at = NOW() WHERE id = $2;',
+          [payload.name.trim(), editableId]
+        );
+      } else {
+        await client.query(
+          'UPDATE workout_routines SET version = version + 1, updated_at = NOW() WHERE id = $1;',
+          [editableId]
+        );
+      }
+
+      // Reemplazar ejercicios SOLO en la copia privada del usuario
+      await client.query('DELETE FROM routine_exercises WHERE routine_id = $1;', [editableId]);
+
+      for (let i = 0; i < cleanExercises.length; i++) {
+        const ex = cleanExercises[i];
+        await client.query(
+          `INSERT INTO routine_exercises (
+             routine_id, exercise_id, sequence_order, sets, reps,
+             duration_seconds, rest_seconds, recommended_weight_kg, specific_instructions
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);`,
+          [
+            editableId,
+            Number(ex.exerciseId),
+            i + 1,
+            Math.max(1, Number(ex.sets) || 3),
+            Math.max(1, Number(ex.reps) || 10),
+            Math.max(0, Number(ex.durationSeconds) || 0),
+            Math.max(0, Number(ex.restSeconds ?? 60)),
+            Math.max(0, Number(ex.recommendedWeightKg) || 0),
+            ex.specificInstructions?.trim() || null,
+          ]
+        );
+      }
+
+      return editableId;
+    });
+
+    syncManager.bumpRoutines();
+    const updatedRoutine = await this.getById(targetRoutineId);
+    const updatedMyRoutines = await this.getMyRoutines(userId);
+    try { TvService.broadcastMyRoutinesChange(userId, updatedMyRoutines); } catch (_e) {}
+    return { routine: updatedRoutine, myRoutines: updatedMyRoutines };
+  }
+
   static async removeMyRoutine(userId: number, routineId: number) {
-    await pool.query(
-      'DELETE FROM user_my_routines WHERE user_id = $1 AND routine_id = $2;',
+    // Detectar si era una copia privada del usuario o un enlace a rutina base
+    const { rows: matched } = await pool.query(
+      `SELECT umr.routine_id, wr.owner_user_id
+       FROM user_my_routines umr
+       JOIN workout_routines wr ON wr.id = umr.routine_id
+       WHERE umr.user_id = $1 AND (wr.id = $2 OR wr.base_routine_id = $2);`,
       [userId, routineId]
     );
+
+    await pool.query(
+      `DELETE FROM user_my_routines umr
+       USING workout_routines wr
+       WHERE umr.routine_id = wr.id
+         AND umr.user_id = $1
+         AND (wr.id = $2 OR wr.base_routine_id = $2);`,
+      [userId, routineId]
+    );
+
+    // Si era una copia privada, marcarla como soft-delete para no dejar basura
+    for (const m of matched) {
+      if (m.owner_user_id != null && Number(m.owner_user_id) === Number(userId)) {
+        await pool.query(
+          'UPDATE workout_routines SET deleted_at = NOW(), is_active = FALSE WHERE id = $1 AND owner_user_id = $2;',
+          [m.routine_id, userId]
+        );
+      }
+    }
+
     // Re-normalizar sort_order contiguo
     const { rows } = await pool.query(
       'SELECT id FROM user_my_routines WHERE user_id = $1 ORDER BY sort_order ASC, added_at ASC, id ASC;',

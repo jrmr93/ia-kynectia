@@ -294,7 +294,34 @@ class CreateEditRoutineViewModel(
                     is_custom = true
                 )
 
-                val saved = repository.saveCustomWorkout(routineToSave)
+                val existingId = state.initialRoutineId
+                val myState = TrainingRepository.myRoutinesState.value
+                val isInServerMyRoutines = existingId != null && existingId > 0 && (
+                    myState.routineIds.contains(existingId) ||
+                        myState.baseRoutineIds.contains(existingId)
+                    )
+
+                val saved = if (isInServerMyRoutines && existingId != null) {
+                    val items = state.exercises.mapIndexed { idx, ex ->
+                        UpdateMyRoutineExerciseItem(
+                            exerciseId = ex.exercise_id,
+                            sequenceOrder = idx + 1,
+                            sets = ex.sets.coerceAtLeast(1),
+                            reps = ex.reps.coerceAtLeast(1),
+                            durationSeconds = (ex.duration_seconds ?: 0).coerceAtLeast(0),
+                            restSeconds = ex.rest_seconds.coerceAtLeast(0),
+                            recommendedWeightKg = (ex.recommended_weight_kg ?: 0.0).coerceAtLeast(0.0),
+                            specificInstructions = ex.specific_instructions
+                        )
+                    }
+                    repository.updateMyRoutineExercises(
+                        routineId = existingId,
+                        name = state.name.trim(),
+                        exercises = items
+                    ) ?: routineToSave
+                } else {
+                    repository.saveCustomWorkout(routineToSave)
+                }
                 _uiState.update { it.copy(isLoading = false, saveSuccess = true) }
                 onSuccess(saved)
             } catch (e: Exception) {

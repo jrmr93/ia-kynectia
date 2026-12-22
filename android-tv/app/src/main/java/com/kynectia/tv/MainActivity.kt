@@ -559,6 +559,9 @@ class MainActivity : ComponentActivity() {
         }
 
         var effectiveEvent = event
+        if (com.kynectia.tv.system.TvExerciseScrollController.handleRawKeyEvent(event)) {
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             val remappedCode = when (viewModel.orientationMode.value) {
                 TvDisplayOrientation.HORIZONTAL_REVERSE -> {

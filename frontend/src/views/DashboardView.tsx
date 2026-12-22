@@ -14,49 +14,22 @@ import {
   RefreshCw,
   TrendingUp,
   Clock,
-  Globe,
-  Wifi,
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
   const { showToast } = useToast();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [appConnectionMode, setAppConnectionMode] = useState<'internet' | 'lan'>('internet');
-  const [savingConnMode, setSavingConnMode] = useState(false);
 
   const fetchStats = async () => {
     setLoading(true);
     try {
-      const [statsRes, connRes] = await Promise.all([
-        apiRequest<DashboardStats>('/dashboard/stats'),
-        apiRequest<{ mode: 'internet' | 'lan' }>('/sync/connection-mode').catch(() => ({ data: { mode: 'internet' as const } })),
-      ]);
+      const statsRes = await apiRequest<DashboardStats>('/dashboard/stats');
       setStats(statsRes.data);
-      if (connRes?.data?.mode === 'lan' || connRes?.data?.mode === 'internet') {
-        setAppConnectionMode(connRes.data.mode);
-      }
     } catch (err: any) {
       showToast('error', err.message || 'Error al cargar métricas del Dashboard.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleChangeConnectionMode = async (mode: 'internet' | 'lan') => {
-    if (mode === appConnectionMode || savingConnMode) return;
-    setSavingConnMode(true);
-    try {
-      await apiRequest('/sync/connection-mode', { method: 'PUT', body: { mode } });
-      setAppConnectionMode(mode);
-      showToast(
-        'success',
-        `Conexión global de las apps cambiada a ${mode === 'internet' ? 'Internet (HTTPS)' : 'Red Local (LAN)'}.`
-      );
-    } catch (err: any) {
-      showToast('error', err.message || 'No se pudo actualizar el modo de conexión.');
-    } finally {
-      setSavingConnMode(false);
     }
   };
 
@@ -91,64 +64,6 @@ export const DashboardView: React.FC = () => {
           <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
           <span>Actualizar Datos</span>
         </button>
-      </div>
-
-      {/* Tarjeta de Control Global de Conexión de Apps (Internet vs LAN) */}
-      <div
-        className="card"
-        style={{
-          marginBottom: '24px',
-          padding: '18px 22px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          border: appConnectionMode === 'internet'
-            ? '1px solid rgba(56, 189, 248, 0.35)'
-            : '1px solid rgba(245, 158, 11, 0.35)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 320px' }}>
-          <div
-            style={{
-              padding: '12px',
-              borderRadius: '12px',
-              background: appConnectionMode === 'internet' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-              color: appConnectionMode === 'internet' ? '#38bdf8' : '#f59e0b',
-            }}
-          >
-            {appConnectionMode === 'internet' ? <Globe size={24} /> : <Wifi size={24} />}
-          </div>
-          <div>
-            <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: '#ffffff', marginBottom: '2px' }}>
-              Modo de Conexión de las Apps (Android TV y Mobile)
-            </h4>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-              Controla si las apps de los usuarios se conectan por <strong>Internet (https://kynectia.maldo.uk)</strong> o por <strong>Red Local LAN (192.168.20.8)</strong>. Los usuarios <em>Desarrollador</em> conservan además el switch manual en sus Ajustes.
-            </p>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
-            type="button"
-            disabled={savingConnMode}
-            onClick={() => handleChangeConnectionMode('internet')}
-            className={`btn btn-sm ${appConnectionMode === 'internet' ? 'btn-primary' : 'btn-secondary'}`}
-          >
-            <Globe size={15} />
-            <span>Internet (HTTPS)</span>
-          </button>
-          <button
-            type="button"
-            disabled={savingConnMode}
-            onClick={() => handleChangeConnectionMode('lan')}
-            className={`btn btn-sm ${appConnectionMode === 'lan' ? 'btn-primary' : 'btn-secondary'}`}
-          >
-            <Wifi size={15} />
-            <span>Red Local (LAN)</span>
-          </button>
-        </div>
       </div>
 
       {/* Grid de Métricas Principales */}

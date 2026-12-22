@@ -1,7 +1,10 @@
 package com.kynectia.tv.ui.catalog
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,6 +25,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
@@ -518,6 +522,40 @@ private fun TvExerciseFullDetailPane(
     )
     val equipmentNames = remember(exercise) { exercise.resolvedEquipmentNames() }
     val backBtnFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
+    var scrollAreaFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(exercise.id) {
+        scrollState.scrollTo(0)
+    }
+
+    // Interceptar teclas FÍSICAS Arriba/Abajo del control (sin inversión por rotación)
+    // cuando la ficha de ejercicio vertical está abierta o el panel de detalle está enfocado.
+    DisposableEffect(isVertical, scrollAreaFocused, exercise.id) {
+        val shouldCaptureRaw = isVertical || scrollAreaFocused
+        val rawHandler: (Int) -> Boolean = { deltaPx ->
+            if (!shouldCaptureRaw || scrollState.maxValue <= 0) {
+                false
+            } else {
+                val target = (scrollState.value + deltaPx).coerceIn(0, scrollState.maxValue)
+                scrollScope.launch { scrollState.animateScrollTo(target) }
+                true
+            }
+        }
+        if (shouldCaptureRaw) {
+            com.kynectia.tv.system.TvExerciseScrollController.register(rawHandler)
+        }
+        onDispose {
+            com.kynectia.tv.system.TvExerciseScrollController.unregister(rawHandler)
+        }
+    }
+
+    val handleDPadScroll: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { _ ->
+        // El desplazamiento se gestiona con teclas físicas Arriba/Abajo vía TvExerciseScrollController
+        // para que nunca dependa de Izquierda/Derecha en orientaciones rotadas.
+        false
+    }
 
     LaunchedEffect(onBack) {
         if (onBack != null) {
@@ -530,7 +568,10 @@ private fun TvExerciseFullDetailPane(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .onPreviewKeyEvent(handleDPadScroll)
+                .onFocusChanged { scrollAreaFocused = it.isFocused }
+                .focusable()
+                .verticalScroll(scrollState)
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -540,11 +581,11 @@ private fun TvExerciseFullDetailPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "DETALLE DEL EJERCICIO",
-                    fontSize = 13.sp,
+                    text = if (scrollState.maxValue > 0) "DETALLE DEL EJERCICIO • ↑/↓ Desplazar" else "DETALLE DEL EJERCICIO",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                     color = CianTech,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.6.sp
                 )
                 if (onBack != null) {
                     TvRemoteActionButton(
@@ -582,7 +623,7 @@ private fun TvExerciseFullDetailPane(
             )
         }
     } else {
-        // Horizontal: video vertical 9:16 completo a la izquierda + ficha técnica a la derecha
+        // Horizontal: video vertical 9:16 completo a la izquierda + ficha técnica deslizable con D-Pad a la derecha
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -609,9 +650,27 @@ private fun TvExerciseFullDetailPane(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (scrollAreaFocused) {
+                            Modifier.border(1.5.dp, CianTech.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        } else Modifier
+                    )
+                    .onPreviewKeyEvent(handleDPadScroll)
+                    .onFocusChanged { scrollAreaFocused = it.isFocused }
+                    .focusable()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (scrollState.maxValue > 0) {
+                    Text(
+                        text = if (scrollAreaFocused) "↑/↓ Desplazar instrucciones" else "→ Enfoca aquí y usa ↑/↓ para desplazar",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (scrollAreaFocused) CianTech else TextMuted
+                    )
+                }
                 TvExerciseInfoSection(
                     exercise = exercise,
                     equipmentNames = equipmentNames,

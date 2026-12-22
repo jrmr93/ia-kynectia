@@ -24,6 +24,7 @@ data class WorkoutsUiState(
     val showOnlyCustom: Boolean = true,
     val customCount: Int = 0,
     val myRoutineIds: List<Int> = emptyList(),
+    val baseRoutineIds: List<Int> = emptyList(),
     val cyclicRoutinesEnabled: Boolean = false,
     val suggestedNextRoutine: WorkoutRoutine? = null,
     val suggestedNextPosition: Int? = null,
@@ -62,9 +63,13 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
     private fun applyMyRoutinesState(myState: MyRoutinesResponse) {
         _uiState.update { current ->
             val all = current.allRoutines
-            val byId = all.associateBy { it.id }
+            val byId = (all + myState.myRoutines).associateBy { it.id }
             val orderedSaved = myState.routineIds.mapNotNull { byId[it] }
-            val localCustomNotInSaved = all.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+            val localCustomNotInSaved = all.filter {
+                it.is_custom &&
+                    it.owner_user_id == null &&
+                    !myState.routineIds.contains(it.id)
+            }
             val myRoutinesCombined = orderedSaved + localCustomNotInSaved
 
             val displayList = if (current.showOnlyCustom) {
@@ -80,6 +85,7 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
                 routines = displayList,
                 customCount = myRoutinesCombined.size,
                 myRoutineIds = myState.routineIds,
+                baseRoutineIds = myState.baseRoutineIds,
                 cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
                 suggestedNextRoutine = suggested,
                 suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
@@ -99,9 +105,13 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
                     difficultyLevel = _uiState.value.selectedDifficulty
                 )
                 val myState = TrainingRepository.myRoutinesState.value
-                val byId = allUnfiltered.associateBy { it.id }
+                val byId = (allUnfiltered + myState.myRoutines).associateBy { it.id }
                 val orderedSaved = myState.routineIds.mapNotNull { byId[it] }
-                val localCustomNotInSaved = allUnfiltered.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+                val localCustomNotInSaved = allUnfiltered.filter {
+                    it.is_custom &&
+                        it.owner_user_id == null &&
+                        !myState.routineIds.contains(it.id)
+                }
                 val myRoutinesCombined = orderedSaved + localCustomNotInSaved
 
                 val query = _uiState.value.searchQuery.trim()
@@ -130,6 +140,7 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
                         allRoutines = allUnfiltered,
                         customCount = myRoutinesCombined.size,
                         myRoutineIds = myState.routineIds,
+                        baseRoutineIds = myState.baseRoutineIds,
                         cyclicRoutinesEnabled = myState.cyclicRoutinesEnabled,
                         suggestedNextRoutine = suggested,
                         suggestedNextPosition = myState.suggestedNextPosition ?: if (suggested != null) 1 else null,
@@ -145,7 +156,9 @@ class WorkoutsViewModel(private val repository: TrainingRepository) : ViewModel(
 
     fun toggleRoutineInMyRoutines(routineId: Int) {
         viewModelScope.launch {
-            if (_uiState.value.myRoutineIds.contains(routineId)) {
+            val isAlready = _uiState.value.myRoutineIds.contains(routineId) ||
+                _uiState.value.baseRoutineIds.contains(routineId)
+            if (isAlready) {
                 repository.removeRoutineFromMyRoutines(routineId)
             } else {
                 repository.addRoutineToMyRoutines(routineId)

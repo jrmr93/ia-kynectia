@@ -299,10 +299,11 @@ class TvTrainingRepository(private val context: Context) {
         }
         if (!category.isNullOrBlank() && !category.equals("Todas", ignoreCase = true)) {
             if (category.equals("Mis Rutinas", ignoreCase = true)) {
-                val myIds = _myRoutinesState.value.routineIds
-                val byId = list.associateBy { it.id }
+                val myState = _myRoutinesState.value
+                val myIds = myState.routineIds
+                val byId = (list + myState.myRoutines).associateBy { it.id }
                 val orderedSaved = myIds.mapNotNull { byId[it] }
-                val localCustom = list.filter { it.is_custom && !myIds.contains(it.id) }
+                val localCustom = list.filter { it.is_custom && it.owner_user_id == null && !myIds.contains(it.id) }
                 list = orderedSaved + localCustom
             } else {
                 list = list.filter {
@@ -385,6 +386,32 @@ class TvTrainingRepository(private val context: Context) {
         return@withContext _myRoutinesState.value
     }
 
+    suspend fun updateMyRoutineExercises(
+        userId: Int?,
+        routineId: Int,
+        name: String?,
+        exercises: List<TvUpdateMyRoutineExerciseItem>
+    ): WorkoutRoutine? = withContext(Dispatchers.IO) {
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        try {
+            val res = api.updateMyRoutineExercises(
+                routineId = routineId,
+                body = TvUpdateMyRoutineExercisesRequest(
+                    userId = uid,
+                    name = name,
+                    exercises = exercises
+                )
+            )
+            if (res.success && res.data != null) {
+                res.data.myRoutines?.let { _myRoutinesState.value = it }
+                return@withContext res.data.routine
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error actualizando ejercicios en Mis Rutinas TV ($routineId): ${e.message}")
+        }
+        return@withContext null
+    }
+
     suspend fun moveMyRoutine(userId: Int?, routineId: Int, delta: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
         val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         val currentIds = _myRoutinesState.value.routineIds.toMutableList()
@@ -445,6 +472,9 @@ class TvTrainingRepository(private val context: Context) {
     }
 
     suspend fun getWorkoutDetail(id: Int, localOnly: Boolean = _isLocalOnlyMode.value): WorkoutRoutine? = withContext(Dispatchers.IO) {
+        _myRoutinesState.value.myRoutines.find { it.id == id }?.let {
+            if (it.exercises.isNotEmpty()) return@withContext it
+        }
         val existing = _cachedWorkouts.value.find { it.id == id }
         if (localOnly || (existing != null && existing.exercises.isNotEmpty())) {
             return@withContext existing

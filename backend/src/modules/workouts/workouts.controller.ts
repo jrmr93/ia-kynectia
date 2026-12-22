@@ -111,6 +111,20 @@ export class WorkoutsController {
     }
   }
 
+  static async updateMyRoutineExercises(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = resolveUserId(req);
+      const routineId = parseIdParam(req.params.routineId);
+      const result = await WorkoutsService.updateMyRoutineExercises(userId, routineId, {
+        name: req.body?.name,
+        exercises: req.body?.exercises || [],
+      });
+      sendSuccess(res, result, 'Rutina de Mis Rutinas actualizada correctamente.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async reorderMyRoutines(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = resolveUserId(req);

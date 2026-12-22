@@ -168,6 +168,12 @@ interface KynectiaApiService {
         @Body body: ReorderMyRoutinesRequest
     ): ApiResponse<MyRoutinesResponse>
 
+    @PUT("workouts/user/my-routines/{routineId}/exercises")
+    suspend fun updateMyRoutineExercises(
+        @Path("routineId") routineId: Int,
+        @Body body: UpdateMyRoutineExercisesRequest
+    ): ApiResponse<UpdateMyRoutineExercisesResponse>
+
     @POST("workouts/user/cyclic-setting")
     suspend fun setCyclicRoutinesSetting(
         @Body body: CyclicRoutinesSettingRequest

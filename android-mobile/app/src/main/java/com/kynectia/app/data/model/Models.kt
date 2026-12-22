@@ -33,7 +33,9 @@ data class WorkoutRoutine(
     val version: Int = 1,
     val is_active: Boolean = true,
     val exercises: List<RoutineExerciseDetail> = emptyList(),
-    val is_custom: Boolean = false
+    val is_custom: Boolean = false,
+    val owner_user_id: Int? = null,
+    val base_routine_id: Int? = null
 )
 
 @Serializable
@@ -320,6 +322,8 @@ data class SyncStatusData(
 @Serializable
 data class MyRoutineOrderItem(
     val routineId: Int,
+    val baseRoutineId: Int? = null,
+    val isCustomCopy: Boolean = false,
     val routineName: String = "",
     val sortOrder: Int = 0,
     val addedAt: String? = null
@@ -328,7 +332,9 @@ data class MyRoutineOrderItem(
 @Serializable
 data class MyRoutinesResponse(
     val routineIds: List<Int> = emptyList(),
+    val baseRoutineIds: List<Int> = emptyList(),
     val items: List<MyRoutineOrderItem> = emptyList(),
+    val myRoutines: List<WorkoutRoutine> = emptyList(),
     val cyclicRoutinesEnabled: Boolean = false,
     val lastCompletedRoutineId: Int? = null,
     val lastCompletedRoutineName: String? = null,
@@ -337,6 +343,31 @@ data class MyRoutinesResponse(
     val suggestedNextRoutineId: Int? = null,
     val suggestedNextRoutineName: String? = null,
     val suggestedNextPosition: Int? = null
+)
+
+@Serializable
+data class UpdateMyRoutineExerciseItem(
+    val exerciseId: Int,
+    val sequenceOrder: Int,
+    val sets: Int,
+    val reps: Int,
+    val durationSeconds: Int = 0,
+    val restSeconds: Int = 60,
+    val recommendedWeightKg: Double = 0.0,
+    val specificInstructions: String? = null
+)
+
+@Serializable
+data class UpdateMyRoutineExercisesRequest(
+    val userId: Int? = null,
+    val name: String? = null,
+    val exercises: List<UpdateMyRoutineExerciseItem>
+)
+
+@Serializable
+data class UpdateMyRoutineExercisesResponse(
+    val routine: WorkoutRoutine? = null,
+    val myRoutines: MyRoutinesResponse? = null
 )
 
 @Serializable

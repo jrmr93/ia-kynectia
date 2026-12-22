@@ -201,13 +201,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     current.selectedCategory.equals("Mis Rutinas", ignoreCase = true)
                 ) {
                     val allCached = repository.cachedWorkouts.value
-                    val sourcePool = (allCached + current.routines).associateBy { it.id }
+                    val sourcePool = (allCached + myState.myRoutines + current.routines).associateBy { it.id }
                     val orderedSaved = myState.routineIds.mapNotNull { sourcePool[it] }
-                    val localCustom = sourcePool.values.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+                    val localCustom = sourcePool.values.filter {
+                        it.is_custom && it.owner_user_id == null && !myState.routineIds.contains(it.id)
+                    }
                     val reordered = orderedSaved + localCustom
-                    val oldOrder = current.routines.map { it.id }
-                    val newOrder = reordered.map { it.id }
-                    if (oldOrder != newOrder) {
+                    val oldSig = current.routines.map { "${it.id}:${it.version}:${it.exercises.size}" }
+                    val newSig = reordered.map { "${it.id}:${it.version}:${it.exercises.size}" }
+                    if (oldSig != newSig) {
                         val nextSelected = current.selectedRoutine?.id?.let { selId ->
                             reordered.find { it.id == selId }
                         } ?: reordered.firstOrNull()
@@ -442,10 +444,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         // Mostrar catálogo en caché al instante (sin bloquear por red) y refrescar en segundo plano
         val cachedNow = repository.cachedWorkouts.value
         val instantCached = if (category.equals("Mis Rutinas", ignoreCase = true)) {
-            val savedIds = TvTrainingRepository.myRoutinesState.value.routineIds
-            val byId = cachedNow.associateBy { it.id }
+            val myStateNow = TvTrainingRepository.myRoutinesState.value
+            val savedIds = myStateNow.routineIds
+            val byId = (cachedNow + myStateNow.myRoutines).associateBy { it.id }
             val ordered = savedIds.mapNotNull { byId[it] }
-            val extraCustom = cachedNow.filter { it.is_custom && !savedIds.contains(it.id) }
+            val extraCustom = cachedNow.filter {
+                it.is_custom && it.owner_user_id == null && !savedIds.contains(it.id)
+            }
             ordered + extraCustom
         } else {
             cachedNow

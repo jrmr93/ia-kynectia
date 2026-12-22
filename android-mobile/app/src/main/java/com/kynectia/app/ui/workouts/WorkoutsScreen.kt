@@ -736,9 +736,10 @@ fun WorkoutsScreen(
                 }
             } else {
                 items(state.routines) { routine ->
-                    val inMyRoutines = state.myRoutineIds.contains(routine.id)
+                    val inMyRoutines = state.myRoutineIds.contains(routine.id) || state.baseRoutineIds.contains(routine.id)
                     val myIdx = state.myRoutineIds.indexOf(routine.id)
                     val showOrderControls = state.showOnlyCustom && myIdx >= 0
+                    val isEditableInMyRoutines = state.showOnlyCustom || routine.is_custom
                     WorkoutRoutineCard(
                         routine = routine,
                         isInMyRoutines = inMyRoutines,
@@ -746,7 +747,9 @@ fun WorkoutsScreen(
                         canMoveUp = showOrderControls && myIdx > 0,
                         canMoveDown = showOrderControls && myIdx < state.myRoutineIds.lastIndex,
                         onStartClick = { attemptStartRoutine(routine) },
-                        onToggleMyRoutines = if (!routine.is_custom) {
+                        onToggleMyRoutines = if (routine.owner_user_id == null && !routine.is_custom) {
+                            { viewModel.toggleRoutineInMyRoutines(routine.id) }
+                        } else if (state.showOnlyCustom && routine.owner_user_id != null) {
                             { viewModel.toggleRoutineInMyRoutines(routine.id) }
                         } else null,
                         onMoveUp = if (showOrderControls) {
@@ -755,9 +758,8 @@ fun WorkoutsScreen(
                         onMoveDown = if (showOrderControls) {
                             { viewModel.moveMyRoutine(routine.id, 1) }
                         } else null,
-                        onEditClick = if (routine.is_custom) { { onEditRoutine(routine.id) } } else null,
-                        onDeleteClick = if (routine.is_custom) { { routineToDelete = routine } } else null,
-                        onDuplicateClick = { viewModel.duplicateRoutine(routine) }
+                        onEditClick = if (isEditableInMyRoutines) { { onEditRoutine(routine.id) } } else null,
+                        onDeleteClick = if (routine.is_custom && routine.owner_user_id == null) { { routineToDelete = routine } } else null
                     )
                 }
             }
@@ -1000,42 +1002,28 @@ fun WorkoutRoutineCard(
                             }
                         }
 
-                        if (routine.is_custom) {
-                            if (onEditClick != null) {
-                                IconButton(
-                                    onClick = onEditClick,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        contentDescription = "Editar rutina",
-                                        tint = CianTech,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            if (onDeleteClick != null) {
-                                IconButton(
-                                    onClick = onDeleteClick,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.DeleteOutline,
-                                        contentDescription = "Eliminar rutina",
-                                        tint = KynectiaOrange,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        } else if (onDuplicateClick != null) {
+                        if (onEditClick != null) {
                             IconButton(
-                                onClick = onDuplicateClick,
+                                onClick = onEditClick,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = "Duplicar y personalizar",
-                                    tint = TextSecondary,
+                                    Icons.Default.Edit,
+                                    contentDescription = "Editar rutina",
+                                    tint = CianTech,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (onDeleteClick != null) {
+                            IconButton(
+                                onClick = onDeleteClick,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "Eliminar rutina",
+                                    tint = KynectiaOrange,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
