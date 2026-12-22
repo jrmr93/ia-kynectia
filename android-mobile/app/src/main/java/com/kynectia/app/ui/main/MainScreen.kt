@@ -166,7 +166,8 @@ fun MainScreen(
                     SettingsScreen(
                         sessionManager = repository.getSessionManager(),
                         onBack = { selectedTab = MainTab.WORKOUTS },
-                        onLogout = onLogout
+                        onLogout = onLogout,
+                        onEditPhysicalProfile = { onItemClick(com.kynectia.app.Onboarding(isEditing = true)) }
                     )
                 }
             }

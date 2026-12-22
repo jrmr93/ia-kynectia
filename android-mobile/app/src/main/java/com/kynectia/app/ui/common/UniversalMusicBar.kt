@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.app.data.model.SpotifyDeviceItem
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.BluetoothAudioManager
 import com.kynectia.app.music.MusicControlManager
@@ -62,13 +63,14 @@ fun UniversalMusicBar(
     val controlTarget by MusicControlManager.controlTarget.collectAsState()
     val btState by BluetoothAudioManager.state.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
+    val isDeveloper by TrainingRepository.isDeveloperAccount.collectAsState()
     var showMusicSheet by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
 
-    val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
-        (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
+    val isUsingSpotifyApi = isDeveloper && (musicState.isSpotifyConnectActive ||
+        (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -427,7 +429,7 @@ fun UniversalMusicBar(
                         }
                     }
 
-                    if (musicState.isSpotifyApiConnected) {
+                    if (isDeveloper && musicState.isSpotifyApiConnected) {
                         Surface(
                             onClick = { showSpeakerPickerDialog = true },
                             shape = CircleShape,
@@ -599,7 +601,7 @@ fun UniversalMusicBar(
                         add(MusicControlTarget.AUTO)
                         add(MusicControlTarget.MOBILE)
                         if (isTvConnected) add(MusicControlTarget.TV)
-                        add(MusicControlTarget.SPOTIFY_API)
+                        if (isDeveloper) add(MusicControlTarget.SPOTIFY_API)
                     }
                     targets.chunked(2).forEach { rowTargets ->
                         Row(
@@ -638,8 +640,8 @@ fun UniversalMusicBar(
                         }
                     }
 
-                    // Acceso directo al selector de parlantes Spotify Connect
-                    if (musicState.isSpotifyApiConnected || controlTarget == MusicControlTarget.SPOTIFY_API) {
+                    // Acceso directo al selector de parlantes Spotify Connect (solo desarrolladores)
+                    if (isDeveloper && (musicState.isSpotifyApiConnected || controlTarget == MusicControlTarget.SPOTIFY_API)) {
                         Surface(
                             onClick = {
                                 showMusicSheet = false

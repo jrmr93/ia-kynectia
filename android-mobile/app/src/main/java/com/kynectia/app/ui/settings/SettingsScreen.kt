@@ -26,6 +26,7 @@ import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
+import com.kynectia.app.ui.common.UserAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,7 +39,8 @@ import java.util.concurrent.TimeUnit
 fun SettingsScreen(
     sessionManager: SessionManager,
     onBack: () -> Unit,
-    onLogout: () -> Unit = {}
+    onLogout: () -> Unit = {},
+    onEditPhysicalProfile: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     var urlInput by remember { mutableStateOf(sessionManager.baseUrl) }
@@ -112,16 +114,13 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.size(50.dp),
-                            color = AzulElectrico.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(25.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = KynectiaLime)
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
+                        UserAvatar(
+                            avatarUrl = userProfile.avatarUrl,
+                            fullName = userProfile.fullName,
+                            size = 54.dp,
+                            borderWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -157,7 +156,29 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onEditPhysicalProfile,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            Icons.Default.FitnessCenter,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Mi perfil físico y objetivos",
+                            color = CianTech,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = DarkBorder)
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -659,8 +680,10 @@ fun SettingsScreen(
             // Botón Cerrar Sesión
             OutlinedButton(
                 onClick = {
-                    sessionManager.clearSession()
-                    onLogout()
+                    coroutineScope.launch {
+                        repository.logoutMobileAndTv(context)
+                        onLogout()
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()

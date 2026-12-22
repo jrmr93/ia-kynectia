@@ -56,6 +56,8 @@ router.get('/status', async (req: Request, res: Response) => {
     let uiTheme = 'default';
     let themeMode = 'dark';
     let userType = 'atleta';
+    let avatarUrl: string | null = null;
+    let mobileSessionActive = true;
     let cyclicRoutinesEnabled = false;
     let lastCompletedRoutineId: number | null = null;
     let lastCompletedRoutineName: string | null = null;
@@ -64,7 +66,7 @@ router.get('/status', async (req: Request, res: Response) => {
 
     if (checkedUserId && !isNaN(checkedUserId)) {
       const { rows } = await pool.query(
-        `SELECT id, is_active, ui_theme, theme_mode, user_type,
+        `SELECT id, is_active, ui_theme, theme_mode, user_type, avatar_url, mobile_session_active,
                 cyclic_routines_enabled, last_completed_routine_id, last_completed_routine_name
          FROM users WHERE id = $1 AND deleted_at IS NULL;`,
         [checkedUserId]
@@ -76,6 +78,8 @@ router.get('/status', async (req: Request, res: Response) => {
         uiTheme = rows[0].ui_theme || 'default';
         themeMode = rows[0].theme_mode || 'dark';
         userType = rows[0].user_type || 'atleta';
+        avatarUrl = rows[0].avatar_url || null;
+        mobileSessionActive = rows[0].mobile_session_active !== false;
         cyclicRoutinesEnabled = Boolean(rows[0].cyclic_routines_enabled);
         lastCompletedRoutineId = rows[0].last_completed_routine_id ?? null;
         lastCompletedRoutineName = rows[0].last_completed_routine_name ?? null;
@@ -107,6 +111,8 @@ router.get('/status', async (req: Request, res: Response) => {
         themeMode,
         userType,
         isDeveloper: userType === 'desarrollador',
+        avatarUrl,
+        mobileSessionActive,
         appConnectionMode,
         cyclicRoutinesEnabled,
         lastCompletedRoutineId,

@@ -9,6 +9,18 @@ interface KynectiaApiService {
     @POST("auth/login")
     suspend fun login(@Body body: LoginRequest): ApiResponse<LoginResponseData>
 
+    @GET("auth/google-config")
+    suspend fun getGoogleConfig(): ApiResponse<GoogleConfigData>
+
+    @POST("auth/google")
+    suspend fun loginWithGoogle(@Body body: GoogleLoginRequest): ApiResponse<LoginResponseData>
+
+    @PUT("auth/onboarding")
+    suspend fun saveOnboarding(@Body body: OnboardingRequest): ApiResponse<UserProfile>
+
+    @POST("auth/mobile-logout")
+    suspend fun mobileLogout(): ApiResponse<JsonElement?>
+
     @GET("auth/me")
     suspend fun getProfile(): ApiResponse<UserProfile>
 

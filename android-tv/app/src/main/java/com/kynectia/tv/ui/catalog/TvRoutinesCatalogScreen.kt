@@ -62,6 +62,7 @@ import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvDisplayOrientation
 import com.kynectia.tv.ui.common.TvBrandLogo
+import com.kynectia.tv.ui.common.TvUserAvatar
 import com.kynectia.tv.ui.workout.CristalVideoFramingControlPad
 import com.kynectia.tv.ui.workout.TvRemoteActionButton
 import com.kynectia.tv.utils.TvVideoThumbnailManager
@@ -830,23 +831,25 @@ private fun TvRoutinesCatalogVerticalContent(
                 else -> CianTech
             }
             val accountLabel = lastConnectedAccount ?: if (isPaired) "Cuenta vinculada" else "Modo local"
+            val userAvatarUrl by TvTrainingRepository.userAvatarUrl.collectAsState()
+            LaunchedEffect(Unit) { TvTrainingRepository.hydrateCachedAvatar() }
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = DarkSurfaceVariant,
                 border = BorderStroke(1.dp, statusDotColor.copy(alpha = 0.55f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(statusDotColor)
+                    TvUserAvatar(
+                        avatarUrl = if (isPaired) userAvatarUrl else null,
+                        name = accountLabel,
+                        statusColor = statusDotColor,
+                        size = 26.dp
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
                     Text(
                         text = accountLabel,
                         fontSize = 11.sp,
@@ -854,7 +857,7 @@ private fun TvRoutinesCatalogVerticalContent(
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 140.dp)
+                        modifier = Modifier.widthIn(max = 135.dp)
                     )
                     if (isPaired) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1710,23 +1713,25 @@ private fun TvRoutinesCatalogHorizontalContent(
                     isOffline -> "SIN CONEXIÓN"
                     else -> "VINCULADA"
                 }
+                val userAvatarUrlH by TvTrainingRepository.userAvatarUrl.collectAsState()
+                LaunchedEffect(Unit) { TvTrainingRepository.hydrateCachedAvatar() }
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(999.dp),
                     color = statusBg,
                     border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(statusColor)
+                        TvUserAvatar(
+                            avatarUrl = if (isPaired) userAvatarUrlH else null,
+                            name = lastConnectedAccount ?: "Atleta",
+                            statusColor = statusColor,
+                            size = 28.dp
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = statusLabel,
                             fontSize = 10.sp,
@@ -1743,13 +1748,6 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 .background(DarkBorder)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            Icons.Default.Person,
-                            contentDescription = null,
-                            tint = CianTech,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = lastConnectedAccount ?: "Atleta",
                             fontSize = 11.sp,

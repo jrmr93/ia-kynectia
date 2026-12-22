@@ -396,11 +396,17 @@ object TvMusicControlManager {
         val shouldStartPlayback = forceResumeEvenIfPaused || wasPlaying
 
         if (savedTarget != null) {
-            _controlTarget.value = savedTarget
+            _controlTarget.value =
+                if (savedTarget == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.isDeveloperAccount.value) {
+                    TvMusicControlTarget.AUTO
+                } else {
+                    savedTarget
+                }
         }
 
-        val shouldResumeSpotifyApi = savedTarget == TvMusicControlTarget.SPOTIFY_API ||
-            (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == TvMusicControlTarget.AUTO))
+        val shouldResumeSpotifyApi = TvTrainingRepository.isDeveloperAccount.value &&
+            (savedTarget == TvMusicControlTarget.SPOTIFY_API ||
+                (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == TvMusicControlTarget.AUTO)))
 
         // En encendido normal o instantáneo el Wi-Fi y los parlantes pueden tardar hasta ~35s en reconectar:
         // hacemos reintentos progresivos + hook inmediato al volver la red (ConnectivityManager).
@@ -417,7 +423,7 @@ object TvMusicControlManager {
                 delay(retryDelaysMs[attemptIdx])
                 if (!_autoResumeEnabled.value) return@launch
 
-                if (shouldResumeSpotifyApi && !TvTrainingRepository.isLocalOnlyMode.value) {
+                if (shouldResumeSpotifyApi && TvTrainingRepository.isDeveloperAccount.value && !TvTrainingRepository.isLocalOnlyMode.value) {
                     _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
                     val uid = resolveCurrentUserId()
                     try {
@@ -601,6 +607,14 @@ object TvMusicControlManager {
 
     private fun pollSpotifyConnectIfNeeded(force: Boolean = false, preferFast: Boolean = false) {
         if (TvTrainingRepository.isLocalOnlyMode.value) return
+        if (!TvTrainingRepository.isDeveloperAccount.value) {
+            spotifyConnectState = null
+            _spotifyDevices.value = emptyList()
+            if (_controlTarget.value == TvMusicControlTarget.SPOTIFY_API) {
+                _controlTarget.value = TvMusicControlTarget.AUTO
+            }
+            return
+        }
         if (spotifyPollInFlight) return
         val now = System.currentTimeMillis()
         val prev = spotifyConnectState
@@ -639,9 +653,15 @@ object TvMusicControlManager {
     )
 
     fun setControlTarget(target: TvMusicControlTarget) {
-        _controlTarget.value = target
-        persistPlaybackSnapshot(target = target)
-        if (target == TvMusicControlTarget.SPOTIFY_API) {
+        val effectiveTarget =
+            if (target == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.isDeveloperAccount.value) {
+                TvMusicControlTarget.AUTO
+            } else {
+                target
+            }
+        _controlTarget.value = effectiveTarget
+        persistPlaybackSnapshot(target = effectiveTarget)
+        if (effectiveTarget == TvMusicControlTarget.SPOTIFY_API) {
             pollSpotifyConnectIfNeeded(force = true, preferFast = true)
             refreshSpotifyDevices()
         }
@@ -652,7 +672,11 @@ object TvMusicControlManager {
     }
 
     fun refreshSpotifyDevices() {
-        if (TvTrainingRepository.isLocalOnlyMode.value) return
+        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.isDeveloperAccount.value) {
+            _spotifyDevices.value = emptyList()
+            _isLoadingSpotifyDevices.value = false
+            return
+        }
         val uid = resolveCurrentUserId()
         _isLoadingSpotifyDevices.value = true
         scope.launch {
@@ -669,7 +693,7 @@ object TvMusicControlManager {
     }
 
     fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
-        if (TvTrainingRepository.isLocalOnlyMode.value || device.id.isBlank()) return
+        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
         val uid = resolveCurrentUserId()
         _spotifyStatusMessage.value = "Cambiando a ${device.name}..."
         scope.launch {
@@ -832,6 +856,9 @@ object TvMusicControlManager {
     }
 
     fun isSpotifyApiControlActive(): Boolean {
+        if (!TvTrainingRepository.isDeveloperAccount.value) {
+            return false
+        }
         if (_controlTarget.value == TvMusicControlTarget.TV || _controlTarget.value == TvMusicControlTarget.MOBILE) {
             return false
         }

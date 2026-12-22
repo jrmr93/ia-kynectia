@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Login : NavKey
 
+@Serializable data class Onboarding(val isEditing: Boolean = false) : NavKey
+
 @Serializable data object Main : NavKey
 
 @Serializable data class Player(val routineId: Int) : NavKey

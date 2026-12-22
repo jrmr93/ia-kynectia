@@ -21,6 +21,7 @@ import com.kynectia.app.data.model.WorkoutSummaryResult
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.ui.auth.LoginScreen
+import com.kynectia.app.ui.auth.OnboardingScreen
 import com.kynectia.app.ui.common.MobileUserDeactivatedOverlay
 import com.kynectia.app.ui.common.OfflineModeIndicator
 import com.kynectia.app.ui.main.MainScreen
@@ -35,7 +36,13 @@ fun MainNavigation() {
     val repository = remember { TrainingRepository(context) }
     val sessionManager = remember { repository.getSessionManager() }
 
-    val initialDestination = if (sessionManager.isLoggedIn) Main else Login
+    val initialDestination = if (!sessionManager.isLoggedIn) {
+        Login
+    } else {
+        val prof = sessionManager.getUserProfile()
+        val isDev = sessionManager.isDeveloper || prof.isDeveloper || prof.userType.equals("desarrollador", ignoreCase = true)
+        if (!isDev && !prof.onboardingCompleted) Onboarding(isEditing = false) else Main
+    }
     val backStack = rememberNavBackStack(initialDestination)
 
     val isOffline by TrainingRepository.isOfflineOrFallback.collectAsState()
@@ -69,11 +76,15 @@ fun MainNavigation() {
                 entry<Login> {
                     LoginScreen(
                         repository = repository,
-                        onLoginSuccess = {
+                        onLoginSuccess = { needsOnboarding ->
                             while (backStack.isNotEmpty()) {
                                 backStack.removeLastOrNull()
                             }
-                            backStack.add(Main)
+                            if (needsOnboarding) {
+                                backStack.add(Onboarding(isEditing = false))
+                            } else {
+                                backStack.add(Main)
+                            }
                         },
                         onContinueOffline = {
                             TrainingRepository.setOfflineMode(true)
@@ -82,6 +93,24 @@ fun MainNavigation() {
                             }
                             backStack.add(Main)
                         }
+                    )
+                }
+
+                entry<Onboarding> { key ->
+                    OnboardingScreen(
+                        repository = repository,
+                        isEditing = key.isEditing,
+                        onCompleted = {
+                            if (key.isEditing) {
+                                backStack.removeLastOrNull()
+                            } else {
+                                while (backStack.isNotEmpty()) {
+                                    backStack.removeLastOrNull()
+                                }
+                                backStack.add(Main)
+                            }
+                        },
+                        onBack = if (key.isEditing) { { backStack.removeLastOrNull() } } else null
                     )
                 }
 

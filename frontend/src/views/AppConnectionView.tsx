@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Wifi, RefreshCw, CheckCircle2, Smartphone, Tv } from 'lucide-react';
+import { Globe, Wifi, RefreshCw, CheckCircle2, Smartphone, Tv, ShieldCheck, Save } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useToast } from '../context/ToastContext';
 
@@ -9,17 +9,51 @@ export const AppConnectionView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingConnMode, setSavingConnMode] = useState(false);
 
+  const [googleWebClientId, setGoogleWebClientId] = useState('');
+  const [googleConfigured, setGoogleConfigured] = useState(false);
+  const [savingGoogle, setSavingGoogle] = useState(false);
+
   const loadConnectionMode = async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<{ mode: 'internet' | 'lan' }>('/sync/connection-mode');
+      const [res, gRes] = await Promise.all([
+        apiRequest<{ mode: 'internet' | 'lan' }>('/sync/connection-mode'),
+        apiRequest<{ configured: boolean; webClientId: string }>('/auth/google-config'),
+      ]);
       if (res?.data?.mode === 'lan' || res?.data?.mode === 'internet') {
         setAppConnectionMode(res.data.mode);
       }
+      if (gRes?.data) {
+        setGoogleWebClientId(gRes.data.webClientId || '');
+        setGoogleConfigured(Boolean(gRes.data.configured));
+      }
     } catch (err: any) {
-      showToast('error', err.message || 'No se pudo consultar el modo de conexión actual.');
+      showToast('error', err.message || 'No se pudo consultar la configuración actual.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveGoogleClientId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingGoogle(true);
+    try {
+      const res = await apiRequest<{ configured: boolean; webClientId: string }>('/auth/google-config', {
+        method: 'PUT',
+        body: { webClientId: googleWebClientId.trim() },
+      });
+      setGoogleWebClientId(res.data.webClientId || '');
+      setGoogleConfigured(Boolean(res.data.configured));
+      showToast(
+        'success',
+        res.data.configured
+          ? 'Client ID Web de Google guardado. La app móvil ya puede iniciar sesión con Google.'
+          : 'Client ID Web de Google limpiado.'
+      );
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo guardar el Client ID Web de Google.');
+    } finally {
+      setSavingGoogle(false);
     }
   };
 
@@ -185,6 +219,56 @@ export const AppConnectionView: React.FC = () => {
         <span>
           Los cambios se aplican en tiempo real a través del canal de sincronización en PostgreSQL (`app_settings.app_connection_mode`).
         </span>
+      </div>
+
+      {/* Configuración de Google Sign-In (Client ID Web) */}
+      <div
+        className="card"
+        style={{
+          marginTop: '20px',
+          padding: '20px 24px',
+          border: googleConfigured
+            ? '1px solid rgba(16, 185, 129, 0.4)'
+            : '1px solid rgba(56, 189, 248, 0.35)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <ShieldCheck size={22} color={googleConfigured ? '#10b981' : '#38bdf8'} />
+            <div>
+              <h4 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700, color: '#ffffff' }}>
+                Registro e Inicio de Sesión con Google (Atletas)
+              </h4>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                OAuth Client ID de tipo <strong>Web</strong> de Google Cloud Console (la app móvil lo obtiene automáticamente).
+              </p>
+            </div>
+          </div>
+          <span className={`badge ${googleConfigured ? 'badge-success' : 'badge-warning'}`}>
+            {googleConfigured ? 'Configurado' : 'Pendiente de configurar'}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveGoogleClientId} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            type="text"
+            className="form-input"
+            style={{ flex: '1 1 320px' }}
+            placeholder="Ej. 1234567890-abcdef.apps.googleusercontent.com"
+            value={googleWebClientId}
+            onChange={(e) => setGoogleWebClientId(e.target.value)}
+            disabled={loading || savingGoogle}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={loading || savingGoogle}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 14px' }}
+          >
+            {savingGoogle ? <RefreshCw size={14} className="spin-animation" /> : <Save size={14} />}
+            <span>{savingGoogle ? 'Guardando...' : 'Guardar Client ID'}</span>
+          </button>
+        </form>
       </div>
     </div>
   );

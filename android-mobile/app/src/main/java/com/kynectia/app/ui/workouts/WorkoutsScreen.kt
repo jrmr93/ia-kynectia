@@ -30,6 +30,7 @@ import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
+import com.kynectia.app.ui.common.UserAvatar
 import com.kynectia.app.ui.tv.TvCastDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -344,6 +345,17 @@ fun WorkoutsScreen(
                     IconButton(onClick = { viewModel.loadRoutines() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Recargar", tint = TextPrimary)
                     }
+
+                    val currentProfile = remember(subscription) {
+                        com.kynectia.app.data.api.SessionManager.getInstance(context).getUserProfile()
+                    }
+                    UserAvatar(
+                        avatarUrl = currentProfile.avatarUrl,
+                        fullName = currentProfile.fullName,
+                        size = 28.dp,
+                        borderWidth = 1.5.dp,
+                        modifier = Modifier.padding(end = 10.dp)
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
             )

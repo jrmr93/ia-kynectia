@@ -22,6 +22,7 @@ import com.kynectia.app.data.model.SpotifyControlRequest
 import com.kynectia.app.data.model.SpotifyDeviceItem
 import com.kynectia.app.data.model.SpotifyNowPlayingData
 import com.kynectia.app.data.model.SpotifyTransferRequest
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.model.TvMediaNowPlayingPayload
 import com.kynectia.app.data.tv.TvCastManager
 import kotlinx.coroutines.CoroutineScope
@@ -164,16 +165,21 @@ object MusicControlManager {
 
     fun setControlTarget(context: Context, target: MusicControlTarget) {
         ensurePrefs(context)
-        _controlTarget.value = target
-        persistPlaybackSnapshot(target = target)
+        val effectiveTarget = if (target == MusicControlTarget.SPOTIFY_API && !TrainingRepository.isDeveloperAccount.value) {
+            MusicControlTarget.AUTO
+        } else {
+            target
+        }
+        _controlTarget.value = effectiveTarget
+        persistPlaybackSnapshot(target = effectiveTarget)
         _state.value = _state.value.copy(
-            manualTargetTv = when (target) {
+            manualTargetTv = when (effectiveTarget) {
                 MusicControlTarget.TV -> true
                 MusicControlTarget.MOBILE -> false
                 else -> null
             }
         )
-        if (target == MusicControlTarget.SPOTIFY_API) {
+        if (effectiveTarget == MusicControlTarget.SPOTIFY_API) {
             pollSpotifyConnectIfNeeded(context, force = true, preferFast = true)
             refreshSpotifyDevices(context)
         }
@@ -197,6 +203,14 @@ object MusicControlManager {
     }
 
     private fun pollSpotifyConnectIfNeeded(context: Context, force: Boolean = false, preferFast: Boolean = false) {
+        if (!TrainingRepository.isDeveloperAccount.value) {
+            spotifyConnectState = null
+            _spotifyDevices.value = emptyList()
+            if (_controlTarget.value == MusicControlTarget.SPOTIFY_API) {
+                _controlTarget.value = MusicControlTarget.AUTO
+            }
+            return
+        }
         if (spotifyPollInFlight) return
         val now = System.currentTimeMillis()
         val prev = spotifyConnectState
@@ -226,6 +240,11 @@ object MusicControlManager {
     }
 
     fun refreshSpotifyDevices(context: Context) {
+        if (!TrainingRepository.isDeveloperAccount.value) {
+            _spotifyDevices.value = emptyList()
+            _isLoadingSpotifyDevices.value = false
+            return
+        }
         val appCtx = context.applicationContext
         val uid = resolveUserId(appCtx)
         _isLoadingSpotifyDevices.value = true
@@ -243,7 +262,7 @@ object MusicControlManager {
     }
 
     fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
-        if (device.id.isBlank()) return
+        if (!TrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
         val appCtx = context.applicationContext
         val uid = resolveUserId(appCtx)
         _spotifyStatusMessage.value = "Cambiando a ${device.name}..."

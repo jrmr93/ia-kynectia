@@ -184,6 +184,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     init {
         TvApiClient.init(application.applicationContext)
         TvSessionStorage.init(application.applicationContext)
+        TvTrainingRepository.hydrateCachedAvatar()
         TvOfflineCacheStorage.init(application.applicationContext)
         TvLocalMediaCache.init(application.applicationContext)
         TvThemeManager.init(application.applicationContext)
@@ -218,6 +219,16 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             selectedRoutine = nextSelected
                         )
                     }
+                }
+            }
+        }
+        // Cerrar sesión automáticamente si el usuario cerró sesión desde la app móvil vinculada
+        // (tanto en tiempo real como al volver a encender la app de la TV).
+        viewModelScope.launch {
+            TvTrainingRepository.forceRemoteSignOut.collect { shouldSignOut ->
+                if (shouldSignOut) {
+                    TvTrainingRepository.consumeForceRemoteSignOut()
+                    signOut()
                 }
             }
         }
@@ -2121,6 +2132,19 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             TvTrainingRepository.setLocalOnlyMode(false)
                             _isUserDeactivated.value = !status.isPairedUserActive
                             status.subscription?.let { TvTrainingRepository.updateUserSubscription(it) }
+                            val prevIsDev = TvTrainingRepository.isDeveloperAccount.value
+                            val nextIsDev = status.pairedAthleteIsDeveloper ||
+                                status.pairedAthleteUserType.equals("desarrollador", ignoreCase = true)
+                            TvTrainingRepository.applyRemoteAccountMeta(
+                                isDeveloper = nextIsDev,
+                                avatarUrl = status.pairedAthleteAvatarUrl
+                            )
+                            if (nextIsDev && !prevIsDev) {
+                                TvMusicControlManager.setControlTarget(
+                                    com.kynectia.tv.music.TvMusicControlTarget.AUTO
+                                )
+                                TvMusicControlManager.refreshState(getApplication())
+                            }
                             applyRemoteActiveSession(status.activeSession)
                             val remoteMyIds = status.myRoutineIds
                             if (remoteMyIds != null && remoteMyIds != TvTrainingRepository.myRoutinesState.value.routineIds) {
@@ -2205,6 +2229,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             if (wasLinked) {
                                 // Conservar los datos locales (rutinas, ejercicios, videos e historial) para Modo Local
                                 TvSessionStorage.clearSession()
+                                TvTrainingRepository.clearUserAvatar()
+                                TvTrainingRepository.resetDeveloperFlag()
                                 isStandaloneWorkout = false
                                 standaloneTickerJob?.cancel()
                                 standaloneRestJob?.cancel()
@@ -2351,6 +2377,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         TvSessionStorage.clearSession()
+        TvTrainingRepository.clearUserAvatar()
+        TvTrainingRepository.resetDeveloperFlag()
         currentSessionId = null
         sseJob?.cancel()
         pollingJob?.cancel()

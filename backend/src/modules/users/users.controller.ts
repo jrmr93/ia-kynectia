@@ -5,11 +5,14 @@ import { sendSuccess, parseIdParam } from '../../utils/response';
 export class UsersController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { search, isActive, fitnessGoal, page, limit } = req.query;
+      const { search, isActive, fitnessGoal, authProvider, userType, onboardingCompleted, page, limit } = req.query;
       const result = await UsersService.list({
         search: search as string,
         isActive: isActive !== undefined ? isActive === 'true' : undefined,
         fitnessGoal: fitnessGoal as string,
+        authProvider: authProvider as string,
+        userType: userType as string,
+        onboardingCompleted: onboardingCompleted !== undefined ? onboardingCompleted === 'true' : undefined,
         page: page ? parseInt(page as string, 10) : 1,
         limit: limit ? parseInt(limit as string, 10) : 10,
       });
@@ -32,7 +35,7 @@ export class UsersController {
   static async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = await UsersService.create(req.body, req.admin?.id, req.admin?.email);
-      sendSuccess(res, user, 'Usuario registrado con éxito.', 201);
+      sendSuccess(res, user, 'Usuario desarrollador registrado con éxito.', 201);
     } catch (error) {
       next(error);
     }

@@ -545,6 +545,20 @@ export class TvService {
     return false;
   }
 
+  static disconnectAllForUser(userId: number): number {
+    if (!Number.isFinite(userId) || userId <= 0) return 0;
+    loadSessionsFromDisk();
+    let count = 0;
+    for (const [sid, session] of tvSessions.entries()) {
+      if (session.isPaired && session.pairedAthleteId === userId) {
+        if (this.disconnect(sid)) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
   static resetWorkout(sessionId: string): boolean {
     const session = this.getSession(sessionId);
     if (!session) return false;
@@ -1247,16 +1261,26 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   let myRoutineIds: number[] | null = null;
   let accountUiTheme: string = session.uiTheme || 'default';
   let accountThemeMode: string | null = session.themeMode || null;
+  let accountAvatarUrl: string | null = null;
+  let accountUserType: string = 'atleta';
+  let accountIsDeveloper = false;
   if (session.pairedAthleteId) {
     const { rows: uRows } = await pool.query(
-      'SELECT id, is_active, ui_theme, theme_mode FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      'SELECT id, is_active, ui_theme, theme_mode, mobile_session_active, avatar_url, user_type FROM users WHERE id = $1 AND deleted_at IS NULL;',
       [session.pairedAthleteId]
     );
     if (uRows.length === 0 || uRows[0].is_active === false) {
       isPairedUserActive = false;
+    } else if (session.isPaired && uRows[0].mobile_session_active === false) {
+      // Si el usuario cerró sesión en la app móvil mientras la TV estaba apagada o sin SSE,
+      // cerrar y desvincular automáticamente la sesión de la TV al volver a consultar.
+      TvService.disconnect(session.sessionId);
     } else {
       accountUiTheme = uRows[0].ui_theme || 'default';
       accountThemeMode = uRows[0].theme_mode || accountThemeMode;
+      accountAvatarUrl = uRows[0].avatar_url || null;
+      accountUserType = uRows[0].user_type || 'atleta';
+      accountIsDeveloper = accountUserType === 'desarrollador';
       session.uiTheme = accountUiTheme;
       if (accountThemeMode === 'light' || accountThemeMode === 'dark') {
         session.themeMode = accountThemeMode;
@@ -1307,6 +1331,9 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     pairedAthleteName: session.pairedAthleteName,
     pairedAthleteEmail: session.pairedAthleteEmail,
     pairedAthleteId: session.pairedAthleteId,
+    pairedAthleteAvatarUrl: session.isPaired ? accountAvatarUrl : null,
+    pairedAthleteUserType: session.isPaired ? accountUserType : 'atleta',
+    pairedAthleteIsDeveloper: session.isPaired ? accountIsDeveloper : false,
     isPairedUserActive,
     subscription,
     activeSession,

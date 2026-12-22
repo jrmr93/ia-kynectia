@@ -20,6 +20,8 @@ object TvSessionStorage {
     private const val KEY_IS_PAIRED = "saved_is_paired"
     private const val KEY_ATHLETE_NAME = "saved_athlete_name"
     private const val KEY_ATHLETE_ID = "saved_athlete_id"
+    private const val KEY_ATHLETE_AVATAR_URL = "saved_athlete_avatar_url"
+    private const val KEY_ATHLETE_IS_DEV = "saved_athlete_is_developer"
     private const val KEY_DISPLAY_MODE = "saved_display_mode"
     private const val KEY_ORIENTATION_MODE = "saved_orientation_mode"
     private const val KEY_LAST_LIVE_WORKOUT_JSON = "saved_last_live_workout_json"
@@ -115,6 +117,27 @@ object TvSessionStorage {
 
     fun getOrientationMode(): String? {
         return prefs?.getString(KEY_ORIENTATION_MODE, null)
+    }
+
+    fun saveAthleteAvatarUrl(url: String?) {
+        val editor = prefs?.edit() ?: return
+        if (url.isNullOrBlank()) {
+            editor.remove(KEY_ATHLETE_AVATAR_URL).apply()
+        } else {
+            editor.putString(KEY_ATHLETE_AVATAR_URL, url.trim()).apply()
+        }
+    }
+
+    fun getAthleteAvatarUrl(): String? {
+        return prefs?.getString(KEY_ATHLETE_AVATAR_URL, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun saveAthleteIsDeveloper(isDeveloper: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_ATHLETE_IS_DEV, isDeveloper)?.apply()
+    }
+
+    fun getAthleteIsDeveloper(): Boolean {
+        return prefs?.getBoolean(KEY_ATHLETE_IS_DEV, false) ?: false
     }
 
     fun saveLastLiveWorkoutSnapshot(state: TvLiveWorkoutState?) {

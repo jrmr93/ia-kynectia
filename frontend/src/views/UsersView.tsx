@@ -16,7 +16,90 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  CheckCircle2,
+  Clock,
+  Activity,
 } from 'lucide-react';
+
+const GOAL_LABELS: Record<string, string> = {
+  hypertrophy: 'Hipertrofia Muscular',
+  strength: 'Fuerza y Potencia',
+  fat_loss: 'Pérdida de Grasa',
+  endurance: 'Resistencia Cardiovascular',
+  mobility: 'Movilidad y Salud',
+  toning: 'Tonificación y Salud',
+};
+
+const LEVEL_LABELS: Record<string, string> = {
+  beginner: 'Principiante',
+  intermediate: 'Intermedio',
+  advanced: 'Avanzado',
+};
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  sedentary: 'Sedentario',
+  light: 'Ligero',
+  moderate: 'Moderado',
+  high: 'Alto',
+};
+
+const LOCATION_LABELS: Record<string, string> = {
+  gym: 'Gimnasio',
+  home: 'Casa',
+  outdoor: 'Aire libre',
+  mixed: 'Mixto',
+};
+
+const GENDER_LABELS: Record<string, string> = {
+  male: 'Masculino',
+  female: 'Femenino',
+  other: 'Otro',
+  unspecified: 'No especificado',
+};
+
+function calcAge(birthDate?: string): number | null {
+  if (!birthDate) return null;
+  const d = new Date(birthDate);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1;
+  return age >= 0 && age < 120 ? age : null;
+}
+
+function calcImc(heightCm?: number, weightKg?: number): { value: string; label: string } | null {
+  const h = Number(heightCm);
+  const w = Number(weightKg);
+  if (!h || !w || h <= 0 || w <= 0) return null;
+  const hm = h / 100;
+  const imc = w / (hm * hm);
+  const label =
+    imc < 18.5 ? 'Bajo peso' : imc < 25 ? 'Normal' : imc < 30 ? 'Sobrepeso' : 'Obesidad';
+  return { value: imc.toFixed(1), label };
+}
+
+function renderProviderBadge(u: User) {
+  if (u.auth_provider === 'google') {
+    return (
+      <span className="badge badge-info" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
+        Google
+      </span>
+    );
+  }
+  if (u.auth_provider === 'both') {
+    return (
+      <span className="badge badge-success" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
+        Google + Manual
+      </span>
+    );
+  }
+  return (
+    <span className="badge" style={{ fontSize: '0.68rem', padding: '2px 7px', background: 'rgba(255,255,255,0.08)', color: 'var(--text-secondary)' }}>
+      Manual Web
+    </span>
+  );
+}
 
 export const UsersView: React.FC = () => {
   const { showToast } = useToast();
@@ -25,6 +108,8 @@ export const UsersView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [isActiveFilter, setIsActiveFilter] = useState<string>('all');
+  const [providerFilter, setProviderFilter] = useState<string>('all');
+  const [onboardingFilter, setOnboardingFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -45,8 +130,16 @@ export const UsersView: React.FC = () => {
     gender: 'unspecified',
     heightCm: '',
     weightKg: '',
+    targetWeightKg: '',
     fitnessGoal: 'hypertrophy',
-    userType: 'atleta' as 'atleta' | 'desarrollador',
+    fitnessLevel: 'intermediate' as '' | 'beginner' | 'intermediate' | 'advanced',
+    activityLevel: 'moderate' as '' | 'sedentary' | 'light' | 'moderate' | 'high',
+    trainingDaysPerWeek: '',
+    preferredSessionMinutes: '',
+    trainingLocation: 'gym' as '' | 'gym' | 'home' | 'outdoor' | 'mixed',
+    injuriesNotes: '',
+    healthNotes: '',
+    userType: 'desarrollador' as 'atleta' | 'desarrollador',
     isActive: true,
   });
 
@@ -56,6 +149,8 @@ export const UsersView: React.FC = () => {
       const params: any = { page, limit: 8 };
       if (search) params.search = search;
       if (isActiveFilter !== 'all') params.isActive = isActiveFilter === 'active';
+      if (providerFilter !== 'all') params.authProvider = providerFilter;
+      if (onboardingFilter !== 'all') params.onboardingCompleted = onboardingFilter === 'complete';
 
       const res = await apiRequest<User[]>('/users', { params });
       setUsers(res.data);
@@ -68,7 +163,7 @@ export const UsersView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, search, isActiveFilter, showToast]);
+  }, [page, search, isActiveFilter, providerFilter, onboardingFilter, showToast]);
 
   useEffect(() => {
     fetchUsers();
@@ -83,8 +178,16 @@ export const UsersView: React.FC = () => {
       gender: 'unspecified',
       heightCm: '',
       weightKg: '',
+      targetWeightKg: '',
       fitnessGoal: 'hypertrophy',
-      userType: 'atleta',
+      fitnessLevel: 'intermediate',
+      activityLevel: 'moderate',
+      trainingDaysPerWeek: '4',
+      preferredSessionMinutes: '60',
+      trainingLocation: 'gym',
+      injuriesNotes: '',
+      healthNotes: '',
+      userType: 'desarrollador',
       isActive: true,
     });
     setIsCreateOpen(true);
@@ -100,7 +203,15 @@ export const UsersView: React.FC = () => {
       gender: user.gender || 'unspecified',
       heightCm: user.height_cm ? String(user.height_cm) : '',
       weightKg: user.weight_kg ? String(user.weight_kg) : '',
+      targetWeightKg: user.target_weight_kg ? String(user.target_weight_kg) : '',
       fitnessGoal: user.fitness_goal || 'hypertrophy',
+      fitnessLevel: user.fitness_level || '',
+      activityLevel: user.activity_level || '',
+      trainingDaysPerWeek: user.training_days_per_week ? String(user.training_days_per_week) : '',
+      preferredSessionMinutes: user.preferred_session_minutes ? String(user.preferred_session_minutes) : '',
+      trainingLocation: user.training_location || '',
+      injuriesNotes: user.injuries_notes || '',
+      healthNotes: user.health_notes || '',
       userType: user.user_type === 'desarrollador' ? 'desarrollador' : 'atleta',
       isActive: user.is_active,
     });
@@ -126,11 +237,19 @@ export const UsersView: React.FC = () => {
         birthDate: formData.birthDate || undefined,
         gender: formData.gender,
         fitnessGoal: formData.fitnessGoal,
-        userType: formData.userType,
+        userType: editingUser ? formData.userType : 'desarrollador',
         isActive: formData.isActive,
+        injuriesNotes: formData.injuriesNotes.trim() || null,
+        healthNotes: formData.healthNotes.trim() || null,
       };
       if (formData.heightCm) payload.heightCm = parseFloat(formData.heightCm);
       if (formData.weightKg) payload.weightKg = parseFloat(formData.weightKg);
+      if (formData.targetWeightKg) payload.targetWeightKg = parseFloat(formData.targetWeightKg);
+      if (formData.fitnessLevel) payload.fitnessLevel = formData.fitnessLevel;
+      if (formData.activityLevel) payload.activityLevel = formData.activityLevel;
+      if (formData.trainingDaysPerWeek) payload.trainingDaysPerWeek = parseInt(formData.trainingDaysPerWeek, 10);
+      if (formData.preferredSessionMinutes) payload.preferredSessionMinutes = parseInt(formData.preferredSessionMinutes, 10);
+      if (formData.trainingLocation) payload.trainingLocation = formData.trainingLocation;
 
       if (editingUser) {
         await apiRequest(`/users/${editingUser.id}`, { method: 'PUT', body: payload });
@@ -138,7 +257,7 @@ export const UsersView: React.FC = () => {
         setEditingUser(null);
       } else {
         await apiRequest('/users', { method: 'POST', body: payload });
-        showToast('success', 'Usuario creado exitosamente.');
+        showToast('success', 'Usuario desarrollador creado exitosamente.');
         setIsCreateOpen(false);
       }
       fetchUsers();
@@ -179,19 +298,22 @@ export const UsersView: React.FC = () => {
     }
   };
 
+  const detailImc = detailUser ? calcImc(detailUser.height_cm, detailUser.weight_kg) : null;
+  const detailAge = detailUser ? calcAge(detailUser.birth_date) : null;
+
   return (
     <div className="page-container">
       {/* Header de Sección */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Gestión de Usuarios</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Control de cuentas, objetivos físicos, perfiles y suscripciones vigentes ({totalCount} registros).
+            Atletas registrados con Google desde la app móvil, desarrolladores creados en web y sus perfiles físicos ({totalCount} registros).
           </p>
         </div>
         <button onClick={handleOpenCreate} className="btn btn-primary">
           <Plus size={18} />
-          <span>Nuevo Usuario</span>
+          <span>Nuevo Desarrollador</span>
         </button>
       </div>
 
@@ -211,7 +333,35 @@ export const UsersView: React.FC = () => {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            className="form-select"
+            value={providerFilter}
+            onChange={(e) => {
+              setProviderFilter(e.target.value);
+              setPage(1);
+            }}
+            style={{ width: '150px' }}
+          >
+            <option value="all">Todo acceso</option>
+            <option value="google">Solo Google</option>
+            <option value="manual">Manual Web</option>
+          </select>
+
+          <select
+            className="form-select"
+            value={onboardingFilter}
+            onChange={(e) => {
+              setOnboardingFilter(e.target.value);
+              setPage(1);
+            }}
+            style={{ width: '165px' }}
+          >
+            <option value="all">Todo perfil físico</option>
+            <option value="complete">Perfil completo</option>
+            <option value="pending">Pendiente onboarding</option>
+          </select>
+
           <select
             className="form-select"
             value={isActiveFilter}
@@ -219,9 +369,9 @@ export const UsersView: React.FC = () => {
               setIsActiveFilter(e.target.value);
               setPage(1);
             }}
-            style={{ width: '160px' }}
+            style={{ width: '145px' }}
           >
-            <option value="all">Todos los estados</option>
+            <option value="all">Todo estado</option>
             <option value="active">Solo Activos</option>
             <option value="inactive">Solo Inactivos</option>
           </select>
@@ -238,11 +388,11 @@ export const UsersView: React.FC = () => {
           <thead>
             <tr>
               <th>Usuario</th>
-              <th>Contacto</th>
-              <th>Objetivo</th>
+              <th>Acceso</th>
+              <th>Perfil Físico & Objetivo</th>
               <th>Suscripción</th>
               <th>Estado</th>
-              <th>Registro</th>
+              <th>Último Acceso</th>
               <th style={{ textAlign: 'right' }}>Acciones</th>
             </tr>
           </thead>
@@ -265,43 +415,79 @@ export const UsersView: React.FC = () => {
                 <tr key={u.id}>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div
-                        style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '50%',
-                          background: 'rgba(56, 189, 248, 0.1)',
-                          color: 'var(--accent-cyan)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 700,
-                          fontSize: '0.85rem',
-                        }}
-                      >
-                        {u.full_name[0]?.toUpperCase()}
-                      </div>
+                      {u.avatar_url ? (
+                        <img
+                          src={u.avatar_url}
+                          alt={u.full_name}
+                          referrerPolicy="no-referrer"
+                          style={{
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '50%',
+                            objectFit: 'cover',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '50%',
+                            background: 'rgba(56, 189, 248, 0.1)',
+                            color: 'var(--accent-cyan)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 700,
+                            fontSize: '0.85rem',
+                          }}
+                        >
+                          {u.full_name[0]?.toUpperCase()}
+                        </div>
+                      )}
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <p style={{ fontWeight: 600, color: '#ffffff' }}>{u.full_name}</p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <p style={{ fontWeight: 600, color: '#ffffff', margin: 0 }}>{u.full_name}</p>
                           {u.user_type === 'desarrollador' && (
-                            <span className="badge badge-purple" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
+                            <span className="badge badge-purple" style={{ fontSize: '0.66rem', padding: '2px 7px' }}>
                               Desarrollador
                             </span>
                           )}
                         </div>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>ID: #{u.id}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{u.email}</span>
                       </div>
                     </div>
                   </td>
                   <td>
-                    <p style={{ fontSize: '0.85rem' }}>{u.email}</p>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{u.phone || 'Sin teléfono'}</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      {renderProviderBadge(u)}
+                      <span style={{ fontSize: '0.72rem', color: u.email_verified ? '#10b981' : '#f59e0b' }}>
+                        {u.email_verified ? 'Correo verificado' : 'Sin verificar'}
+                      </span>
+                    </div>
                   </td>
                   <td>
-                    <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
-                      {u.fitness_goal || 'General'}
-                    </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
+                          {GOAL_LABELS[u.fitness_goal || ''] || u.fitness_goal || 'Sin definir'}
+                        </span>
+                        {u.onboarding_completed ? (
+                          <span className="badge badge-success" style={{ fontSize: '0.66rem', padding: '2px 6px' }}>
+                            <CheckCircle2 size={11} /> Completo
+                          </span>
+                        ) : (
+                          <span className="badge badge-warning" style={{ fontSize: '0.66rem', padding: '2px 6px' }}>
+                            <Clock size={11} /> Pendiente
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {u.height_cm ? `${u.height_cm} cm` : '—'} • {u.weight_kg ? `${u.weight_kg} kg` : '—'}
+                        {u.fitness_level ? ` • ${LEVEL_LABELS[u.fitness_level] || u.fitness_level}` : ''}
+                      </span>
+                    </div>
                   </td>
                   <td>
                     {u.active_plan_name ? (
@@ -325,15 +511,17 @@ export const UsersView: React.FC = () => {
                       )}
                     </span>
                   </td>
-                  <td style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                    {new Date(u.created_at).toLocaleDateString()}
+                  <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                    {u.last_login_at
+                      ? new Date(u.last_login_at).toLocaleString()
+                      : new Date(u.created_at).toLocaleDateString()}
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
                       <button
                         onClick={() => handleViewDetail(u)}
                         className="btn btn-secondary btn-sm"
-                        title="Ver ficha técnica y suscripciones"
+                        title="Ver ficha física completa y suscripciones"
                       >
                         <Eye size={14} />
                       </button>
@@ -391,17 +579,34 @@ export const UsersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Crear / Editar */}
+      {/* Modal Crear Desarrollador / Editar Usuario */}
       <Modal
         isOpen={isCreateOpen || editingUser !== null}
         onClose={() => {
           setIsCreateOpen(false);
           setEditingUser(null);
         }}
-        title={editingUser ? `Editar Usuario: ${editingUser.full_name}` : 'Crear Nuevo Usuario Atleta'}
+        title={editingUser ? `Editar Usuario: ${editingUser.full_name}` : 'Crear Usuario Desarrollador'}
+        size="large"
       >
         <form onSubmit={handleSaveUser}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          {!editingUser && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'rgba(56, 189, 248, 0.08)',
+                border: '1px solid rgba(56, 189, 248, 0.3)',
+                color: '#bfeaff',
+                fontSize: '0.8rem',
+                marginBottom: '16px',
+              }}
+            >
+              Desde el panel web solo se crean cuentas de tipo <strong>Desarrollador</strong>. Los usuarios <strong>Atleta</strong> se registran exclusivamente con su cuenta de Google desde la app móvil.
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
             <div className="form-group">
               <label className="form-label">Nombre Completo *</label>
               <input
@@ -410,7 +615,7 @@ export const UsersView: React.FC = () => {
                 required
                 value={formData.fullName}
                 onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                placeholder="Ej. Valeria Rivas"
+                placeholder="Ej. Carlos Mendoza"
               />
             </div>
             <div className="form-group">
@@ -426,7 +631,7 @@ export const UsersView: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px' }}>
             <div className="form-group">
               <label className="form-label">Teléfono</label>
               <input
@@ -446,9 +651,6 @@ export const UsersView: React.FC = () => {
                 onChange={(e) => setFormData({ ...formData, birthDate: e.target.value })}
               />
             </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Género</label>
               <select
@@ -462,6 +664,9 @@ export const UsersView: React.FC = () => {
                 <option value="unspecified">No especificado</option>
               </select>
             </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px' }}>
             <div className="form-group">
               <label className="form-label">Estatura (cm)</label>
               <input
@@ -474,7 +679,7 @@ export const UsersView: React.FC = () => {
               />
             </div>
             <div className="form-group">
-              <label className="form-label">Peso (kg)</label>
+              <label className="form-label">Peso actual (kg)</label>
               <input
                 type="number"
                 step="0.1"
@@ -484,32 +689,113 @@ export const UsersView: React.FC = () => {
                 placeholder="74.5"
               />
             </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 0.9fr', gap: '16px' }}>
             <div className="form-group">
-              <label className="form-label">Objetivo de Fitness</label>
+              <label className="form-label">Peso objetivo (kg)</label>
+              <input
+                type="number"
+                step="0.1"
+                className="form-input"
+                value={formData.targetWeightKg}
+                onChange={(e) => setFormData({ ...formData, targetWeightKg: e.target.value })}
+                placeholder="70.0"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Objetivo</label>
               <select
                 className="form-select"
                 value={formData.fitnessGoal}
                 onChange={(e) => setFormData({ ...formData, fitnessGoal: e.target.value })}
               >
-                <option value="hypertrophy">Hipertrofia Muscular</option>
-                <option value="strength">Fuerza y Potencia</option>
-                <option value="fat_loss">Pérdida de Grasa</option>
-                <option value="endurance">Resistencia Cardiovascular</option>
-                <option value="toning">Tonificación y Salud General</option>
+                <option value="hypertrophy">Hipertrofia</option>
+                <option value="strength">Fuerza</option>
+                <option value="fat_loss">Pérdida de grasa</option>
+                <option value="endurance">Resistencia</option>
+                <option value="mobility">Movilidad</option>
+                <option value="toning">Tonificación</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px' }}>
+            <div className="form-group">
+              <label className="form-label">Nivel Físico</label>
+              <select
+                className="form-select"
+                value={formData.fitnessLevel}
+                onChange={(e) => setFormData({ ...formData, fitnessLevel: e.target.value as any })}
+              >
+                <option value="">Sin especificar</option>
+                <option value="beginner">Principiante</option>
+                <option value="intermediate">Intermedio</option>
+                <option value="advanced">Avanzado</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Actividad Diaria</label>
+              <select
+                className="form-select"
+                value={formData.activityLevel}
+                onChange={(e) => setFormData({ ...formData, activityLevel: e.target.value as any })}
+              >
+                <option value="">Sin especificar</option>
+                <option value="sedentary">Sedentario</option>
+                <option value="light">Ligero</option>
+                <option value="moderate">Moderado</option>
+                <option value="high">Alto</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Días / semana</label>
+              <input
+                type="number"
+                min={1}
+                max={7}
+                className="form-input"
+                value={formData.trainingDaysPerWeek}
+                onChange={(e) => setFormData({ ...formData, trainingDaysPerWeek: e.target.value })}
+                placeholder="4"
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Min / sesión</label>
+              <input
+                type="number"
+                min={10}
+                max={240}
+                className="form-input"
+                value={formData.preferredSessionMinutes}
+                onChange={(e) => setFormData({ ...formData, preferredSessionMinutes: e.target.value })}
+                placeholder="60"
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '14px' }}>
+            <div className="form-group">
+              <label className="form-label">Lugar de Entreno</label>
+              <select
+                className="form-select"
+                value={formData.trainingLocation}
+                onChange={(e) => setFormData({ ...formData, trainingLocation: e.target.value as any })}
+              >
+                <option value="">Sin especificar</option>
+                <option value="gym">Gimnasio</option>
+                <option value="home">Casa</option>
+                <option value="outdoor">Aire libre</option>
+                <option value="mixed">Mixto</option>
               </select>
             </div>
             <div className="form-group">
               <label className="form-label">Tipo de Usuario</label>
               <select
                 className="form-select"
-                value={formData.userType}
+                value={editingUser ? formData.userType : 'desarrollador'}
+                disabled={!editingUser}
                 onChange={(e) => setFormData({ ...formData, userType: e.target.value as 'atleta' | 'desarrollador' })}
               >
-                <option value="atleta">Atleta</option>
-                <option value="desarrollador">Desarrollador (pruebas)</option>
+                <option value="desarrollador">Desarrollador (Web Admin)</option>
+                {editingUser && <option value="atleta">Atleta (Google)</option>}
               </select>
             </div>
             <div className="form-group">
@@ -522,6 +808,29 @@ export const UsersView: React.FC = () => {
                 <option value="true">Activo</option>
                 <option value="false">Inactivo</option>
               </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+            <div className="form-group">
+              <label className="form-label">Lesiones o Limitaciones</label>
+              <textarea
+                className="form-textarea"
+                rows={2}
+                value={formData.injuriesNotes}
+                onChange={(e) => setFormData({ ...formData, injuriesNotes: e.target.value })}
+                placeholder="Ej. Molestia en rodilla izquierda..."
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Notas de Salud</label>
+              <textarea
+                className="form-textarea"
+                rows={2}
+                value={formData.healthNotes}
+                onChange={(e) => setFormData({ ...formData, healthNotes: e.target.value })}
+                placeholder="Ej. Hipertensión controlada, alergias..."
+              />
             </div>
           </div>
 
@@ -538,50 +847,175 @@ export const UsersView: React.FC = () => {
               Cancelar
             </button>
             <button type="submit" className="btn btn-primary" disabled={actionLoading}>
-              {actionLoading ? 'Guardando en BD...' : editingUser ? 'Actualizar Usuario' : 'Registrar Usuario'}
+              {actionLoading ? 'Guardando en BD...' : editingUser ? 'Actualizar Usuario' : 'Crear Desarrollador'}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Modal Ver Detalle */}
+      {/* Modal Ver Detalle Completo */}
       <Modal
         isOpen={detailUser !== null}
         onClose={() => setDetailUser(null)}
-        title={`Ficha del Usuario: ${detailUser?.full_name}`}
+        title={`Ficha Completa: ${detailUser?.full_name}`}
+        size="large"
       >
         {detailUser && (
           <div>
+            {/* Cabecera de cuenta e identidad */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '14px 16px',
+                background: 'rgba(255, 255, 255, 0.025)',
+                borderRadius: '12px',
+                border: '1px solid var(--border-subtle)',
+                marginBottom: '16px',
+                flexWrap: 'wrap',
+              }}
+            >
+              {detailUser.avatar_url ? (
+                <img
+                  src={detailUser.avatar_url}
+                  alt={detailUser.full_name}
+                  referrerPolicy="no-referrer"
+                  style={{ width: '56px', height: '56px', borderRadius: '50%', objectFit: 'cover', border: '2px solid rgba(56,189,248,0.4)' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '56px',
+                    height: '56px',
+                    borderRadius: '50%',
+                    background: 'rgba(56,189,248,0.14)',
+                    color: 'var(--accent-cyan)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 700,
+                    fontSize: '1.3rem',
+                  }}
+                >
+                  {detailUser.full_name[0]?.toUpperCase()}
+                </div>
+              )}
+              <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                  <h4 style={{ margin: 0, color: '#fff', fontSize: '1.05rem' }}>{detailUser.full_name}</h4>
+                  {renderProviderBadge(detailUser)}
+                  <span className={`badge ${detailUser.user_type === 'desarrollador' ? 'badge-purple' : 'badge-info'}`}>
+                    {detailUser.user_type === 'desarrollador' ? 'Desarrollador' : 'Atleta'}
+                  </span>
+                  <span className={`badge ${detailUser.onboarding_completed ? 'badge-success' : 'badge-warning'}`}>
+                    {detailUser.onboarding_completed ? 'Onboarding Completo' : 'Onboarding Pendiente'}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                  {detailUser.email} • {detailUser.phone || 'Sin teléfono'}
+                </p>
+                <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  Alta: {new Date(detailUser.created_at).toLocaleString()}
+                  {detailUser.registered_platform ? ` (${detailUser.registered_platform})` : ''}
+                  {detailUser.last_login_at ? ` • Último acceso: ${new Date(detailUser.last_login_at).toLocaleString()}` : ''}
+                </p>
+              </div>
+            </div>
+
+            {/* Perfil Físico y Objetivos */}
+            <h4 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '10px', color: '#00E0FF', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Activity size={16} /> Estado Físico y Objetivos
+            </h4>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '14px',
-                marginBottom: '24px',
-                padding: '16px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: '12px',
+                marginBottom: '16px',
+                padding: '14px 16px',
                 background: 'rgba(255, 255, 255, 0.02)',
                 borderRadius: '12px',
                 border: '1px solid var(--border-subtle)',
               }}
             >
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Correo:</span>
-                <p style={{ fontWeight: 600 }}>{detailUser.email}</p>
-              </div>
-              <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Teléfono:</span>
-                <p style={{ fontWeight: 600 }}>{detailUser.phone || 'No registrado'}</p>
-              </div>
-              <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Métricas Físicas:</span>
-                <p style={{ fontWeight: 600 }}>
-                  {detailUser.height_cm ? `${detailUser.height_cm} cm` : '—'} /{' '}
-                  {detailUser.weight_kg ? `${detailUser.weight_kg} kg` : '—'}
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Edad / Género</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {detailAge != null ? `${detailAge} años` : '—'} • {GENDER_LABELS[detailUser.gender] || detailUser.gender}
                 </p>
               </div>
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Objetivo:</span>
-                <p style={{ fontWeight: 600, textTransform: 'capitalize' }}>{detailUser.fitness_goal || 'General'}</p>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Estatura / Peso Actual</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {detailUser.height_cm ? `${detailUser.height_cm} cm` : '—'} / {detailUser.weight_kg ? `${detailUser.weight_kg} kg` : '—'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Peso Objetivo</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {detailUser.target_weight_kg ? `${detailUser.target_weight_kg} kg` : 'No definido'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>IMC Calculado</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0', color: detailImc ? '#38bdf8' : 'inherit' }}>
+                  {detailImc ? `${detailImc.value} (${detailImc.label})` : '—'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Objetivo Principal</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {GOAL_LABELS[detailUser.fitness_goal || ''] || detailUser.fitness_goal || 'No definido'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Nivel Físico</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {LEVEL_LABELS[detailUser.fitness_level || ''] || 'No especificado'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Actividad Diaria</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {ACTIVITY_LABELS[detailUser.activity_level || ''] || 'No especificado'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Frecuencia / Duración</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {detailUser.training_days_per_week ? `${detailUser.training_days_per_week} días/sem` : '—'} •{' '}
+                  {detailUser.preferred_session_minutes ? `${detailUser.preferred_session_minutes} min` : '—'}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Lugar de Entreno</span>
+                <p style={{ fontWeight: 600, margin: '2px 0 0' }}>
+                  {LOCATION_LABELS[detailUser.training_location || ''] || 'No especificado'}
+                </p>
+              </div>
+            </div>
+
+            {/* Salud y lesiones */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '12px',
+                marginBottom: '20px',
+              }}
+            >
+              <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.06)', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
+                <span style={{ fontSize: '0.72rem', color: '#f59e0b', fontWeight: 700 }}>Lesiones / Limitaciones</span>
+                <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                  {detailUser.injuries_notes || 'Sin lesiones reportadas.'}
+                </p>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(56, 189, 248, 0.06)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                <span style={{ fontSize: '0.72rem', color: '#38bdf8', fontWeight: 700 }}>Notas de Salud</span>
+                <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                  {detailUser.health_notes || 'Sin observaciones de salud.'}
+                </p>
               </div>
             </div>
 

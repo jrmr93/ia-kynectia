@@ -55,6 +55,45 @@ class TvTrainingRepository(private val context: Context) {
         private val _globalAppConnectionMode = MutableStateFlow("internet")
         val globalAppConnectionMode: StateFlow<String> = _globalAppConnectionMode.asStateFlow()
 
+        private val _userAvatarUrl = MutableStateFlow<String?>(null)
+        val userAvatarUrl: StateFlow<String?> = _userAvatarUrl.asStateFlow()
+
+        private val _forceRemoteSignOut = MutableStateFlow(false)
+        val forceRemoteSignOut: StateFlow<Boolean> = _forceRemoteSignOut.asStateFlow()
+
+        fun consumeForceRemoteSignOut() {
+            _forceRemoteSignOut.value = false
+        }
+
+        fun resetDeveloperFlag() {
+            _isDeveloperAccount.value = false
+            TvSessionStorage.saveAthleteIsDeveloper(false)
+        }
+
+        fun hydrateCachedAvatar() {
+            if (_userAvatarUrl.value.isNullOrBlank()) {
+                _userAvatarUrl.value = TvSessionStorage.getAthleteAvatarUrl()
+            }
+            if (!_isDeveloperAccount.value && TvSessionStorage.getAthleteIsDeveloper()) {
+                _isDeveloperAccount.value = true
+            }
+        }
+
+        fun applyRemoteAccountMeta(isDeveloper: Boolean, avatarUrl: String?) {
+            _isDeveloperAccount.value = isDeveloper
+            TvSessionStorage.saveAthleteIsDeveloper(isDeveloper)
+            val cleanAvatar = avatarUrl?.takeIf { it.isNotBlank() }
+            if (_userAvatarUrl.value != cleanAvatar) {
+                _userAvatarUrl.value = cleanAvatar
+            }
+            TvSessionStorage.saveAthleteAvatarUrl(cleanAvatar)
+        }
+
+        fun clearUserAvatar() {
+            _userAvatarUrl.value = null
+            TvSessionStorage.saveAthleteAvatarUrl(null)
+        }
+
         private val _myRoutinesState = MutableStateFlow(TvMyRoutinesResponse())
         val myRoutinesState: StateFlow<TvMyRoutinesResponse> = _myRoutinesState.asStateFlow()
 
@@ -324,7 +363,11 @@ class TvTrainingRepository(private val context: Context) {
             if (res?.success == true && res.data != null) {
                 val data = res.data
                 val isDev = data.isDeveloper || data.userType.equals("desarrollador", ignoreCase = true)
-                _isDeveloperAccount.value = isDev
+                if (data.checkedUserId != null) {
+                    applyRemoteAccountMeta(isDeveloper = isDev, avatarUrl = data.avatarUrl)
+                } else {
+                    _isDeveloperAccount.value = isDev
+                }
                 val remoteMode = if (data.appConnectionMode.equals("lan", ignoreCase = true)) "lan" else "internet"
                 _globalAppConnectionMode.value = remoteMode
                 // Para usuarios estándar (no desarrolladores), aplicar automáticamente la conexión configurada en Web Admin
@@ -336,6 +379,13 @@ class TvTrainingRepository(private val context: Context) {
                 }
                 if (data.subscription != null) {
                     _userSubscription.value = data.subscription
+                }
+                // Si el usuario cerró sesión en la app móvil (incluso con la TV apagada), cerrar sesión aquí.
+                if (TvSessionStorage.isAccountLinked() &&
+                    data.checkedUserId != null &&
+                    !data.mobileSessionActive
+                ) {
+                    _forceRemoteSignOut.value = true
                 }
             }
         } catch (e: Exception) {

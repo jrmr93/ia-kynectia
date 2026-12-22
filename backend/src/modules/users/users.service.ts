@@ -7,9 +7,23 @@ export interface UserFilterOptions {
   search?: string;
   isActive?: boolean;
   fitnessGoal?: string;
+  authProvider?: string;
+  userType?: string;
+  onboardingCompleted?: boolean;
   page?: number;
   limit?: number;
 }
+
+const USER_SELECT_FIELDS = `
+  u.id, u.full_name, u.email, u.phone, u.avatar_url, u.birth_date,
+  u.gender, u.height_cm, u.weight_kg, u.target_weight_kg, u.fitness_goal,
+  u.fitness_level, u.activity_level, u.training_days_per_week,
+  u.preferred_session_minutes, u.training_location, u.injuries_notes,
+  u.health_notes, u.user_type, u.auth_provider, u.google_sub,
+  u.registered_platform, u.last_login_at, u.onboarding_completed,
+  u.onboarding_completed_at, u.terms_accepted_at, u.is_active,
+  u.email_verified, u.created_at, u.updated_at
+`;
 
 export class UsersService {
   static async list(options: UserFilterOptions) {
@@ -35,6 +49,21 @@ export class UsersService {
       conditions.push(`fitness_goal = $${params.length}`);
     }
 
+    if (options.authProvider) {
+      params.push(options.authProvider);
+      conditions.push(`auth_provider = $${params.length}`);
+    }
+
+    if (options.userType) {
+      params.push(options.userType);
+      conditions.push(`user_type = $${params.length}`);
+    }
+
+    if (options.onboardingCompleted !== undefined) {
+      params.push(options.onboardingCompleted);
+      conditions.push(`onboarding_completed = $${params.length}`);
+    }
+
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const countQuery = `SELECT COUNT(*)::int as total FROM users ${whereClause};`;
@@ -42,9 +71,7 @@ export class UsersService {
     const total = countRows[0].total;
 
     const query = `
-      SELECT u.id, u.full_name, u.email, u.phone, u.avatar_url, u.birth_date,
-             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.user_type, u.is_active,
-             u.email_verified, u.created_at, u.updated_at,
+      SELECT ${USER_SELECT_FIELDS},
              (SELECT p.name FROM user_subscriptions s
               JOIN plans p ON s.plan_id = p.id
               WHERE s.user_id = u.id AND s.status = 'active' AND s.end_date >= NOW()
@@ -69,9 +96,11 @@ export class UsersService {
 
   static async getById(id: number) {
     const userQuery = `
-      SELECT u.id, u.full_name, u.email, u.phone, u.avatar_url, u.birth_date,
-             u.gender, u.height_cm, u.weight_kg, u.fitness_goal, u.user_type, u.is_active,
-             u.email_verified, u.created_at, u.updated_at
+      SELECT ${USER_SELECT_FIELDS},
+             (SELECT p.name FROM user_subscriptions s
+              JOIN plans p ON s.plan_id = p.id
+              WHERE s.user_id = u.id AND s.status = 'active' AND s.end_date >= NOW()
+              ORDER BY s.end_date DESC LIMIT 1) as active_plan_name
       FROM users u
       WHERE u.id = $1 AND u.deleted_at IS NULL;
     `;
@@ -97,10 +126,30 @@ export class UsersService {
   }
 
   static async create(data: any, adminId?: number, adminEmail?: string) {
+    // Regla del proyecto: desde el panel web SOLO se crean usuarios desarrolladores.
+    // Los atletas se registran exclusivamente mediante su cuenta Google desde la app móvil.
+    if (data.userType && data.userType !== 'desarrollador') {
+      throw {
+        statusCode: 400,
+        message:
+          'Desde el panel web solo se pueden crear usuarios de tipo Desarrollador. Los atletas se registran exclusivamente con Google desde la app móvil.',
+      };
+    }
+
     const query = `
       INSERT INTO users (
-        full_name, email, phone, birth_date, gender, height_cm, weight_kg, fitness_goal, user_type, is_active, email_verified
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        full_name, email, phone, birth_date, gender, height_cm, weight_kg, target_weight_kg,
+        fitness_goal, fitness_level, activity_level, training_days_per_week,
+        preferred_session_minutes, training_location, injuries_notes, health_notes,
+        user_type, auth_provider, registered_platform, onboarding_completed,
+        onboarding_completed_at, is_active, email_verified
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12,
+        $13, $14, $15, $16,
+        'desarrollador', 'manual', 'web_admin', TRUE,
+        NOW(), $17, $18
+      )
       RETURNING *;
     `;
     const values = [
@@ -109,12 +158,19 @@ export class UsersService {
       data.phone || null,
       data.birthDate || null,
       data.gender || 'unspecified',
-      data.heightCm || null,
-      data.weightKg || null,
+      data.heightCm ?? null,
+      data.weightKg ?? null,
+      data.targetWeightKg ?? null,
       data.fitnessGoal || null,
-      data.userType || 'atleta',
+      data.fitnessLevel || null,
+      data.activityLevel || null,
+      data.trainingDaysPerWeek ?? null,
+      data.preferredSessionMinutes ?? null,
+      data.trainingLocation || null,
+      data.injuriesNotes || null,
+      data.healthNotes || null,
       data.isActive !== undefined ? data.isActive : true,
-      data.emailVerified !== undefined ? data.emailVerified : false,
+      data.emailVerified !== undefined ? data.emailVerified : true,
     ];
 
     const { rows } = await pool.query(query, values);
@@ -145,25 +201,44 @@ export class UsersService {
           gender = COALESCE($5, gender),
           height_cm = COALESCE($6, height_cm),
           weight_kg = COALESCE($7, weight_kg),
-          fitness_goal = COALESCE($8, fitness_goal),
-          user_type = COALESCE($9, user_type),
-          is_active = COALESCE($10, is_active),
-          email_verified = COALESCE($11, email_verified)
-      WHERE id = $12 AND deleted_at IS NULL
+          target_weight_kg = COALESCE($8, target_weight_kg),
+          fitness_goal = COALESCE($9, fitness_goal),
+          fitness_level = COALESCE($10, fitness_level),
+          activity_level = COALESCE($11, activity_level),
+          training_days_per_week = COALESCE($12, training_days_per_week),
+          preferred_session_minutes = COALESCE($13, preferred_session_minutes),
+          training_location = COALESCE($14, training_location),
+          injuries_notes = CASE WHEN $15::boolean THEN $16 ELSE injuries_notes END,
+          health_notes = CASE WHEN $17::boolean THEN $18 ELSE health_notes END,
+          user_type = COALESCE($19, user_type),
+          is_active = COALESCE($20, is_active),
+          email_verified = COALESCE($21, email_verified),
+          updated_at = NOW()
+      WHERE id = $22 AND deleted_at IS NULL
       RETURNING *;
     `;
     const values = [
-      data.fullName,
+      data.fullName ?? null,
       data.email ? data.email.toLowerCase().trim() : null,
-      data.phone,
-      data.birthDate,
-      data.gender,
-      data.heightCm,
-      data.weightKg,
-      data.fitnessGoal,
-      data.userType,
-      data.isActive,
-      data.emailVerified,
+      data.phone ?? null,
+      data.birthDate || null,
+      data.gender ?? null,
+      data.heightCm ?? null,
+      data.weightKg ?? null,
+      data.targetWeightKg ?? null,
+      data.fitnessGoal ?? null,
+      data.fitnessLevel ?? null,
+      data.activityLevel ?? null,
+      data.trainingDaysPerWeek ?? null,
+      data.preferredSessionMinutes ?? null,
+      data.trainingLocation ?? null,
+      data.injuriesNotes !== undefined,
+      data.injuriesNotes?.trim() || null,
+      data.healthNotes !== undefined,
+      data.healthNotes?.trim() || null,
+      data.userType ?? null,
+      data.isActive ?? null,
+      data.emailVerified ?? null,
       id,
     ];
 
@@ -187,7 +262,7 @@ export class UsersService {
   static async toggleActive(id: number, isActive: boolean, adminId?: number, adminEmail?: string) {
     const existing = await this.getById(id);
     const { rows } = await pool.query(
-      'UPDATE users SET is_active = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING id, full_name, email, is_active;',
+      'UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL RETURNING id, full_name, email, is_active;',
       [isActive, id]
     );
 
@@ -216,6 +291,9 @@ export class UsersService {
              email = $1,
              phone = NULL,
              avatar_url = NULL,
+             google_sub = NULL,
+             injuries_notes = NULL,
+             health_notes = NULL,
              deleted_at = NOW(),
              is_active = FALSE
          WHERE id = $2;`,

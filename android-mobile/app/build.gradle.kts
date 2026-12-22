@@ -75,6 +75,11 @@ dependencies {
   // Image Loading
   implementation(libs.coil.compose)
 
+  // Google Sign-In via Android Credential Manager
+  implementation("androidx.credentials:credentials:1.5.0")
+  implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+  implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
   // Video Player (Media3 / ExoPlayer para bucle indefinido de ejercicios)
   implementation("androidx.media3:media3-exoplayer:1.5.1")
   implementation("androidx.media3:media3-ui:1.5.1")

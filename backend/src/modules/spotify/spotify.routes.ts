@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { pool } from '../../database/pool';
 import { sendError, sendSuccess } from '../../utils/response';
 import {
   buildAuthorizeUrl,
@@ -18,6 +19,18 @@ const router = Router();
 function parseUserId(val: any): number {
   const n = parseInt(String(val ?? '1'), 10);
   return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
+async function isDeveloperUser(userId: number): Promise<boolean> {
+  try {
+    const { rows } = await pool.query<{ user_type: string }>(
+      'SELECT user_type FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1;',
+      [userId]
+    );
+    return rows.length > 0 && rows[0].user_type === 'desarrollador';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -165,6 +178,14 @@ router.get('/callback', async (req: Request, res: Response) => {
 router.get('/now-playing', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.query.userId);
+    if (!(await isDeveloperUser(userId))) {
+      sendSuccess(
+        res,
+        { connected: false, isPlaying: false, restrictedToDevelopers: true },
+        'API Spotify disponible únicamente para usuarios desarrolladores.'
+      );
+      return;
+    }
     const data = await getSpotifyNowPlaying(userId);
     sendSuccess(res, data, 'Estado de Spotify Connect obtenido.');
   } catch (err: any) {
@@ -178,6 +199,10 @@ router.get('/now-playing', async (req: Request, res: Response) => {
 router.get('/devices', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.query.userId);
+    if (!(await isDeveloperUser(userId))) {
+      sendSuccess(res, { devices: [] }, 'API Spotify disponible únicamente para usuarios desarrolladores.');
+      return;
+    }
     const devices = await getSpotifyDevices(userId);
     sendSuccess(res, { devices }, 'Dispositivos Spotify Connect obtenidos.');
   } catch (err: any) {
@@ -191,6 +216,10 @@ router.get('/devices', async (req: Request, res: Response) => {
 router.post('/control', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.body?.userId);
+    if (!(await isDeveloperUser(userId))) {
+      sendError(res, 'La opción API Spotify está disponible únicamente para usuarios desarrolladores.', 403);
+      return;
+    }
     const action = String(req.body?.action || '').toUpperCase() as SpotifyControlAction;
     const allowed: SpotifyControlAction[] = [
       'PLAY_PAUSE',
@@ -226,6 +255,10 @@ router.post('/control', async (req: Request, res: Response) => {
 router.post('/transfer', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.body?.userId);
+    if (!(await isDeveloperUser(userId))) {
+      sendError(res, 'La opción API Spotify está disponible únicamente para usuarios desarrolladores.', 403);
+      return;
+    }
     const deviceId = String(req.body?.deviceId || '').trim();
     if (!deviceId) {
       sendError(res, 'deviceId requerido.', 400);

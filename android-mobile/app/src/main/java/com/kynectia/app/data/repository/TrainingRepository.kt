@@ -287,6 +287,101 @@ class TrainingRepository(private val context: Context) {
         return@withContext cachedMuscles.value
     }
 
+    suspend fun fetchGoogleConfig(): GoogleConfigData? = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
+                api.getGoogleConfig()
+            }
+            if (response?.success == true) return@withContext response.data
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo obtener configuración de Google Sign-In: ${e.message}")
+        }
+        return@withContext null
+    }
+
+    suspend fun loginWithGoogle(idToken: String): Result<UserProfile> = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(12_000L) {
+                api.loginWithGoogle(GoogleLoginRequest(idToken))
+            }
+            if (response?.success == true && response.data != null) {
+                sessionManager.authToken = response.data.token
+                val profile = response.data.user ?: return@withContext Result.failure(
+                    IllegalStateException("Respuesta sin perfil de usuario.")
+                )
+                sessionManager.saveUserProfile(profile)
+                val isDev = profile.isDeveloper || profile.userType.equals("desarrollador", ignoreCase = true)
+                sessionManager.isDeveloper = isDev
+                _isDeveloperAccount.value = isDev
+                profile.subscription?.let { _userSubscription.value = it }
+                _isOfflineOrFallback.value = false
+
+                syncFromBackend()
+                refreshMyRoutines()
+                return@withContext Result.success(profile)
+            }
+            return@withContext Result.failure(
+                IllegalStateException(response?.message ?: "No se pudo validar tu cuenta de Google con el servidor.")
+            )
+        } catch (e: retrofit2.HttpException) {
+            val rawErr = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
+            val msg = rawErr?.let {
+                Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.getOrNull(1)
+            } ?: "Error del servidor (${e.code()}) al iniciar sesión con Google."
+            return@withContext Result.failure(IllegalStateException(msg))
+        } catch (e: Exception) {
+            return@withContext Result.failure(
+                IllegalStateException("Sin conexión con el servidor Kynectia: ${e.message ?: "error de red"}")
+            )
+        }
+    }
+
+    suspend fun saveOnboarding(request: OnboardingRequest): Result<UserProfile> = withContext(Dispatchers.IO) {
+        try {
+            val response = withTimeoutOrNull(12_000L) {
+                api.saveOnboarding(request)
+            }
+            if (response?.success == true && response.data != null) {
+                val updated = response.data
+                sessionManager.saveUserProfile(updated)
+                val isDev = updated.isDeveloper || updated.userType.equals("desarrollador", ignoreCase = true)
+                sessionManager.isDeveloper = isDev
+                _isDeveloperAccount.value = isDev
+                updated.subscription?.let { _userSubscription.value = it }
+                return@withContext Result.success(updated)
+            }
+            return@withContext Result.failure(
+                IllegalStateException(response?.message ?: "No se pudo guardar tu perfil físico.")
+            )
+        } catch (e: retrofit2.HttpException) {
+            val rawErr = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
+            val msg = rawErr?.let {
+                Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.getOrNull(1)
+            } ?: "Error del servidor (${e.code()}) al guardar el perfil."
+            return@withContext Result.failure(IllegalStateException(msg))
+        } catch (e: Exception) {
+            return@withContext Result.failure(
+                IllegalStateException("Error de red al guardar tu perfil físico: ${e.message ?: "sin conexión"}")
+            )
+        }
+    }
+
+    suspend fun logoutMobileAndTv(context: Context) = withContext(Dispatchers.IO) {
+        try {
+            withTimeoutOrNull(4_000L) {
+                api.mobileLogout()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo notificar mobile-logout al backend: ${e.message}")
+        }
+        try {
+            com.kynectia.app.data.tv.TvCastManager.disconnect(context.applicationContext)
+        } catch (_: Exception) {}
+        ActiveSessionManager.clearSession()
+        sessionManager.clearSession()
+        _isDeveloperAccount.value = false
+    }
+
     suspend fun login(email: String, password: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val response = withTimeoutOrNull(FAST_NETWORK_TIMEOUT_MS) {
@@ -308,13 +403,16 @@ class TrainingRepository(private val context: Context) {
                 refreshMyRoutines()
                 return@withContext true
             }
+        } catch (e: retrofit2.HttpException) {
+            Log.w(TAG, "Backend rechazó login (${e.code()}): ${e.message}")
+            return@withContext false
         } catch (e: Exception) {
             Log.w(TAG, "Backend login falló: ${e.message}")
         }
 
         if (email.isNotBlank() && password.length >= 6) {
             sessionManager.authToken = "mock_jwt_token_${System.currentTimeMillis()}"
-            sessionManager.saveUserProfile(UserProfile(email = email, fullName = "Atleta Kynectia"))
+            sessionManager.saveUserProfile(UserProfile(email = email, fullName = "Atleta Kynectia", onboardingCompleted = true))
             _isOfflineOrFallback.value = true
             return@withContext true
         }

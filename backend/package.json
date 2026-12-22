@@ -12,7 +12,14 @@
     "seed": "tsx src/database/seed.ts",
     "test": "jest --detectOpenHandles --runInBand --forceExit"
   },
-  "keywords": ["kynectia", "fitness", "admin", "api", "nodejs", "postgresql"],
+  "keywords": [
+    "kynectia",
+    "fitness",
+    "admin",
+    "api",
+    "nodejs",
+    "postgresql"
+  ],
   "author": "Kynectia Team",
   "license": "ISC",
   "dependencies": {
@@ -21,6 +28,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
+    "google-auth-library": "^11.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",

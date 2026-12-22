@@ -106,10 +106,42 @@ data class LoginRequest(
 )
 
 @Serializable
+data class GoogleConfigData(
+    val configured: Boolean = false,
+    val webClientId: String = "",
+    val source: String? = null
+)
+
+@Serializable
+data class GoogleLoginRequest(
+    val idToken: String
+)
+
+@Serializable
+data class OnboardingRequest(
+    val fullName: String? = null,
+    val phone: String? = null,
+    val birthDate: String? = null,
+    val gender: String = "unspecified",
+    val heightCm: Double? = null,
+    val weightKg: Double? = null,
+    val targetWeightKg: Double? = null,
+    val fitnessGoal: String = "hypertrophy",
+    val fitnessLevel: String = "beginner",
+    val activityLevel: String = "moderate",
+    val trainingDaysPerWeek: Int? = 4,
+    val preferredSessionMinutes: Int? = 60,
+    val trainingLocation: String = "gym",
+    val injuriesNotes: String? = null,
+    val healthNotes: String? = null
+)
+
+@Serializable
 data class LoginResponseData(
     val user: UserProfile? = null,
     val admin: UserProfile? = null,
-    val token: String
+    val token: String,
+    val isNewUser: Boolean = false
 )
 
 @Serializable
@@ -118,9 +150,22 @@ data class UserProfile(
     val email: String = "atleta@kynectia.com",
     val fullName: String? = "Atleta Kynectia",
     val phone: String? = null,
-    val fitnessGoal: String? = "Hipertrofia y Resistencia",
+    val avatarUrl: String? = null,
+    val birthDate: String? = null,
+    val gender: String = "unspecified",
+    val fitnessGoal: String? = "hypertrophy",
+    val fitnessLevel: String? = null,
+    val activityLevel: String? = null,
     val heightCm: Double? = 178.0,
     val weightKg: Double? = 76.5,
+    val targetWeightKg: Double? = null,
+    val trainingDaysPerWeek: Int? = null,
+    val preferredSessionMinutes: Int? = null,
+    val trainingLocation: String? = null,
+    val injuriesNotes: String? = null,
+    val healthNotes: String? = null,
+    val authProvider: String = "manual",
+    val onboardingCompleted: Boolean = true,
     val userType: String = "atleta",
     val isDeveloper: Boolean = false,
     val planName: String? = null,

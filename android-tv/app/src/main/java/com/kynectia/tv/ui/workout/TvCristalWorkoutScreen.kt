@@ -194,8 +194,9 @@ fun TvCristalWorkoutContent(
     } else 0f
     val progressPercent = (progressFraction * 100f).toInt()
 
-    val isUsingSpotifyApi = musicState.isSpotifyConnectActive ||
-        (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected)
+    val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
+    val isUsingSpotifyApi = isDeveloper && (musicState.isSpotifyConnectActive ||
+        (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
     val effectiveResizeMode = if (videoFraming.fillScreen) {
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -2865,7 +2866,8 @@ private fun CristalEmbeddedMusicWidget(
         !btState.connectedDeviceName.isNullOrBlank() -> CristalEmerald
         else -> CristalCyan
     }
-    val hasSpeakerBtn = musicState.isSpotifyApiConnected
+    val isDeveloperWidget by TvTrainingRepository.isDeveloperAccount.collectAsState()
+    val hasSpeakerBtn = isDeveloperWidget && musicState.isSpotifyApiConnected
 
     CristalGlassCard(
         cornerRadius = 14.dp,
