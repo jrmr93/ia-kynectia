@@ -310,8 +310,11 @@ fun WorkoutHistoryScreen(
     val context = LocalContext.current
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                expandedHeight = 52.dp,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)

@@ -279,7 +279,7 @@ function maskApiKey(key: string): string {
 /**
  * Ejecuta una petición POST JSON por HTTPS forzando IPv4 para evitar retrasos/timeouts en contenedores Linux.
  */
-function postJsonIpv4(
+export function postJsonIpv4(
   urlString: string,
   payload: unknown,
   timeoutMs = 25000
@@ -321,7 +321,7 @@ function postJsonIpv4(
   });
 }
 
-async function resolveGeminiCredentials(): Promise<{
+export async function resolveGeminiCredentials(): Promise<{
   apiKey: string | null;
   model: string;
   source: 'env' | 'db' | null;

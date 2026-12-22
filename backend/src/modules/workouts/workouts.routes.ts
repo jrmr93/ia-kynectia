@@ -57,6 +57,8 @@ router.get('/admin/sessions', WorkoutsController.getAllSessionsAdmin);
 router.post('/autofill', requireAuth, requirePermission('routines:manage'), WorkoutsController.autofill);
 router.post('/suggest', requireAuth, requirePermission('routines:manage'), WorkoutsController.suggest);
 router.post('/bulk-create', requireAuth, requirePermission('routines:manage'), WorkoutsController.bulkCreate);
+router.get('/cover-references', requireAuth, requirePermission('routines:manage'), WorkoutsController.listCoverReferences);
+router.post('/generate-cover', requireAuth, requirePermission('routines:manage'), WorkoutsController.generateCover);
 
 router.get('/:id', WorkoutsController.getById);
 router.post('/', requireAuth, requirePermission('routines:manage'), validateRequest({ body: createWorkoutSchema }), WorkoutsController.create);

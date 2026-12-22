@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.app.data.api.SessionManager
@@ -23,6 +24,7 @@ import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,15 +53,26 @@ fun SettingsScreen(
     val repository = remember { TrainingRepository(context.applicationContext) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                expandedHeight = 52.dp,
                 title = {
-                    Text(
-                        text = "AJUSTES Y CONEXIÓN",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
-                        color = KynectiaLime
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "AJUSTES",
+                            fontFamily = Exo2,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = CianTech,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

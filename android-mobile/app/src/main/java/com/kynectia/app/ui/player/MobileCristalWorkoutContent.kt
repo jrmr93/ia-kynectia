@@ -194,11 +194,11 @@ fun MobileCristalWorkoutContent(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // 1. ZONA SUPERIOR: Barra flotante de cristal + Tarjeta flotante del ejercicio
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MobileCristalGlassCard(
                     cornerRadius = 18.dp,
                     backgroundColor = CristalGlassSurface,
@@ -207,7 +207,7 @@ fun MobileCristalWorkoutContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {

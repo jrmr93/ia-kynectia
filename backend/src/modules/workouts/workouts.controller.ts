@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { WorkoutsService } from './workouts.service';
 import { CatalogAiService } from '../ai/catalogAi.service';
+import { RoutineCoverAiService } from '../ai/routineCoverAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 function resolveUserId(req: Request): number {
@@ -279,6 +280,35 @@ export class WorkoutsController {
         req.admin?.email
       );
       sendSuccess(res, result, `Se añadieron ${result.created.length} rutina(s) nuevas.`, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async listCoverReferences(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const items = await RoutineCoverAiService.listAvailableReferences();
+      sendSuccess(res, items, 'Portadas de referencia obtenidas.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async generateCover(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await RoutineCoverAiService.generateCover({
+        name: req.body?.name,
+        description: req.body?.description,
+        goal: req.body?.goal,
+        difficultyLevel: req.body?.difficultyLevel,
+        estimatedDurationMinutes: req.body?.estimatedDurationMinutes,
+        exerciseNames: Array.isArray(req.body?.exerciseNames) ? req.body.exerciseNames : [],
+        referenceRoutineIds: Array.isArray(req.body?.referenceRoutineIds) ? req.body.referenceRoutineIds : undefined,
+        athleteGender: req.body?.athleteGender,
+        includeText: req.body?.includeText !== false,
+        extraNotes: req.body?.extraNotes,
+      });
+      sendSuccess(res, result, 'Portada generada automáticamente con IA.', 201);
     } catch (error) {
       next(error);
     }

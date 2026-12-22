@@ -22,7 +22,16 @@ import {
   GripVertical,
   X,
   Sparkles,
+  ImagePlus,
+  Check,
 } from 'lucide-react';
+
+interface CoverReferenceOption {
+  id: number;
+  name: string;
+  coverImageUrl: string;
+  isLocal: boolean;
+}
 
 export const WorkoutsView: React.FC = () => {
   const { showToast } = useToast();
@@ -45,6 +54,16 @@ export const WorkoutsView: React.FC = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [autofilling, setAutofilling] = useState(false);
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
+
+  // Generación de portadas con IA usando referencias existentes
+  const [coverRefs, setCoverRefs] = useState<CoverReferenceOption[]>([]);
+  const [selectedCoverRefIds, setSelectedCoverRefIds] = useState<number[]>([]);
+  const [coverGenerating, setCoverGenerating] = useState(false);
+  const [coverAthleteGender, setCoverAthleteGender] = useState<'auto' | 'hombre' | 'mujer'>('auto');
+  const [coverIncludeText, setCoverIncludeText] = useState(true);
+  const [coverExtraNotes, setCoverExtraNotes] = useState('');
+  const [coverDraftUrls, setCoverDraftUrls] = useState<string[]>([]);
+  const [originalCoverUrl, setOriginalCoverUrl] = useState('');
 
   // Form State
   const [formData, setFormData] = useState({
@@ -97,8 +116,101 @@ export const WorkoutsView: React.FC = () => {
     fetchRoutines();
   }, [fetchRoutines]);
 
+  const loadCoverReferences = useCallback(async (excludeRoutineId?: number) => {
+    try {
+      const res = await apiRequest<CoverReferenceOption[]>('/workouts/cover-references');
+      const all = Array.isArray(res.data) ? res.data : [];
+      const filtered = excludeRoutineId ? all.filter((item) => item.id !== excludeRoutineId) : all;
+      const list = filtered.length > 0 ? filtered : all;
+      setCoverRefs(list);
+      const localPreferred = list.filter((item) => item.isLocal);
+      const defaults = (localPreferred.length > 0 ? localPreferred : list).slice(0, 3).map((item) => item.id);
+      setSelectedCoverRefIds(defaults);
+    } catch {
+      setCoverRefs([]);
+      setSelectedCoverRefIds([]);
+    }
+  }, []);
+
+  const toggleCoverRef = (id: number) => {
+    setSelectedCoverRefIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) {
+        showToast('info', 'Puedes seleccionar hasta 3 portadas de referencia.');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleGenerateCover = async () => {
+    const cleanName = formData.name.trim();
+    if (cleanName.length < 2) {
+      showToast('error', 'Escribe primero el nombre de la rutina para generar su portada.');
+      return;
+    }
+
+    setCoverGenerating(true);
+    try {
+      const previousDraft = formData.coverImageUrl;
+      const res = await apiRequest<{
+        coverImageUrl: string;
+        model: string;
+        referenceCount: number;
+      }>('/workouts/generate-cover', {
+        method: 'POST',
+        body: {
+          name: cleanName,
+          description: formData.description || '',
+          goal: formData.goal,
+          difficultyLevel: formData.difficultyLevel,
+          estimatedDurationMinutes: Number(formData.estimatedDurationMinutes) || 45,
+          exerciseNames: formData.exercises.map((ex) => ex.exercise_name || '').filter(Boolean),
+          referenceRoutineIds: selectedCoverRefIds.length > 0 ? selectedCoverRefIds : undefined,
+          athleteGender: coverAthleteGender,
+          includeText: coverIncludeText,
+          extraNotes: coverExtraNotes.trim() || undefined,
+        },
+      });
+
+      const newUrl = res.data.coverImageUrl;
+      // Limpiar borrador anterior no guardado si fue generado en esta misma sesión del modal
+      if (
+        previousDraft &&
+        previousDraft !== originalCoverUrl &&
+        coverDraftUrls.includes(previousDraft) &&
+        previousDraft.includes('/uploads/')
+      ) {
+        try {
+          await apiRequest('/media/delete-by-path', {
+            method: 'POST',
+            body: { fileUrl: previousDraft },
+          });
+        } catch {
+          // Ignorar error de limpieza
+        }
+      }
+
+      setCoverDraftUrls((prev) => [...prev, newUrl]);
+      setFormData((prev) => ({ ...prev, coverImageUrl: newUrl }));
+      showToast(
+        'success',
+        `Portada generada con ${res.data.model} usando ${res.data.referenceCount} referencia(s).`
+      );
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo generar la portada con IA.');
+    } finally {
+      setCoverGenerating(false);
+    }
+  };
+
   const handleOpenCreate = () => {
     setEditingRoutine(null);
+    setOriginalCoverUrl('');
+    setCoverDraftUrls([]);
+    setCoverExtraNotes('');
+    setCoverAthleteGender('auto');
+    setCoverIncludeText(true);
     setFormData({
       name: '',
       description: '',
@@ -110,6 +222,7 @@ export const WorkoutsView: React.FC = () => {
       publicationStatus: 'published',
       exercises: [],
     });
+    loadCoverReferences();
     setIsFormOpen(true);
   };
 
@@ -118,6 +231,11 @@ export const WorkoutsView: React.FC = () => {
       const res = await apiRequest<WorkoutRoutine>(`/workouts/${r.id}`);
       const full = res.data;
       setEditingRoutine(full);
+      setOriginalCoverUrl(full.cover_image_url || '');
+      setCoverDraftUrls([]);
+      setCoverExtraNotes('');
+      setCoverAthleteGender('auto');
+      setCoverIncludeText(true);
       setFormData({
         name: full.name,
         description: full.description || '',
@@ -139,6 +257,7 @@ export const WorkoutsView: React.FC = () => {
           specific_instructions: ex.specific_instructions || '',
         })),
       });
+      loadCoverReferences(full.id);
       setIsFormOpen(true);
     } catch (err: any) {
       showToast('error', err.message || 'Error al obtener rutina.');
@@ -668,6 +787,168 @@ export const WorkoutsView: React.FC = () => {
             recommendedDimensions="1280 × 720 px (proporción 16:9 horizontal, mín. 800 × 450 px)"
             helperText="Formatos soportados: JPG, PNG o WEBP. Máx. 10 MB."
           />
+
+          {/* Generación automática de portada con IA tomando portadas existentes como referencia */}
+          <div
+            style={{
+              marginTop: '-6px',
+              marginBottom: '18px',
+              padding: '12px 14px',
+              borderRadius: '10px',
+              background: 'rgba(0, 224, 255, 0.04)',
+              border: '1px solid rgba(0, 224, 255, 0.22)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ImagePlus size={16} color="#00E0FF" />
+                <div>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 600, color: '#ffffff' }}>
+                    Generar portada con IA (estilo de referencia)
+                  </span>
+                  <span style={{ display: 'block', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                    Usa hasta 3 portadas existentes como guía de iluminación, paleta y estilo Kynectia (16:9).
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateCover}
+                disabled={coverGenerating || formData.name.trim().length < 2}
+                className="btn btn-secondary btn-sm"
+                style={{
+                  borderColor: 'rgba(0, 224, 255, 0.45)',
+                  color: '#00E0FF',
+                  background: 'rgba(0, 224, 255, 0.08)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  fontSize: '0.8rem',
+                }}
+              >
+                {coverGenerating ? <RefreshCw size={14} className="spin-animation" /> : <Sparkles size={14} />}
+                <span>
+                  {coverGenerating
+                    ? 'Generando portada...'
+                    : formData.coverImageUrl
+                      ? 'Regenerar portada con IA'
+                      : 'Generar portada con IA'}
+                </span>
+              </button>
+            </div>
+
+            {coverRefs.length > 0 && (
+              <div style={{ marginBottom: '10px' }}>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+                  Portadas de referencia ({selectedCoverRefIds.length}/3 seleccionadas):
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {coverRefs.slice(0, 8).map((ref) => {
+                    const selected = selectedCoverRefIds.includes(ref.id);
+                    return (
+                      <button
+                        key={ref.id}
+                        type="button"
+                        onClick={() => toggleCoverRef(ref.id)}
+                        title={`${ref.name}${ref.isLocal ? ' (portada local)' : ''}`}
+                        style={{
+                          position: 'relative',
+                          width: '92px',
+                          height: '52px',
+                          padding: 0,
+                          borderRadius: '7px',
+                          overflow: 'hidden',
+                          cursor: 'pointer',
+                          border: selected ? '2px solid #00E0FF' : '1px solid var(--border-subtle)',
+                          boxShadow: selected ? '0 0 0 2px rgba(0, 224, 255, 0.25)' : 'none',
+                          background: '#0d131f',
+                          opacity: selected ? 1 : 0.7,
+                        }}
+                      >
+                        <img
+                          src={getMediaUrl(ref.coverImageUrl)}
+                          alt={ref.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                        {selected && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: '3px',
+                              right: '3px',
+                              width: '16px',
+                              height: '16px',
+                              borderRadius: '50%',
+                              background: '#00E0FF',
+                              color: '#04121d',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        )}
+                        <span
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            padding: '2px 4px',
+                            fontSize: '0.62rem',
+                            color: '#ffffff',
+                            background: 'linear-gradient(transparent, rgba(0,0,0,0.85))',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            textAlign: 'left',
+                          }}
+                        >
+                          {ref.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                className="form-select"
+                style={{ width: '150px', padding: '5px 8px', fontSize: '0.78rem' }}
+                value={coverAthleteGender}
+                onChange={(e) => setCoverAthleteGender(e.target.value as 'auto' | 'hombre' | 'mujer')}
+                disabled={coverGenerating}
+              >
+                <option value="auto">Atleta: Automático</option>
+                <option value="mujer">Atleta: Mujer</option>
+                <option value="hombre">Atleta: Hombre</option>
+              </select>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={coverIncludeText}
+                  onChange={(e) => setCoverIncludeText(e.target.checked)}
+                  disabled={coverGenerating}
+                />
+                <span>Incluir título y etiquetas</span>
+              </label>
+
+              <input
+                type="text"
+                className="form-input"
+                style={{ flex: 1, minWidth: '180px', padding: '5px 10px', fontSize: '0.78rem' }}
+                placeholder="Indicación visual opcional (ej. atleta haciendo plancha con disco)"
+                value={coverExtraNotes}
+                onChange={(e) => setCoverExtraNotes(e.target.value)}
+                disabled={coverGenerating}
+              />
+            </div>
+          </div>
 
           <div className="form-group">
             <label className="form-label">Descripción de la Rutina</label>

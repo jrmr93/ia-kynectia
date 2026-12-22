@@ -288,8 +288,11 @@ fun WorkoutsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                expandedHeight = 52.dp,
                 title = {
                     KynectiaBrandLogo(
                         size = 32.dp,

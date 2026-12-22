@@ -35,6 +35,7 @@ import com.kynectia.app.data.model.Exercise
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.player.ExerciseVideoPlayer
 import com.kynectia.app.utils.VideoThumbnailManager
@@ -49,21 +50,24 @@ fun ExercisesScreen(
     val context = LocalContext.current
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                expandedHeight = 52.dp,
                 title = {
-                    Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "CATÁLOGO DE EJERCICIOS",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "EJERCICIOS",
+                            fontFamily = Exo2,
                             fontWeight = FontWeight.Black,
-                            color = KynectiaLime,
-                            letterSpacing = 1.sp
-                        )
-                        Text(
-                            text = "Técnica, anatomía y recomendaciones",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            fontSize = 14.sp,
+                            color = CianTech,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -408,8 +412,11 @@ fun ExerciseDetailDialog(
             color = DarkBackground
         ) {
             Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     TopAppBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        expandedHeight = 52.dp,
                         navigationIcon = {
                             IconButton(onClick = onDismiss) {
                                 Icon(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvOrientedDialog
+import com.kynectia.tv.ui.common.safeRequestFocus
 import com.kynectia.tv.ui.common.tvDirFocus
+import com.kynectia.tv.ui.common.tvDirKeyJump
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
@@ -865,6 +868,57 @@ private fun TvRoutinesCatalogVerticalContent(
         val viewAllExercisesFocus = remember { FocusRequester() }
         val firstExerciseFocus = remember { FocusRequester() }
         val myRoutineBtnFocus = remember { FocusRequester() }
+        val selectedFilterFocus = remember { FocusRequester() }
+        val navScope = rememberCoroutineScope()
+        val routinesListStateV = rememberLazyListState()
+        val exercisesListStateV = rememberLazyListState()
+        val verticalCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+        val verticalExerciseRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+
+        LaunchedEffect(selectedCategory, selectedDifficulty) {
+            routinesListStateV.scrollToItem(0)
+        }
+        LaunchedEffect(activeRoutine?.id) {
+            exercisesListStateV.scrollToItem(0)
+        }
+
+        val focusActiveFilterV: () -> Unit = {
+            if (!selectedFilterFocus.safeRequestFocus()) {
+                firstFilterFocusRequester.safeRequestFocus()
+            }
+        }
+        val jumpToRoutineV: (Int) -> Unit = { targetIdx ->
+            if (routines.isNotEmpty()) {
+                val safeIdx = targetIdx.coerceIn(0, routines.lastIndex)
+                val targetId = routines[safeIdx].id
+                navScope.launch {
+                    routinesListStateV.scrollToItem(safeIdx)
+                    delay(35)
+                    val req = verticalCardRequesters[targetId]
+                    if (req == null || !req.safeRequestFocus()) {
+                        firstCardFocusRequester.safeRequestFocus()
+                    }
+                }
+            }
+        }
+        val jumpToExerciseV: (Int) -> Unit = { targetIdx ->
+            val list = activeRoutine?.exercises ?: emptyList()
+            if (list.isNotEmpty()) {
+                val safeIdx = targetIdx.coerceIn(0, list.lastIndex)
+                navScope.launch {
+                    exercisesListStateV.scrollToItem(safeIdx)
+                    delay(35)
+                    val req = verticalExerciseRequesters[safeIdx]
+                    if (req == null || !req.safeRequestFocus()) {
+                        firstExerciseFocus.safeRequestFocus()
+                    }
+                }
+            }
+        }
+
+        val selectedFilterIdxV = filterOptions.indexOfFirst { (_, pair) ->
+            selectedCategory == pair.first && selectedDifficulty == pair.second
+        }.takeIf { it >= 0 } ?: 0
 
         Row(
             modifier = Modifier
@@ -1035,11 +1089,20 @@ private fun TvRoutinesCatalogVerticalContent(
                     onClick = { onFilterChange(cat, diff) },
                     modifier = Modifier
                         .then(if (idx == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier)
+                        .then(if (idx == selectedFilterIdxV) Modifier.focusRequester(selectedFilterFocus) else Modifier)
                         .tvDirFocus(
                             up = topBarFocusRequester,
                             down = when {
-                                activeRoutine != null -> viewAllExercisesFocus
                                 routines.isNotEmpty() -> firstCardFocusRequester
+                                activeRoutine != null -> viewAllExercisesFocus
+                                else -> null
+                            }
+                        )
+                        .tvDirKeyJump(
+                            onUp = { topBarFocusRequester.safeRequestFocus() },
+                            onDown = when {
+                                routines.isNotEmpty() -> { { jumpToRoutineV(0) } }
+                                activeRoutine != null -> { { viewAllExercisesFocus.safeRequestFocus() } }
                                 else -> null
                             }
                         )
@@ -1160,8 +1223,20 @@ private fun TvRoutinesCatalogVerticalContent(
                                 modifier = Modifier
                                     .focusRequester(viewAllExercisesFocus)
                                     .tvDirFocus(
-                                        up = firstFilterFocusRequester,
+                                        up = selectedFilterFocus,
                                         down = if (routine.exercises.isNotEmpty()) firstExerciseFocus else if (hasMyRowV) myRoutineBtnFocus else startButtonFocusRequester
+                                    )
+                                    .tvDirKeyJump(
+                                        onUp = focusActiveFilterV,
+                                        onDown = {
+                                            if (routine.exercises.isNotEmpty()) {
+                                                jumpToExerciseV(0)
+                                            } else if (hasMyRowV) {
+                                                myRoutineBtnFocus.safeRequestFocus()
+                                            } else {
+                                                startButtonFocusRequester.safeRequestFocus()
+                                            }
+                                        }
                                     )
                             )
                         }
@@ -1169,6 +1244,7 @@ private fun TvRoutinesCatalogVerticalContent(
                         Spacer(modifier = Modifier.height(5.dp))
 
                         LazyColumn(
+                            state = exercisesListStateV,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
@@ -1202,12 +1278,24 @@ private fun TvRoutinesCatalogVerticalContent(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .focusRequester(verticalExerciseRequesters.getOrPut(idx) { FocusRequester() })
                                         .then(if (idx == 0) Modifier.focusRequester(firstExerciseFocus) else Modifier)
                                         .tvDirFocus(
                                             up = if (idx == 0) viewAllExercisesFocus else null,
                                             down = if (idx == routine.exercises.lastIndex) {
                                                 if (hasMyRowV) myRoutineBtnFocus else startButtonFocusRequester
                                             } else null
+                                        )
+                                        .tvDirKeyJump(
+                                            onUp = {
+                                                if (idx == 0) viewAllExercisesFocus.safeRequestFocus()
+                                                else jumpToExerciseV(idx - 1)
+                                            },
+                                            onDown = {
+                                                if (idx < routine.exercises.lastIndex) jumpToExerciseV(idx + 1)
+                                                else if (hasMyRowV) myRoutineBtnFocus.safeRequestFocus()
+                                                else startButtonFocusRequester.safeRequestFocus()
+                                            }
                                         )
                                         .onFocusChanged { exFocused = it.isFocused }
                                 ) {
@@ -1269,6 +1357,13 @@ private fun TvRoutinesCatalogVerticalContent(
                                         .weight(1f)
                                         .focusRequester(myRoutineBtnFocus)
                                         .tvDirFocus(down = startButtonFocusRequester)
+                                        .tvDirKeyJump(
+                                            onUp = {
+                                                if (routine.exercises.isNotEmpty()) jumpToExerciseV(routine.exercises.lastIndex)
+                                                else viewAllExercisesFocus.safeRequestFocus()
+                                            },
+                                            onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                        )
                                 )
                             }
                             if (isMyFilterV) {
@@ -1282,6 +1377,13 @@ private fun TvRoutinesCatalogVerticalContent(
                                         .weight(0.75f)
                                         .focusRequester(myRoutineBtnFocus)
                                         .tvDirFocus(down = startButtonFocusRequester)
+                                        .tvDirKeyJump(
+                                            onUp = {
+                                                if (routine.exercises.isNotEmpty()) jumpToExerciseV(routine.exercises.lastIndex)
+                                                else viewAllExercisesFocus.safeRequestFocus()
+                                            },
+                                            onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                        )
                                 )
                             }
                             if (isMyFilterV && myIdxV >= 0) {
@@ -1294,6 +1396,13 @@ private fun TvRoutinesCatalogVerticalContent(
                                     modifier = Modifier
                                         .weight(0.6f)
                                         .tvDirFocus(down = startButtonFocusRequester)
+                                        .tvDirKeyJump(
+                                            onUp = {
+                                                if (routine.exercises.isNotEmpty()) jumpToExerciseV(routine.exercises.lastIndex)
+                                                else viewAllExercisesFocus.safeRequestFocus()
+                                            },
+                                            onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                        )
                                 )
                                 TvRemoteActionButton(
                                     icon = Icons.Default.KeyboardArrowDown,
@@ -1304,6 +1413,13 @@ private fun TvRoutinesCatalogVerticalContent(
                                     modifier = Modifier
                                         .weight(0.6f)
                                         .tvDirFocus(down = startButtonFocusRequester)
+                                        .tvDirKeyJump(
+                                            onUp = {
+                                                if (routine.exercises.isNotEmpty()) jumpToExerciseV(routine.exercises.lastIndex)
+                                                else viewAllExercisesFocus.safeRequestFocus()
+                                            },
+                                            onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                        )
                                 )
                             }
                         }
@@ -1322,6 +1438,18 @@ private fun TvRoutinesCatalogVerticalContent(
                             .tvDirFocus(
                                 up = if (hasMyRowV) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus,
                                 down = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                            )
+                            .tvDirKeyJump(
+                                onUp = {
+                                    if (hasMyRowV) {
+                                        myRoutineBtnFocus.safeRequestFocus()
+                                    } else if (routine.exercises.isNotEmpty()) {
+                                        jumpToExerciseV(routine.exercises.lastIndex)
+                                    } else {
+                                        viewAllExercisesFocus.safeRequestFocus()
+                                    }
+                                },
+                                onDown = if (routines.isNotEmpty()) { { jumpToRoutineV(0) } } else null
                             )
                     )
                 }
@@ -1343,7 +1471,6 @@ private fun TvRoutinesCatalogVerticalContent(
 
         // 5. LISTADO DE OTRAS RUTINAS DISPONIBLES
         val isMyFilterListV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-        val verticalCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
         LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
             val targetId = reorderingRoutineId
             if (targetId != null) {
@@ -1377,6 +1504,7 @@ private fun TvRoutinesCatalogVerticalContent(
         }
 
         LazyColumn(
+            state = routinesListStateV,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.9f),
@@ -1405,10 +1533,34 @@ private fun TvRoutinesCatalogVerticalContent(
                             canFocus = reorderingRoutineId == null || isThisReordering
                         }
                         .then(
-                            if (index == 0 && reorderingRoutineId == null) {
-                                Modifier.tvDirFocus(
-                                    up = if (activeRoutine != null) startButtonFocusRequester else firstFilterFocusRequester
-                                )
+                            if (reorderingRoutineId == null) {
+                                Modifier
+                                    .then(
+                                        if (index == 0) {
+                                            Modifier.tvDirFocus(
+                                                up = if (activeRoutine != null) startButtonFocusRequester else selectedFilterFocus
+                                            )
+                                        } else Modifier
+                                    )
+                                    .tvDirKeyJump(
+                                        onUp = {
+                                            if (index == 0) {
+                                                if (activeRoutine != null) {
+                                                    if (!startButtonFocusRequester.safeRequestFocus()) focusActiveFilterV()
+                                                } else {
+                                                    focusActiveFilterV()
+                                                }
+                                            } else {
+                                                jumpToRoutineV(index - 1)
+                                            }
+                                        },
+                                        onDown = if (index < routines.lastIndex) {
+                                            { jumpToRoutineV(index + 1) }
+                                        } else null,
+                                        onRight = if (activeRoutine != null) {
+                                            { startButtonFocusRequester.safeRequestFocus() }
+                                        } else null
+                                    )
                             } else Modifier
                         )
                 )
@@ -1468,6 +1620,60 @@ private fun TvRoutinesCatalogHorizontalContent(
         val viewAllExercisesFocus = remember { FocusRequester() }
         val firstExerciseFocus = remember { FocusRequester() }
         val myRoutineBtnFocus = remember { FocusRequester() }
+        val selectedFilterFocusH = remember { FocusRequester() }
+        val navScopeH = rememberCoroutineScope()
+        val routinesListStateH = rememberLazyListState()
+        val exercisesListStateH = rememberLazyListState()
+        val horizCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+        val horizExerciseRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+
+        LaunchedEffect(selectedCategory, selectedDifficulty) {
+            routinesListStateH.scrollToItem(0)
+        }
+        LaunchedEffect(activeRoutine?.id) {
+            exercisesListStateH.scrollToItem(0)
+        }
+
+        val focusActiveFilterH: () -> Unit = {
+            if (!selectedFilterFocusH.safeRequestFocus()) {
+                firstFilterFocusRequester.safeRequestFocus()
+            }
+        }
+        val jumpToRoutineH: (Int) -> Unit = { targetIdx ->
+            if (routines.isNotEmpty()) {
+                val safeIdx = targetIdx.coerceIn(0, routines.lastIndex)
+                val targetId = routines[safeIdx].id
+                navScopeH.launch {
+                    routinesListStateH.scrollToItem(safeIdx)
+                    delay(35)
+                    val req = horizCardRequesters[targetId]
+                    if (req == null || !req.safeRequestFocus()) {
+                        firstCardFocusRequester.safeRequestFocus()
+                    }
+                }
+            }
+        }
+        val jumpToActiveRoutineH: () -> Unit = {
+            val activeIdx = routines.indexOfFirst { it.id == activeRoutine?.id }
+            jumpToRoutineH(if (activeIdx >= 0) activeIdx else 0)
+        }
+        val jumpToExerciseH: (Int) -> Unit = { targetIdx ->
+            val list = activeRoutine?.exercises ?: emptyList()
+            if (list.isNotEmpty()) {
+                val safeIdx = targetIdx.coerceIn(0, list.lastIndex)
+                navScopeH.launch {
+                    exercisesListStateH.scrollToItem(safeIdx)
+                    delay(35)
+                    val req = horizExerciseRequesters[safeIdx]
+                    if (req == null || !req.safeRequestFocus()) {
+                        firstExerciseFocus.safeRequestFocus()
+                    }
+                }
+            }
+        }
+        val selectedFilterIdxH = filterOptions.indexOfFirst { (_, pair) ->
+            selectedCategory == pair.first && selectedDifficulty == pair.second
+        }.takeIf { it >= 0 } ?: 0
 
         Row(
             modifier = Modifier
@@ -1711,9 +1917,14 @@ private fun TvRoutinesCatalogHorizontalContent(
                     onClick = { onFilterChange(cat, diff) },
                     modifier = Modifier
                         .then(if (idx == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier)
+                        .then(if (idx == selectedFilterIdxH) Modifier.focusRequester(selectedFilterFocusH) else Modifier)
                         .tvDirFocus(
                             up = topBarFocusRequester,
                             down = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                        )
+                        .tvDirKeyJump(
+                            onUp = { topBarFocusRequester.safeRequestFocus() },
+                            onDown = if (routines.isNotEmpty()) { { jumpToRoutineH(0) } } else null
                         )
                 )
             }
@@ -1759,7 +1970,6 @@ private fun TvRoutinesCatalogHorizontalContent(
                     }
                 } else {
                     val isMyFilterListH = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-                    val horizCardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
                     LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
                         val targetId = reorderingRoutineId
                         if (targetId != null) {
@@ -1809,6 +2019,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                         }
 
                         LazyColumn(
+                            state = routinesListStateH,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
@@ -1838,14 +2049,31 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         }
                                         .then(
                                             if (reorderingRoutineId == null) {
-                                                Modifier.tvDirFocus(
-                                                    up = if (index == 0) firstFilterFocusRequester else null,
-                                                    right = when {
-                                                        activeRoutine != null && activeRoutine.exercises.isNotEmpty() -> firstExerciseFocus
-                                                        activeRoutine != null -> viewAllExercisesFocus
-                                                        else -> null
-                                                    }
-                                                )
+                                                Modifier
+                                                    .tvDirFocus(
+                                                        up = if (index == 0) selectedFilterFocusH else null,
+                                                        right = when {
+                                                            activeRoutine != null && activeRoutine.exercises.isNotEmpty() -> firstExerciseFocus
+                                                            activeRoutine != null -> viewAllExercisesFocus
+                                                            else -> null
+                                                        }
+                                                    )
+                                                    .tvDirKeyJump(
+                                                        onUp = {
+                                                            if (index == 0) focusActiveFilterH()
+                                                            else jumpToRoutineH(index - 1)
+                                                        },
+                                                        onDown = if (index < routines.lastIndex) {
+                                                            { jumpToRoutineH(index + 1) }
+                                                        } else null,
+                                                        onRight = {
+                                                            if (activeRoutine != null && activeRoutine.exercises.isNotEmpty()) {
+                                                                jumpToExerciseH(0)
+                                                            } else if (activeRoutine != null) {
+                                                                viewAllExercisesFocus.safeRequestFocus()
+                                                            }
+                                                        }
+                                                    )
                                             } else Modifier
                                         )
                                 )
@@ -1970,9 +2198,18 @@ private fun TvRoutinesCatalogHorizontalContent(
                                     modifier = Modifier
                                         .focusRequester(viewAllExercisesFocus)
                                         .tvDirFocus(
-                                            up = firstFilterFocusRequester,
+                                            up = selectedFilterFocusH,
                                             left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
                                             down = if (routine.exercises.isNotEmpty()) firstExerciseFocus else if (hasMyRowH) myRoutineBtnFocus else startButtonFocusRequester
+                                        )
+                                        .tvDirKeyJump(
+                                            onUp = focusActiveFilterH,
+                                            onLeft = if (routines.isNotEmpty()) jumpToActiveRoutineH else null,
+                                            onDown = {
+                                                if (routine.exercises.isNotEmpty()) jumpToExerciseH(0)
+                                                else if (hasMyRowH) myRoutineBtnFocus.safeRequestFocus()
+                                                else startButtonFocusRequester.safeRequestFocus()
+                                            }
                                         )
                                 )
                             }
@@ -1980,6 +2217,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                             Spacer(modifier = Modifier.height(5.dp))
 
                             LazyColumn(
+                                state = exercisesListStateH,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
@@ -2013,6 +2251,7 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .focusRequester(horizExerciseRequesters.getOrPut(index) { FocusRequester() })
                                             .then(if (index == 0) Modifier.focusRequester(firstExerciseFocus) else Modifier)
                                             .tvDirFocus(
                                                 left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
@@ -2020,6 +2259,18 @@ private fun TvRoutinesCatalogHorizontalContent(
                                                 down = if (index == routine.exercises.lastIndex) {
                                                     if (hasMyRowH) myRoutineBtnFocus else startButtonFocusRequester
                                                 } else null
+                                            )
+                                            .tvDirKeyJump(
+                                                onLeft = if (routines.isNotEmpty()) jumpToActiveRoutineH else null,
+                                                onUp = {
+                                                    if (index == 0) viewAllExercisesFocus.safeRequestFocus()
+                                                    else jumpToExerciseH(index - 1)
+                                                },
+                                                onDown = {
+                                                    if (index < routine.exercises.lastIndex) jumpToExerciseH(index + 1)
+                                                    else if (hasMyRowH) myRoutineBtnFocus.safeRequestFocus()
+                                                    else startButtonFocusRequester.safeRequestFocus()
+                                                }
                                             )
                                             .onFocusChanged { exFocused = it.isFocused }
                                     ) {
@@ -2096,6 +2347,14 @@ private fun TvRoutinesCatalogHorizontalContent(
                                                 left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
                                                 down = startButtonFocusRequester
                                             )
+                                            .tvDirKeyJump(
+                                                onLeft = if (routines.isNotEmpty()) jumpToActiveRoutineH else null,
+                                                onUp = {
+                                                    if (routine.exercises.isNotEmpty()) jumpToExerciseH(routine.exercises.lastIndex)
+                                                    else viewAllExercisesFocus.safeRequestFocus()
+                                                },
+                                                onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                            )
                                     )
                                 }
                                 if (isMyFilterH) {
@@ -2112,6 +2371,14 @@ private fun TvRoutinesCatalogHorizontalContent(
                                                 left = if (routines.isNotEmpty()) firstCardFocusRequester else null,
                                                 down = startButtonFocusRequester
                                             )
+                                            .tvDirKeyJump(
+                                                onLeft = if (routines.isNotEmpty()) jumpToActiveRoutineH else null,
+                                                onUp = {
+                                                    if (routine.exercises.isNotEmpty()) jumpToExerciseH(routine.exercises.lastIndex)
+                                                    else viewAllExercisesFocus.safeRequestFocus()
+                                                },
+                                                onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                            )
                                     )
                                 }
                                 if (isMyFilterH && myIdxH >= 0) {
@@ -2124,6 +2391,13 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         modifier = Modifier
                                             .weight(0.65f)
                                             .tvDirFocus(down = startButtonFocusRequester)
+                                            .tvDirKeyJump(
+                                                onUp = {
+                                                    if (routine.exercises.isNotEmpty()) jumpToExerciseH(routine.exercises.lastIndex)
+                                                    else viewAllExercisesFocus.safeRequestFocus()
+                                                },
+                                                onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                            )
                                     )
                                     TvRemoteActionButton(
                                         icon = Icons.Default.KeyboardArrowDown,
@@ -2134,6 +2408,13 @@ private fun TvRoutinesCatalogHorizontalContent(
                                         modifier = Modifier
                                             .weight(0.65f)
                                             .tvDirFocus(down = startButtonFocusRequester)
+                                            .tvDirKeyJump(
+                                                onUp = {
+                                                    if (routine.exercises.isNotEmpty()) jumpToExerciseH(routine.exercises.lastIndex)
+                                                    else viewAllExercisesFocus.safeRequestFocus()
+                                                },
+                                                onDown = { startButtonFocusRequester.safeRequestFocus() }
+                                            )
                                     )
                                 }
                             }
@@ -2154,6 +2435,14 @@ private fun TvRoutinesCatalogHorizontalContent(
                                 .tvDirFocus(
                                     up = if (hasMyRowH) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus,
                                     left = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                                )
+                                .tvDirKeyJump(
+                                    onLeft = if (routines.isNotEmpty()) jumpToActiveRoutineH else null,
+                                    onUp = {
+                                        if (hasMyRowH) myRoutineBtnFocus.safeRequestFocus()
+                                        else if (routine.exercises.isNotEmpty()) jumpToExerciseH(routine.exercises.lastIndex)
+                                        else viewAllExercisesFocus.safeRequestFocus()
+                                    }
                                 )
                         )
                     }
