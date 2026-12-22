@@ -59,6 +59,7 @@ router.get('/status', async (req: Request, res: Response) => {
     let cyclicRoutinesEnabled = false;
     let lastCompletedRoutineId: number | null = null;
     let lastCompletedRoutineName: string | null = null;
+    let myRoutineIds: number[] | null = null;
     const appConnectionMode = await getGlobalAppConnectionMode();
 
     if (checkedUserId && !isNaN(checkedUserId)) {
@@ -79,6 +80,19 @@ router.get('/status', async (req: Request, res: Response) => {
         lastCompletedRoutineId = rows[0].last_completed_routine_id ?? null;
         lastCompletedRoutineName = rows[0].last_completed_routine_name ?? null;
       }
+      try {
+        const { rows: mrRows } = await pool.query(
+          `SELECT umr.routine_id
+           FROM user_my_routines umr
+           JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
+           WHERE umr.user_id = $1
+           ORDER BY umr.sort_order ASC, umr.added_at ASC, umr.id ASC;`,
+          [checkedUserId]
+        );
+        myRoutineIds = mrRows.map((r: any) => Number(r.routine_id));
+      } catch (_e) {
+        myRoutineIds = null;
+      }
       subscription = await PlansService.getUserSubscriptionEntitlements(checkedUserId);
     }
 
@@ -97,6 +111,7 @@ router.get('/status', async (req: Request, res: Response) => {
         cyclicRoutinesEnabled,
         lastCompletedRoutineId,
         lastCompletedRoutineName,
+        myRoutineIds,
         serverTime: Date.now(),
       },
       'Estado de sincronización y usuario obtenido.'

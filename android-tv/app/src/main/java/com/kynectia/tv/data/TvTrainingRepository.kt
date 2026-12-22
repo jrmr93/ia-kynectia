@@ -58,6 +58,17 @@ class TvTrainingRepository(private val context: Context) {
         private val _myRoutinesState = MutableStateFlow(TvMyRoutinesResponse())
         val myRoutinesState: StateFlow<TvMyRoutinesResponse> = _myRoutinesState.asStateFlow()
 
+        fun applyRemoteMyRoutines(data: TvMyRoutinesResponse) {
+            _myRoutinesState.value = data
+        }
+
+        fun applyRemoteMyRoutineIds(ids: List<Int>) {
+            val current = _myRoutinesState.value
+            if (current.routineIds != ids) {
+                _myRoutinesState.value = current.copy(routineIds = ids)
+            }
+        }
+
         fun updateUserSubscription(sub: TvUserSubscriptionEntitlements?) {
             if (sub != null) {
                 _userSubscription.value = sub

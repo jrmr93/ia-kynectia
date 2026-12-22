@@ -71,6 +71,13 @@ class TrainingRepository(private val context: Context) {
         private val _myRoutinesState = MutableStateFlow(MyRoutinesResponse())
         val myRoutinesState: StateFlow<MyRoutinesResponse> = _myRoutinesState.asStateFlow()
 
+        fun applyRemoteMyRoutineIds(ids: List<Int>) {
+            val current = _myRoutinesState.value
+            if (current.routineIds != ids) {
+                _myRoutinesState.value = current.copy(routineIds = ids)
+            }
+        }
+
         fun updateUserSubscription(sub: UserSubscriptionEntitlements?) {
             if (sub != null) {
                 _userSubscription.value = sub
@@ -130,7 +137,12 @@ class TrainingRepository(private val context: Context) {
                                 themeMode = data.themeMode
                             )
                             val curMy = _myRoutinesState.value
-                            if (curMy.cyclicRoutinesEnabled != data.cyclicRoutinesEnabled ||
+                            val myIdsChanged = data.myRoutineIds != null && data.myRoutineIds != curMy.routineIds
+                            if (myIdsChanged) {
+                                _myRoutinesState.value = curMy.copy(routineIds = data.myRoutineIds!!)
+                            }
+                            if (myIdsChanged ||
+                                curMy.cyclicRoutinesEnabled != data.cyclicRoutinesEnabled ||
                                 curMy.lastCompletedRoutineId != data.lastCompletedRoutineId
                             ) {
                                 refreshMyRoutines()

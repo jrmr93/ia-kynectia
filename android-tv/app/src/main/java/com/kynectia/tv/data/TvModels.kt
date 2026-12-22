@@ -155,6 +155,7 @@ data class TvSessionStatus(
     val exercisesVersion: Long = 0L,
     val userRoutines: List<WorkoutRoutine>? = null,
     val activeSession: TvActiveWorkoutSessionData? = null,
+    val myRoutineIds: List<Int>? = null,
     val state: TvLiveWorkoutState? = null,
     val tvCommands: List<TvRemoteCommandItem>? = null,
     val rotateCount: Int = 0,

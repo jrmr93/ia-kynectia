@@ -883,6 +883,39 @@ export class TvService {
     }
   }
 
+  /**
+   * Notifica en tiempo real por SSE (a TV y móvil) cualquier cambio en la lista o el orden
+   * de "Mis Rutinas" para que ambos dispositivos reflejen el nuevo orden automáticamente.
+   */
+  static broadcastMyRoutinesChange(userId: number, myRoutines: any): void {
+    if (!userId || userId <= 0) return;
+    if (tvSessions.size === 0) {
+      loadSessionsFromDisk();
+    }
+    const now = Date.now();
+    const virtualId = `mobile_user_${userId}`;
+    const notified = new Set<string>();
+
+    const notifySession = (sid: string) => {
+      if (notified.has(sid)) return;
+      notified.add(sid);
+      const payload = {
+        sessionId: sid,
+        myRoutines,
+        serverNow: now,
+      };
+      broadcastSse(tvStreamClients, sid, 'my_routines', payload);
+      broadcastSse(mobileCommandClients, sid, 'my_routines', payload);
+    };
+
+    for (const [sid, s] of tvSessions.entries()) {
+      if (s.pairedAthleteId === userId || sid === virtualId) {
+        notifySession(sid);
+      }
+    }
+    notifySession(virtualId);
+  }
+
   static async updateMediaState(
     sessionId: string,
     payload: {
@@ -1209,6 +1242,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   let isPairedUserActive = true;
   let subscription: any = null;
   let activeSession: any = null;
+  let myRoutineIds: number[] | null = null;
   let accountUiTheme: string = session.uiTheme || 'default';
   let accountThemeMode: string | null = session.themeMode || null;
   if (session.pairedAthleteId) {
@@ -1240,6 +1274,19 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
       activeSession = null;
     }
     try {
+      const { rows: mrRows } = await pool.query(
+        `SELECT umr.routine_id
+         FROM user_my_routines umr
+         JOIN workout_routines wr ON wr.id = umr.routine_id AND wr.deleted_at IS NULL
+         WHERE umr.user_id = $1
+         ORDER BY umr.sort_order ASC, umr.added_at ASC, umr.id ASC;`,
+        [session.pairedAthleteId]
+      );
+      myRoutineIds = mrRows.map((r: any) => Number(r.routine_id));
+    } catch (_e) {
+      myRoutineIds = null;
+    }
+    try {
       subscription = await PlansService.getUserSubscriptionEntitlements(session.pairedAthleteId);
     } catch (_e) {
       subscription = null;
@@ -1261,6 +1308,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     isPairedUserActive,
     subscription,
     activeSession,
+    myRoutineIds,
     routinesVersion: versions.routinesVersion,
     exercisesVersion: versions.exercisesVersion,
     userRoutines: session.userRoutines || [],

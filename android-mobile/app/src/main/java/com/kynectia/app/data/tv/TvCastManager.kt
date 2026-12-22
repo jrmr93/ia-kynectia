@@ -14,6 +14,7 @@ import com.kynectia.app.data.model.TvPairRequest
 import com.kynectia.app.data.model.TvRemoteCommandItem
 import com.kynectia.app.data.model.TvRotateRequest
 import com.kynectia.app.data.model.TvThemeRequest
+import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.music.WorkoutKeepAliveService
 import com.kynectia.app.theme.ThemeManager
@@ -163,6 +164,9 @@ object TvCastManager {
                             if (status.success && status.data != null) {
                                 ActiveSessionManager.initialize(context)
                                 ActiveSessionManager.syncFromBackend(status.data.activeSession)
+                                status.data.myRoutineIds?.let { ids ->
+                                    TrainingRepository.applyRemoteMyRoutineIds(ids)
+                                }
                                 status.data.mediaState?.let { remoteMedia ->
                                     MusicControlManager.applyRemoteMediaState(remoteMedia)
                                 }
@@ -565,6 +569,16 @@ object TvCastManager {
                                             ActiveSessionManager.syncFromBackend(if (parsed.id > 0) parsed else null)
                                         } else {
                                             ActiveSessionManager.syncFromBackend(null)
+                                        }
+                                    } catch (_: Exception) {}
+                                } else if (eventName == "my_routines" && dataBuilder.isNotEmpty()) {
+                                    try {
+                                        val json = JSONObject(dataBuilder.toString())
+                                        val myObj = json.optJSONObject("myRoutines")
+                                        val arr = myObj?.optJSONArray("routineIds")
+                                        if (arr != null) {
+                                            val ids = (0 until arr.length()).map { i -> arr.getInt(i) }
+                                            TrainingRepository.applyRemoteMyRoutineIds(ids)
                                         }
                                     } catch (_: Exception) {}
                                 } else if (eventName == "media_state" && dataBuilder.isNotEmpty()) {

@@ -692,7 +692,9 @@ export class WorkoutsService {
       [userId, routineId, nextOrder]
     );
 
-    return this.getMyRoutines(userId);
+    const updated = await this.getMyRoutines(userId);
+    try { TvService.broadcastMyRoutinesChange(userId, updated); } catch (_e) {}
+    return updated;
   }
 
   static async removeMyRoutine(userId: number, routineId: number) {
@@ -708,7 +710,9 @@ export class WorkoutsService {
     for (let i = 0; i < rows.length; i++) {
       await pool.query('UPDATE user_my_routines SET sort_order = $1 WHERE id = $2;', [i, rows[i].id]);
     }
-    return this.getMyRoutines(userId);
+    const updated = await this.getMyRoutines(userId);
+    try { TvService.broadcastMyRoutinesChange(userId, updated); } catch (_e) {}
+    return updated;
   }
 
   static async reorderMyRoutines(userId: number, routineIds: number[]) {
@@ -722,7 +726,9 @@ export class WorkoutsService {
         );
       }
     });
-    return this.getMyRoutines(userId);
+    const updated = await this.getMyRoutines(userId);
+    try { TvService.broadcastMyRoutinesChange(userId, updated); } catch (_e) {}
+    return updated;
   }
 
   static async setCyclicRoutinesSetting(userId: number, enabled: boolean) {
@@ -730,7 +736,9 @@ export class WorkoutsService {
       'UPDATE users SET cyclic_routines_enabled = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL;',
       [enabled, userId]
     );
-    return this.getMyRoutines(userId);
+    const updated = await this.getMyRoutines(userId);
+    try { TvService.broadcastMyRoutinesChange(userId, updated); } catch (_e) {}
+    return updated;
   }
 
   static async deleteSession(sessionId: number, userId: number, isAdmin: boolean = false) {

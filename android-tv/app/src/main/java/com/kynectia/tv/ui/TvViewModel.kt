@@ -193,6 +193,32 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 _orientationMode.value = it
             }
         }
+        // Reordenar "Mis Rutinas" en vivo cuando cambia desde móvil o desde la misma TV
+        viewModelScope.launch {
+            TvTrainingRepository.myRoutinesState.collect { myState ->
+                val current = _uiState.value
+                if (current is TvUiState.RoutinesCatalog &&
+                    current.selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+                ) {
+                    val allCached = repository.cachedWorkouts.value
+                    val sourcePool = (allCached + current.routines).associateBy { it.id }
+                    val orderedSaved = myState.routineIds.mapNotNull { sourcePool[it] }
+                    val localCustom = sourcePool.values.filter { it.is_custom && !myState.routineIds.contains(it.id) }
+                    val reordered = orderedSaved + localCustom
+                    val oldOrder = current.routines.map { it.id }
+                    val newOrder = reordered.map { it.id }
+                    if (oldOrder != newOrder) {
+                        val nextSelected = current.selectedRoutine?.id?.let { selId ->
+                            reordered.find { it.id == selId }
+                        } ?: reordered.firstOrNull()
+                        _uiState.value = current.copy(
+                            routines = reordered,
+                            selectedRoutine = nextSelected
+                        )
+                    }
+                }
+            }
+        }
         restoreOrInitSession()
     }
 
@@ -1698,6 +1724,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     applyRemoteActiveSession(parsed)
                 }
+                "my_routines" -> {
+                    val myObj = obj.optJSONObject("myRoutines")
+                    if (myObj != null) {
+                        val parsed = sseJson.decodeFromString<TvMyRoutinesResponse>(myObj.toString())
+                        TvTrainingRepository.applyRemoteMyRoutines(parsed)
+                    }
+                }
                 "reset" -> {
                     lastAppliedClientSeq = 0L
                     lastFinishedCelebrated = false
@@ -2080,6 +2113,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             _isUserDeactivated.value = !status.isPairedUserActive
                             status.subscription?.let { TvTrainingRepository.updateUserSubscription(it) }
                             applyRemoteActiveSession(status.activeSession)
+                            val remoteMyIds = status.myRoutineIds
+                            if (remoteMyIds != null && remoteMyIds != TvTrainingRepository.myRoutinesState.value.routineIds) {
+                                TvTrainingRepository.applyRemoteMyRoutineIds(remoteMyIds)
+                                viewModelScope.launch {
+                                    repository.refreshMyRoutines(userId = status.pairedAthleteId)
+                                }
+                            }
                             TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = status.pairedAthleteId)
                             val prevCustomIds = repository.cachedWorkouts.value.filter { it.is_custom }.map { it.id }.toSet()
                             val newCustomIds = (status.userRoutines ?: emptyList()).map { it.id }.toSet()

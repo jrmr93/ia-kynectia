@@ -171,6 +171,7 @@ data class TvPairResponse(
     val pairedAthleteEmail: String? = null,
     val userRoutinesCount: Int? = 0,
     val activeSession: ActiveWorkoutSessionData? = null,
+    val myRoutineIds: List<Int>? = null,
     val mediaState: TvMediaNowPlayingPayload? = null
 )
 
@@ -309,6 +310,7 @@ data class SyncStatusData(
     val cyclicRoutinesEnabled: Boolean = false,
     val lastCompletedRoutineId: Int? = null,
     val lastCompletedRoutineName: String? = null,
+    val myRoutineIds: List<Int>? = null,
     val serverTime: Long = 0L
 )
 
