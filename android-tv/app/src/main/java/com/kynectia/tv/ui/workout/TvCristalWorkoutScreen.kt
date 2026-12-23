@@ -142,6 +142,7 @@ fun TvCristalWorkoutContent(
 
     val videoFramingFocusRequester = remember { FocusRequester() }
     val togglePanelsFocusRequester = remember { FocusRequester() }
+    val restSkipFocusRequester = remember { FocusRequester() }
 
     val isVerticalLayout = orientationMode.isVerticalLayout
     val videoFraming = TvThemeManager.getCristalVideoFraming(isVerticalLayout)
@@ -211,9 +212,18 @@ fun TvCristalWorkoutContent(
     var wasResting by remember { mutableStateOf(state.isResting) }
     var wasLocalOverlayOpen by remember { mutableStateOf(false) }
 
-    // Recuperación inmediata al finalizar el descanso (si el foco estaba en -15s/+15s/Saltar)
-    LaunchedEffect(state.isResting, anyOverlayOpen) {
-        if (wasResting && !state.isResting && !anyOverlayOpen) {
+    // Al aparecer el círculo de descanso, mover el foco de inmediato al botón "Saltar".
+    // Al finalizar el descanso, regresar el foco al botón principal de registro.
+    LaunchedEffect(state.isResting, anyOverlayOpen, panelsHidden) {
+        if (!wasResting && state.isResting && !anyOverlayOpen && !panelsHidden) {
+            delay(90)
+            try {
+                restSkipFocusRequester.requestFocus()
+            } catch (_: Exception) {
+                delay(90)
+                try { restSkipFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+        } else if (wasResting && !state.isResting && !anyOverlayOpen && !panelsHidden) {
             delay(80)
             try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
         }
@@ -228,7 +238,15 @@ fun TvCristalWorkoutContent(
             wasLocalOverlayOpen = false
             delay(110)
             if (!hasAnyFocusInCristal && modalController?.hasOpenModals != true) {
-                try { primaryActionFocusRequester.requestFocus() } catch (_: Exception) {}
+                try {
+                    if (panelsHidden) {
+                        togglePanelsFocusRequester.requestFocus()
+                    } else if (state.isResting) {
+                        restSkipFocusRequester.requestFocus()
+                    } else {
+                        primaryActionFocusRequester.requestFocus()
+                    }
+                } catch (_: Exception) {}
             }
         }
     }
@@ -241,6 +259,8 @@ fun TvCristalWorkoutContent(
                 try {
                     if (panelsHidden) {
                         togglePanelsFocusRequester.requestFocus()
+                    } else if (state.isResting) {
+                        restSkipFocusRequester.requestFocus()
                     } else {
                         primaryActionFocusRequester.requestFocus()
                     }
@@ -371,6 +391,7 @@ fun TvCristalWorkoutContent(
                     onRotateScreen = onRotateScreen,
                     rotateFocusRequester = rotateFocusRequester,
                     primaryActionFocusRequester = primaryActionFocusRequester,
+                    restSkipFocusRequester = restSkipFocusRequester,
                     videoFramingFocusRequester = videoFramingFocusRequester,
                     onToggleSound = onToggleSound,
                     onTogglePause = onTogglePause,
@@ -416,6 +437,7 @@ fun TvCristalWorkoutContent(
                     onRotateScreen = onRotateScreen,
                     rotateFocusRequester = rotateFocusRequester,
                     primaryActionFocusRequester = primaryActionFocusRequester,
+                    restSkipFocusRequester = restSkipFocusRequester,
                     videoFramingFocusRequester = videoFramingFocusRequester,
                     onToggleSound = onToggleSound,
                     onTogglePause = onTogglePause,
@@ -514,6 +536,7 @@ private fun TvCristalHorizontalOverlay(
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester,
     primaryActionFocusRequester: FocusRequester,
+    restSkipFocusRequester: FocusRequester,
     videoFramingFocusRequester: FocusRequester,
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
@@ -547,7 +570,7 @@ private fun TvCristalHorizontalOverlay(
     val topAlexaFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
     val activeSetFocus = remember { FocusRequester() }
-    val restSkipFocus = remember { FocusRequester() }
+    val restSkipFocus = restSkipFocusRequester
     val restMinusFocus = remember { FocusRequester() }
     val restPlusFocus = remember { FocusRequester() }
 
@@ -1280,6 +1303,7 @@ private fun TvCristalVerticalOverlay(
     onRotateScreen: () -> Unit,
     rotateFocusRequester: FocusRequester,
     primaryActionFocusRequester: FocusRequester,
+    restSkipFocusRequester: FocusRequester,
     videoFramingFocusRequester: FocusRequester,
     onToggleSound: () -> Unit,
     onTogglePause: () -> Unit,
@@ -1314,7 +1338,7 @@ private fun TvCristalVerticalOverlay(
     val titleCardFocus = remember { FocusRequester() }
     val restMinusFocus = remember { FocusRequester() }
     val restPlusFocus = remember { FocusRequester() }
-    val restSkipFocus = remember { FocusRequester() }
+    val restSkipFocus = restSkipFocusRequester
     val activeSetFocus = remember { FocusRequester() }
 
     val repsMinusFocus = remember { FocusRequester() }

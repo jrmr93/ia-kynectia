@@ -343,6 +343,24 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val sessionId = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         if (!sessionId.isNullOrBlank() && !TvTrainingRepository.isLocalOnlyMode.value) {
             ensureSessionSyncActive(sessionId)
+            onTvWakeOrPowerOn()
+        }
+    }
+
+    /**
+     * Se invoca al encender la TV, salir de reposo / encendido instantáneo o volver a primer plano.
+     * Refresca la sugerencia cíclica desde el servidor y fuerza la actualización de la portada principal.
+     */
+    fun onTvWakeOrPowerOn() {
+        TvTrainingRepository.triggerHomeSuggestionRefresh()
+        val athleteId = TvSessionStorage.getSession()?.athleteId
+        if (!TvTrainingRepository.isLocalOnlyMode.value && TvSessionStorage.getSession()?.isPaired == true) {
+            viewModelScope.launch {
+                try {
+                    repository.refreshMyRoutines(userId = athleteId)
+                    TvTrainingRepository.triggerHomeSuggestionRefresh()
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -1264,6 +1282,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 repository.finishWorkoutSession(req)
                 repository.refreshMyRoutines(userId = TvSessionStorage.getSession()?.athleteId)
+                TvTrainingRepository.triggerHomeSuggestionRefresh()
             } catch (e: Exception) {
                 android.util.Log.e("TvViewModel", "Error al guardar sesión de TV en backend: ${e.message}")
             }
@@ -1584,6 +1603,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             if (!lastFinishedCelebrated) {
                 lastFinishedCelebrated = true
                 TvSoundManager.playWorkoutFinished()
+                viewModelScope.launch {
+                    try {
+                        repository.refreshMyRoutines(userId = TvSessionStorage.getSession()?.athleteId)
+                        TvTrainingRepository.triggerHomeSuggestionRefresh()
+                    } catch (_: Exception) {}
+                }
             }
             _uiState.value = TvUiState.Summary(
                 sessionId = sessionId,

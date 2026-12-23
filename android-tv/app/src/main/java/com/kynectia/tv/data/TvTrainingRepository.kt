@@ -61,6 +61,13 @@ class TvTrainingRepository(private val context: Context) {
         private val _forceRemoteSignOut = MutableStateFlow(false)
         val forceRemoteSignOut: StateFlow<Boolean> = _forceRemoteSignOut.asStateFlow()
 
+        private val _homeSuggestionTrigger = MutableStateFlow(0)
+        val homeSuggestionTrigger: StateFlow<Int> = _homeSuggestionTrigger.asStateFlow()
+
+        fun triggerHomeSuggestionRefresh() {
+            _homeSuggestionTrigger.value += 1
+        }
+
         fun consumeForceRemoteSignOut() {
             _forceRemoteSignOut.value = false
         }

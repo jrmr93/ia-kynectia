@@ -221,7 +221,29 @@ data class TvPairResponse(
     val userRoutinesCount: Int? = 0,
     val activeSession: ActiveWorkoutSessionData? = null,
     val myRoutineIds: List<Int>? = null,
-    val mediaState: TvMediaNowPlayingPayload? = null
+    val mediaState: TvMediaNowPlayingPayload? = null,
+    val state: TvRemoteLiveStateSnapshot? = null
+)
+
+@Serializable
+data class TvRemoteLiveStateSnapshot(
+    val routineName: String = "",
+    val exerciseName: String = "",
+    val currentExerciseIndex: Int = 0,
+    val totalExercises: Int = 0,
+    val currentSetNumber: Int = 1,
+    val totalSets: Int = 1,
+    val completedSetsCount: Int = 0,
+    val completedSetNumbers: List<Int> = emptyList(),
+    val reps: Int = 0,
+    val weightKg: Double = 0.0,
+    val isResting: Boolean = false,
+    val restSecondsRemaining: Int = 0,
+    val restSecondsTotal: Int = 60,
+    val elapsedWorkoutSeconds: Int = 0,
+    val isPaused: Boolean = false,
+    val isFinished: Boolean = false,
+    val controllerSource: String? = null
 )
 
 @Serializable

@@ -499,7 +499,10 @@ class TrainingRepository(private val context: Context) {
                 api.getActiveWorkoutSession(userId = user?.id)
             }
             if (res?.success == true && res.data != null) {
-                ActiveSessionManager.syncFromBackend(res.data.session)
+                com.kynectia.app.data.tv.TvCastManager.handleRemoteActiveSession(
+                    res.data.session,
+                    context.applicationContext
+                )
             }
         } catch (e: Exception) {
             Log.w(TAG, "No se pudo sincronizar sesión activa desde backend: ${e.message}")

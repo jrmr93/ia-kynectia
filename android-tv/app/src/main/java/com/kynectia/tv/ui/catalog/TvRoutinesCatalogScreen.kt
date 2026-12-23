@@ -113,6 +113,7 @@ fun TvRoutinesCatalogScreen(
 ) {
     val subscription by TvTrainingRepository.userSubscription.collectAsState()
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
+    val homeSuggestionTrigger by TvTrainingRepository.homeSuggestionTrigger.collectAsState()
 
     val suggestedCyclicRoutine = remember(myRoutinesState, routines) {
         if (!myRoutinesState.cyclicRoutinesEnabled) null
@@ -124,15 +125,28 @@ fun TvRoutinesCatalogScreen(
     var activeRoutine by remember {
         mutableStateOf(suggestedCyclicRoutine ?: routines.firstOrNull())
     }
-    var hasAppliedInitialSuggestion by remember {
-        mutableStateOf(suggestedCyclicRoutine != null)
+    var lastAppliedSuggestedId by remember {
+        mutableStateOf(suggestedCyclicRoutine?.id)
+    }
+    var lastAppliedTrigger by remember {
+        mutableIntStateOf(homeSuggestionTrigger)
     }
     var reorderingRoutineId by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(routines, suggestedCyclicRoutine?.id) {
-        if (!hasAppliedInitialSuggestion && suggestedCyclicRoutine != null) {
+    LaunchedEffect(routines, suggestedCyclicRoutine?.id, homeSuggestionTrigger) {
+        val triggerFired = homeSuggestionTrigger != lastAppliedTrigger
+        if (triggerFired) {
+            lastAppliedTrigger = homeSuggestionTrigger
+            if (suggestedCyclicRoutine != null) {
+                activeRoutine = suggestedCyclicRoutine
+                lastAppliedSuggestedId = suggestedCyclicRoutine.id
+                return@LaunchedEffect
+            }
+        }
+        val suggestedChanged = suggestedCyclicRoutine != null && suggestedCyclicRoutine.id != lastAppliedSuggestedId
+        if (suggestedChanged) {
             activeRoutine = suggestedCyclicRoutine
-            hasAppliedInitialSuggestion = true
+            lastAppliedSuggestedId = suggestedCyclicRoutine.id
             return@LaunchedEffect
         }
         val currentId = activeRoutine?.id
@@ -321,10 +335,7 @@ fun TvRoutinesCatalogScreen(
                 reorderingRoutineId = reorderingRoutineId,
                 hasNestedModalOpen = hasAnyNestedDialogOverRoutines,
                 onFilterChange = onFilterChange,
-                onRoutineSelected = {
-                    hasAppliedInitialSuggestion = true
-                    activeRoutine = it
-                },
+                onRoutineSelected = { activeRoutine = it },
                 onStartRoutine = handleStartRequest,
                 onToggleMyRoutine = onToggleMyRoutine,
                 onMoveMyRoutine = onMoveMyRoutine,

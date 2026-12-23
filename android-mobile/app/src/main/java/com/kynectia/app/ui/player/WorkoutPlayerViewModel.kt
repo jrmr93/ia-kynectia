@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.model.*
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
@@ -84,39 +85,107 @@ class WorkoutPlayerViewModel(
             val routine = repository.getWorkoutDetail(routineId)
             val catalog = repository.getExercises()
             if (routine != null && routine.exercises.isNotEmpty()) {
-                repository.startWorkoutSession(routine.id, routine.name)
+                val existingActive = ActiveSessionManager.activeSession.value
+                val isJoiningExistingSession = existingActive != null &&
+                    existingActive.routineId == routine.id &&
+                    (existingActive.backendSessionId ?: 0) > 0
+                val isJoiningTvSession = isJoiningExistingSession &&
+                    existingActive?.source.equals("tv", ignoreCase = true)
+
+                if (!isJoiningExistingSession) {
+                    repository.startWorkoutSession(routine.id, routine.name)
+                }
+
+                val tvSnapshot = if (isJoiningTvSession) {
+                    TvCastManager.fetchRemoteTvLiveState(appContext)?.takeIf {
+                        it.controllerSource.equals("tv", ignoreCase = true)
+                    }
+                } else {
+                    null
+                }
                 val lastPerfMap = repository.getLastExerciseLogs()
 
                 val initialSetsMap = mutableMapOf<Int, List<ExerciseSetState>>()
-                routine.exercises.forEach { ex ->
+                val initialCompletedMap = mutableMapOf<Int, List<CompletedSet>>()
+                val hydratedExIdx = tvSnapshot?.currentExerciseIndex?.coerceIn(0, routine.exercises.lastIndex) ?: 0
+
+                routine.exercises.forEachIndexed { exIdx, ex ->
                     val setsCount = if (ex.sets > 0) ex.sets else 5
                     val lastPerf = lastPerfMap[ex.exercise_name]
                     val fallbackWeight = lastPerf?.last_weight_kg?.takeIf { it > 0.0 } ?: (ex.recommended_weight_kg ?: 60.0)
                     val fallbackReps = lastPerf?.last_reps?.takeIf { it > 0 } ?: (if (ex.reps > 0) ex.reps else 8)
                     val fallbackRest = lastPerf?.last_rest_seconds?.takeIf { it > 0 } ?: (if (ex.rest_seconds > 0) ex.rest_seconds else 60)
                     val perSetMap = lastPerf?.last_sets?.associateBy { it.set_number } ?: emptyMap()
+
+                    val tvCompletedSetNums = if (tvSnapshot != null && exIdx == hydratedExIdx) {
+                        tvSnapshot.completedSetNumbers.toSet()
+                    } else if (tvSnapshot != null && exIdx < hydratedExIdx) {
+                        (1..setsCount).toSet()
+                    } else {
+                        emptySet()
+                    }
+
+                    val activeSetNumForHydration = tvSnapshot?.currentSetNumber?.coerceAtLeast(1) ?: 1
                     val sets = (1..setsCount).map { s ->
                         val pastSet = perSetMap[s]
+                        val isActiveHydratedSet = tvSnapshot != null && exIdx == hydratedExIdx && s == activeSetNumForHydration
                         ExerciseSetState(
                             setNumber = s,
-                            weightKg = pastSet?.weight_kg?.takeIf { it > 0.0 } ?: fallbackWeight,
-                            reps = pastSet?.reps?.takeIf { it > 0 } ?: fallbackReps,
-                            restSeconds = pastSet?.rest_seconds?.takeIf { it > 0 } ?: fallbackRest,
-                            isCompleted = false
+                            weightKg = if (isActiveHydratedSet && (tvSnapshot?.weightKg ?: 0.0) > 0.0) {
+                                tvSnapshot!!.weightKg
+                            } else {
+                                pastSet?.weight_kg?.takeIf { it > 0.0 } ?: fallbackWeight
+                            },
+                            reps = if (isActiveHydratedSet && (tvSnapshot?.reps ?: 0) > 0) {
+                                tvSnapshot!!.reps
+                            } else {
+                                pastSet?.reps?.takeIf { it > 0 } ?: fallbackReps
+                            },
+                            restSeconds = if (isActiveHydratedSet && (tvSnapshot?.restSecondsTotal ?: 0) > 0) {
+                                tvSnapshot!!.restSecondsTotal
+                            } else {
+                                pastSet?.rest_seconds?.takeIf { it > 0 } ?: fallbackRest
+                            },
+                            isCompleted = tvCompletedSetNums.contains(s)
                         )
                     }
                     initialSetsMap[ex.exercise_id] = sets
+                    val completedList = sets
+                        .filter { it.isCompleted }
+                        .map { s ->
+                            CompletedSet(
+                                setNumber = s.setNumber,
+                                targetReps = s.reps,
+                                completedReps = s.reps,
+                                weightKg = s.weightKg,
+                                isCompleted = true
+                            )
+                        }
+                    if (completedList.isNotEmpty()) {
+                        initialCompletedMap[ex.exercise_id] = completedList
+                    }
                 }
 
-                val firstExercise = routine.exercises.first()
-                val firstExerciseSets = initialSetsMap[firstExercise.exercise_id] ?: emptyList()
-                val initialSet = firstExerciseSets.firstOrNull()
-                val firstRest = initialSet?.restSeconds?.takeIf { it > 0 }
-                    ?: (if (firstExercise.rest_seconds > 0) firstExercise.rest_seconds else 60)
+                val targetExercise = routine.exercises[hydratedExIdx]
+                val targetExerciseSets = initialSetsMap[targetExercise.exercise_id] ?: emptyList()
+                val hydratedSetIdx = ((tvSnapshot?.currentSetNumber ?: 1) - 1)
+                    .coerceIn(0, (targetExerciseSets.size - 1).coerceAtLeast(0))
+                val initialSet = targetExerciseSets.getOrNull(hydratedSetIdx) ?: targetExerciseSets.firstOrNull()
+                val firstRest = tvSnapshot?.restSecondsTotal?.takeIf { it > 0 }
+                    ?: initialSet?.restSeconds?.takeIf { it > 0 }
+                    ?: (if (targetExercise.rest_seconds > 0) targetExercise.rest_seconds else 60)
+                val hydratedIsResting = tvSnapshot?.isResting == true
+                val hydratedRestRemaining = if (hydratedIsResting) {
+                    tvSnapshot!!.restSecondsRemaining.coerceIn(1, firstRest)
+                } else {
+                    firstRest
+                }
+                val hydratedElapsed = tvSnapshot?.elapsedWorkoutSeconds?.coerceAtLeast(0) ?: 0
+                val hydratedPaused = tvSnapshot?.isPaused == true
 
-                accumulatedWorkoutMs = 0L
+                accumulatedWorkoutMs = hydratedElapsed * 1000L
                 lastWorkoutTickRealtimeMs = SystemClock.elapsedRealtime()
-                restRemainingMs = firstRest * 1000L
+                restRemainingMs = if (hydratedIsResting) hydratedRestRemaining * 1000L else firstRest * 1000L
                 lastRestTickRealtimeMs = SystemClock.elapsedRealtime()
                 lastLoggedSetIndex = -1
                 processedCommandIds.clear()
@@ -124,18 +193,18 @@ class WorkoutPlayerViewModel(
                 _uiState.update {
                     it.copy(
                         routine = routine,
-                        currentExerciseIndex = 0,
-                        currentSetNumber = 1,
-                        selectedSetIndex = 0,
-                        targetReps = initialSet?.reps ?: firstExercise.reps,
-                        completedRepsInput = initialSet?.reps ?: firstExercise.reps,
-                        weightKgInput = initialSet?.weightKg ?: (firstExercise.recommended_weight_kg ?: 60.0),
-                        isResting = false,
+                        currentExerciseIndex = hydratedExIdx,
+                        currentSetNumber = initialSet?.setNumber ?: 1,
+                        selectedSetIndex = hydratedSetIdx,
+                        targetReps = initialSet?.reps ?: targetExercise.reps,
+                        completedRepsInput = initialSet?.reps ?: targetExercise.reps,
+                        weightKgInput = initialSet?.weightKg ?: (targetExercise.recommended_weight_kg ?: 60.0),
+                        isResting = hydratedIsResting,
                         restSecondsTotal = firstRest,
-                        restSecondsRemaining = firstRest,
-                        elapsedWorkoutSeconds = 0,
-                        isPaused = false,
-                        completedSetsByExercise = emptyMap(),
+                        restSecondsRemaining = hydratedRestRemaining,
+                        elapsedWorkoutSeconds = hydratedElapsed,
+                        isPaused = hydratedPaused,
+                        completedSetsByExercise = initialCompletedMap,
                         exerciseSetsMap = initialSetsMap,
                         availableExercisesCatalog = catalog,
                         isWorkoutFinished = false,
@@ -144,6 +213,9 @@ class WorkoutPlayerViewModel(
                 }
                 syncStateToTv()
                 startWorkoutTimer()
+                if (hydratedIsResting) {
+                    startRestTimer(onTimerFinished = { advanceIfExerciseCompleted() })
+                }
                 startTvRemoteCommandsListener()
 
                 // Capturar y guardar en BD una miniatura del video para cualquier ejercicio sin imagen

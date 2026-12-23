@@ -8,6 +8,7 @@ import com.kynectia.app.data.local.ActiveSessionManager
 import com.kynectia.app.data.local.CustomRoutinesStorage
 import com.kynectia.app.data.model.ActiveWorkoutSessionData
 import com.kynectia.app.data.model.TvLiveWorkoutPayload
+import com.kynectia.app.data.model.TvRemoteLiveStateSnapshot
 import com.kynectia.app.data.model.TvMediaControlRequest
 import com.kynectia.app.data.model.TvMediaNowPlayingPayload
 import com.kynectia.app.data.model.TvPairRequest
@@ -132,8 +133,62 @@ object TvCastManager {
     private val _pendingStartRoutineId = MutableStateFlow<Int?>(null)
     val pendingStartRoutineId: StateFlow<Int?> = _pendingStartRoutineId.asStateFlow()
 
+    @Volatile
+    private var lastAutoOpenedTvSessionId: Int? = null
+
     fun consumePendingStartRoutineId() {
         _pendingStartRoutineId.value = null
+    }
+
+    /**
+     * Sincroniza la sesión activa recibida del servidor (por polling o SSE) y,
+     * si fue iniciada desde la TV vinculada, abre automáticamente la misma rutina en el móvil.
+     */
+    fun handleRemoteActiveSession(session: ActiveWorkoutSessionData?, context: Context? = null) {
+        val targetCtx = context?.applicationContext ?: appContext
+        if (targetCtx != null) {
+            ActiveSessionManager.initialize(targetCtx)
+        }
+        ActiveSessionManager.syncFromBackend(session)
+
+        if (session == null) {
+            lastAutoOpenedTvSessionId = null
+            return
+        }
+
+        val routineId = session.routine_id ?: -1
+        val isFromTv = session.source.equals("tv", ignoreCase = true)
+        if (isFromTv &&
+            session.id > 0 &&
+            routineId > 0 &&
+            isAppInForeground &&
+            !WorkoutKeepAliveService.pipState.value.isWorkoutActive &&
+            lastAutoOpenedTvSessionId != session.id
+        ) {
+            lastAutoOpenedTvSessionId = session.id
+            _pendingStartRoutineId.value = routineId
+        }
+    }
+
+    /**
+     * Obtiene el snapshot en vivo publicado por la TV vinculada para que el móvil
+     * se sincronice con el ejercicio, serie, carga, reps, descanso y tiempo exactos.
+     */
+    suspend fun fetchRemoteTvLiveState(context: Context? = null): TvRemoteLiveStateSnapshot? {
+        val targetCtx = context?.applicationContext ?: appContext ?: return null
+        val sid = _pairedSessionId.value ?: return null
+        if (!_isTvConnected.value || sid.isBlank()) return null
+        return try {
+            val res = ApiClient.getService(targetCtx).getTvSessionStatus(sid)
+            if (res.success && res.data != null && res.data.isPaired) {
+                val st = res.data.state
+                if (st != null && !st.isFinished) st else null
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun initialize(context: Context) {
@@ -162,8 +217,7 @@ object TvCastManager {
                         if (_isTvConnected.value && !pairedSid.isNullOrBlank()) {
                             val status = api.getTvSessionStatus(pairedSid)
                             if (status.success && status.data != null) {
-                                ActiveSessionManager.initialize(context)
-                                ActiveSessionManager.syncFromBackend(status.data.activeSession)
+                                handleRemoteActiveSession(status.data.activeSession, context)
                                 status.data.myRoutineIds?.let { ids ->
                                     TrainingRepository.applyRemoteMyRoutineIds(ids)
                                 }
@@ -566,9 +620,9 @@ object TvCastManager {
                                                 source = if (activeObj.isNull("source")) null else activeObj.optString("source"),
                                                 notes = if (activeObj.isNull("notes")) null else activeObj.optString("notes")
                                             )
-                                            ActiveSessionManager.syncFromBackend(if (parsed.id > 0) parsed else null)
+                                            handleRemoteActiveSession(if (parsed.id > 0) parsed else null, ctx)
                                         } else {
-                                            ActiveSessionManager.syncFromBackend(null)
+                                            handleRemoteActiveSession(null, ctx)
                                         }
                                     } catch (_: Exception) {}
                                 } else if (eventName == "my_routines" && dataBuilder.isNotEmpty()) {

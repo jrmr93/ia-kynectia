@@ -76,7 +76,10 @@ class MainActivity : ComponentActivity() {
                 Intent.ACTION_SHUTDOWN -> TvMusicControlManager.onScreenTurnedOff(applicationContext)
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT,
-                Intent.ACTION_DREAMING_STOPPED -> TvMusicControlManager.onScreenTurnedOn(applicationContext)
+                Intent.ACTION_DREAMING_STOPPED -> {
+                    TvMusicControlManager.onScreenTurnedOn(applicationContext)
+                    viewModel.onTvWakeOrPowerOn()
+                }
             }
         }
     }
@@ -86,6 +89,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (!intent.getStringExtra("auto_started_reason").isNullOrBlank()) {
             TvMusicControlManager.onWakeOrColdBoot(applicationContext)
+            viewModel.onTvWakeOrPowerOn()
         }
     }
 
