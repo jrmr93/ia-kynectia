@@ -577,6 +577,16 @@ export class TvService {
     return count;
   }
 
+  static notifyUserEvent(userId: number, eventName: string, payload: Record<string, any>): void {
+    if (!Number.isFinite(userId) || userId <= 0) return;
+    loadSessionsFromDisk();
+    for (const [sid, session] of tvSessions.entries()) {
+      if (session.isPaired && session.pairedAthleteId === userId) {
+        broadcastSse(tvStreamClients, sid, eventName, payload);
+      }
+    }
+  }
+
   static resetWorkout(sessionId: string): boolean {
     const session = this.getSession(sessionId);
     if (!session) return false;
@@ -1282,9 +1292,11 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   let accountAvatarUrl: string | null = null;
   let accountUserType: string = 'atleta';
   let accountIsDeveloper = false;
+  let pairedScaleMac: string | null = null;
+  let pairedScaleName: string | null = null;
   if (session.pairedAthleteId) {
     const { rows: uRows } = await pool.query(
-      'SELECT id, is_active, ui_theme, theme_mode, mobile_session_active, avatar_url, user_type FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      'SELECT id, is_active, ui_theme, theme_mode, mobile_session_active, avatar_url, user_type, paired_scale_mac, paired_scale_name FROM users WHERE id = $1 AND deleted_at IS NULL;',
       [session.pairedAthleteId]
     );
     if (uRows.length === 0 || uRows[0].is_active === false) {
@@ -1299,6 +1311,8 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
       accountAvatarUrl = uRows[0].avatar_url || null;
       accountUserType = uRows[0].user_type || 'atleta';
       accountIsDeveloper = accountUserType === 'desarrollador';
+      pairedScaleMac = uRows[0].paired_scale_mac ? String(uRows[0].paired_scale_mac).toUpperCase() : null;
+      pairedScaleName = uRows[0].paired_scale_name || null;
       session.uiTheme = accountUiTheme;
       if (accountThemeMode === 'light' || accountThemeMode === 'dark') {
         session.themeMode = accountThemeMode;
@@ -1367,6 +1381,9 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     myRoutineIds,
     routinesVersion: versions.routinesVersion,
     exercisesVersion: versions.exercisesVersion,
+    bodyProgressVersion: versions.bodyProgressVersion,
+    pairedScaleMac: session.isPaired ? pairedScaleMac : null,
+    pairedScaleName: session.isPaired ? pairedScaleName : null,
     userRoutines: session.userRoutines || [],
     state: session.currentState || null,
     pendingCommands: session.pendingCommands || [],

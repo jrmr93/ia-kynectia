@@ -25,6 +25,7 @@ import tvRoutes from './modules/tv/tv.routes';
 import syncRoutes from './modules/sync/sync.routes';
 import alexaRoutes from './modules/alexa/alexa.routes';
 import spotifyRoutes from './modules/spotify/spotify.routes';
+import bodyProgressRoutes from './modules/bodyProgress/bodyProgress.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -151,6 +152,7 @@ export const createApp = (): Application => {
   apiV1.use('/sync', syncRoutes);
   apiV1.use('/alexa', alexaRoutes);
   apiV1.use('/spotify', spotifyRoutes);
+  apiV1.use('/body-progress', bodyProgressRoutes);
 
   app.use('/api/v1', apiV1);
 

@@ -163,6 +163,28 @@ interface TvApiService {
         @Path("id") id: Int,
         @Query("userId") userId: Int? = null
     ): ApiResponse<JsonElement?>
+
+    @GET("body-progress")
+    suspend fun getBodyProgress(
+        @Query("userId") userId: Int,
+        @Query("limit") limit: Int = 100
+    ): ApiResponse<TvBodyProgressResponse>
+
+    @POST("body-progress")
+    suspend fun createBodyMeasurement(
+        @Body body: TvCreateBodyMeasurementRequest
+    ): ApiResponse<TvBodyMeasurementEntry>
+
+    @DELETE("body-progress/{id}")
+    suspend fun deleteBodyMeasurement(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int
+    ): ApiResponse<JsonElement?>
+
+    @PUT("body-progress/scale")
+    suspend fun savePairedScale(
+        @Body body: TvSavePairedBleScaleRequest
+    ): ApiResponse<TvPairedBleScaleDto?>
 }
 
 object TvApiClient {

@@ -62,12 +62,15 @@ router.get('/status', async (req: Request, res: Response) => {
     let lastCompletedRoutineId: number | null = null;
     let lastCompletedRoutineName: string | null = null;
     let myRoutineIds: number[] | null = null;
+    let pairedScaleMac: string | null = null;
+    let pairedScaleName: string | null = null;
     const appConnectionMode = await getGlobalAppConnectionMode();
 
     if (checkedUserId && !isNaN(checkedUserId)) {
       const { rows } = await pool.query(
         `SELECT id, is_active, ui_theme, theme_mode, user_type, avatar_url, mobile_session_active,
-                cyclic_routines_enabled, last_completed_routine_id, last_completed_routine_name
+                cyclic_routines_enabled, last_completed_routine_id, last_completed_routine_name,
+                paired_scale_mac, paired_scale_name
          FROM users WHERE id = $1 AND deleted_at IS NULL;`,
         [checkedUserId]
       );
@@ -83,6 +86,8 @@ router.get('/status', async (req: Request, res: Response) => {
         cyclicRoutinesEnabled = Boolean(rows[0].cyclic_routines_enabled);
         lastCompletedRoutineId = rows[0].last_completed_routine_id ?? null;
         lastCompletedRoutineName = rows[0].last_completed_routine_name ?? null;
+        pairedScaleMac = rows[0].paired_scale_mac ? String(rows[0].paired_scale_mac).toUpperCase() : null;
+        pairedScaleName = rows[0].paired_scale_name || null;
       }
       try {
         const { rows: mrRows } = await pool.query(
@@ -118,6 +123,8 @@ router.get('/status', async (req: Request, res: Response) => {
         lastCompletedRoutineId,
         lastCompletedRoutineName,
         myRoutineIds,
+        pairedScaleMac,
+        pairedScaleName,
         serverTime: Date.now(),
       },
       'Estado de sincronización y usuario obtenido.'

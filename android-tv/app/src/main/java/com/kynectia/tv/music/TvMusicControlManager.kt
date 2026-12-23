@@ -602,7 +602,7 @@ object TvMusicControlManager {
     private var spotifyPollInFlight: Boolean = false
 
     private fun resolveCurrentUserId(): Int {
-        return TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        return TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
     }
 
     private fun pollSpotifyConnectIfNeeded(force: Boolean = false, preferFast: Boolean = false) {

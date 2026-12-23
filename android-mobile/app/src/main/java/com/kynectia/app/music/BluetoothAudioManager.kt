@@ -190,34 +190,69 @@ object BluetoothAudioManager {
         }
 
         if (hasPermissions(appCtx) && adapter.isEnabled) {
-            if (a2dpProxy == null) {
-                try {
-                    adapter.getProfileProxy(appCtx, profileListener, BluetoothProfile.A2DP)
-                } catch (_: Exception) {}
-            }
-            if (headsetProxy == null) {
-                try {
-                    adapter.getProfileProxy(appCtx, profileListener, BluetoothProfile.HEADSET)
-                } catch (_: Exception) {}
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastProxyRequestMs >= 30_000L) {
+                lastProxyRequestMs = nowMs
+                if (a2dpProxy == null && !a2dpProxyRequested) {
+                    a2dpProxyRequested = true
+                    try {
+                        adapter.getProfileProxy(appCtx, profileListener, BluetoothProfile.A2DP)
+                    } catch (_: Exception) {
+                        a2dpProxyRequested = false
+                    }
+                }
+                if (headsetProxy == null && !headsetProxyRequested) {
+                    headsetProxyRequested = true
+                    try {
+                        adapter.getProfileProxy(appCtx, profileListener, BluetoothProfile.HEADSET)
+                    } catch (_: Exception) {
+                        headsetProxyRequested = false
+                    }
+                }
             }
         }
     }
 
+    @Volatile
+    private var lastProxyRequestMs: Long = 0L
+    @Volatile
+    private var a2dpProxyRequested: Boolean = false
+    @Volatile
+    private var headsetProxyRequested: Boolean = false
+    @Volatile
+    private var lastConnectedRefreshMs: Long = 0L
+
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             when (profile) {
-                BluetoothProfile.A2DP -> a2dpProxy = proxy as? BluetoothA2dp
-                BluetoothProfile.HEADSET -> headsetProxy = proxy as? BluetoothHeadset
+                BluetoothProfile.A2DP -> {
+                    a2dpProxy = proxy as? BluetoothA2dp
+                    a2dpProxyRequested = false
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxy = proxy as? BluetoothHeadset
+                    headsetProxyRequested = false
+                }
             }
-            appContextRef?.let { refreshState(it) }
+            val now = System.currentTimeMillis()
+            if (now - lastConnectedRefreshMs >= 2_000L) {
+                lastConnectedRefreshMs = now
+                appContextRef?.let { refreshState(it) }
+            }
         }
 
         override fun onServiceDisconnected(profile: Int) {
             when (profile) {
-                BluetoothProfile.A2DP -> a2dpProxy = null
-                BluetoothProfile.HEADSET -> headsetProxy = null
+                BluetoothProfile.A2DP -> {
+                    a2dpProxy = null
+                    a2dpProxyRequested = false
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxy = null
+                    headsetProxyRequested = false
+                }
             }
-            appContextRef?.let { refreshState(it) }
+            // NO llamar a refreshState() aquí: evita bucle infinito getProfileProxy <-> onServiceDisconnected en Android 16
         }
     }
 

@@ -99,7 +99,7 @@ fun TvEditMyRoutineDialog(
                     )
                 }
                 val saved = repository.updateMyRoutineExercises(
-                    userId = TvSessionStorage.getSession()?.athleteId,
+                    userId = TvSessionStorage.getAthleteId(),
                     routineId = routine.id,
                     name = routine.name,
                     exercises = payload

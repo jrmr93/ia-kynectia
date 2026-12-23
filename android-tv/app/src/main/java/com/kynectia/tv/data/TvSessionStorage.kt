@@ -69,9 +69,25 @@ object TvSessionStorage {
         }
     }
 
-    fun updatePairedStatus(isPaired: Boolean, athleteName: String?, athleteId: Int? = null) {
+    fun updatePairedStatus(
+        isPaired: Boolean,
+        athleteName: String?,
+        athleteId: Int? = null,
+        sessionId: String? = null,
+        pinCode: String? = null,
+        qrPayload: String? = null
+    ) {
         val editor = prefs?.edit() ?: return
         editor.putBoolean(KEY_IS_PAIRED, isPaired)
+        if (!sessionId.isNullOrBlank()) {
+            editor.putString(KEY_SESSION_ID, sessionId)
+        }
+        if (!pinCode.isNullOrBlank()) {
+            editor.putString(KEY_PIN_CODE, pinCode)
+        }
+        if (!qrPayload.isNullOrBlank()) {
+            editor.putString(KEY_QR_PAYLOAD, qrPayload)
+        }
         if (athleteName != null) {
             editor.putString(KEY_ATHLETE_NAME, athleteName)
             TvOfflineCacheStorage.saveLastConnectedAccount(athleteName)
@@ -80,6 +96,17 @@ object TvSessionStorage {
             editor.putInt(KEY_ATHLETE_ID, athleteId)
         }
         editor.apply()
+    }
+
+    /**
+     * Devuelve el ID del atleta vinculado aunque falte temporalmente KEY_SESSION_ID
+     * (evita falsos "Vincula tu cuenta" o fallback erróneo a userId=1).
+     */
+    fun getAthleteId(): Int? {
+        val p = prefs ?: return null
+        val isPaired = p.getBoolean(KEY_IS_PAIRED, false)
+        val rawId = p.getInt(KEY_ATHLETE_ID, -1)
+        return if (isPaired && rawId > 0) rawId else null
     }
 
     fun getSession(): SavedTvSession? {

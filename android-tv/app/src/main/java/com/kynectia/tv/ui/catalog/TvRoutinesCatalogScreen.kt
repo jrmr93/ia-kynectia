@@ -207,6 +207,7 @@ fun TvRoutinesCatalogScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showRoutinesBrowser by remember { mutableStateOf(false) }
     var showExercisesCatalog by remember { mutableStateOf(false) }
+    var showBodyProgress by remember { mutableStateOf(false) }
     var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineLongPressMenu by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineToEditInMyRoutines by remember { mutableStateOf<WorkoutRoutine?>(null) }
@@ -216,6 +217,7 @@ fun TvRoutinesCatalogScreen(
         blockedRoutineAttempt != null ||
         showHistory ||
         showExercisesCatalog ||
+        showBodyProgress ||
         routineLongPressMenu != null ||
         routineToEditInMyRoutines != null ||
         showThemeDialog ||
@@ -267,6 +269,7 @@ fun TvRoutinesCatalogScreen(
                 onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
+                onOpenBodyProgress = { showBodyProgress = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -306,6 +309,7 @@ fun TvRoutinesCatalogScreen(
                 onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
+                onOpenBodyProgress = { showBodyProgress = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -615,6 +619,12 @@ fun TvRoutinesCatalogScreen(
             )
         }
 
+        if (showBodyProgress) {
+            TvBodyProgressDialog(
+                onDismiss = { showBodyProgress = false }
+            )
+        }
+
         if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
@@ -726,6 +736,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onEditMyRoutine: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenBodyProgress: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -807,6 +818,16 @@ private fun TvRoutinesCatalogVerticalContent(
                 label = "Historial",
                 compact = true,
                 onClick = onOpenHistory,
+                modifier = Modifier
+                    .weight(0.95f)
+                    .height(44.dp)
+                    .tvDirFocus(down = firstUtilityFocus)
+            )
+            TvRemoteActionButton(
+                icon = Icons.Default.MonitorWeight,
+                label = "Medidas",
+                compact = true,
+                onClick = onOpenBodyProgress,
                 modifier = Modifier
                     .weight(0.95f)
                     .height(44.dp)
@@ -949,6 +970,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onEditMyRoutine: (WorkoutRoutine) -> Unit = {},
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenBodyProgress: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -1024,6 +1046,15 @@ private fun TvRoutinesCatalogHorizontalContent(
                 icon = Icons.Default.DateRange,
                 label = "Historial",
                 onClick = onOpenHistory,
+                modifier = Modifier
+                    .height(44.dp)
+                    .tvDirFocus(down = downFromTopBar)
+            )
+
+            TvRemoteActionButton(
+                icon = Icons.Default.MonitorWeight,
+                label = "Medidas",
+                onClick = onOpenBodyProgress,
                 modifier = Modifier
                     .height(44.dp)
                     .tvDirFocus(down = downFromTopBar)

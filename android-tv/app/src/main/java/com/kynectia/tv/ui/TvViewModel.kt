@@ -139,6 +139,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private var hasCelebratedConnection: Boolean = false
     private var lastRoutinesVersion: Long = 0L
     private var lastExercisesVersion: Long = 0L
+    private var lastBodyProgressVersion: Long = 0L
 
     // Estado del motor de entrenamiento autónomo en TV
     private data class StandaloneSetConfig(
@@ -1770,6 +1771,27 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         applyCompanionLiveState(sessionId, athlete, liveState)
                     }
                 }
+                "body_progress" -> {
+                    val ver = obj.optLong("bodyProgressVersion", 0L)
+                    if (ver > 0L) {
+                        lastBodyProgressVersion = ver
+                    }
+                    TvTrainingRepository.bumpBodyProgressRefresh()
+                }
+                "ble_scale" -> {
+                    val mac = if (obj.isNull("mac_address")) null else obj.optString("mac_address", "").ifBlank { null }
+                    val name = if (obj.isNull("name")) null else obj.optString("name", "").ifBlank { null }
+                    com.kynectia.tv.bluetooth.TvOkokScaleBleManager.applyRemotePairedScale(
+                        getApplication(),
+                        macAddress = mac,
+                        name = name
+                    )
+                    val ver = obj.optLong("bodyProgressVersion", 0L)
+                    if (ver > 0L) {
+                        lastBodyProgressVersion = ver
+                    }
+                    TvTrainingRepository.bumpBodyProgressRefresh()
+                }
                 "active_session" -> {
                     val activeObj = obj.optJSONObject("activeSession")
                     val parsed = if (activeObj != null) {
@@ -2043,7 +2065,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
                         if (status.isPaired) {
                             TvTrainingRepository.setLocalOnlyMode(false)
-                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = status.pairedAthleteId)
+                            TvSessionStorage.updatePairedStatus(
+                                isPaired = true,
+                                athleteName = athlete,
+                                athleteId = status.pairedAthleteId,
+                                sessionId = status.sessionId,
+                                pinCode = status.pinCode,
+                                qrPayload = status.qrPayload
+                            )
                             hasCelebratedConnection = true
                             startSseStream(status.sessionId)
                             startPolling(status.sessionId)
@@ -2167,7 +2196,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             TvTrainingRepository.setLocalOnlyMode(false)
                             _isUserDeactivated.value = !status.isPairedUserActive
                             status.subscription?.let { TvTrainingRepository.updateUserSubscription(it) }
-                            val prevAthleteId = TvSessionStorage.getSession()?.athleteId
+                            val prevAthleteId = TvSessionStorage.getAthleteId()
                             val prevIsDev = TvTrainingRepository.isDeveloperAccount.value
                             val nextIsDev = status.pairedAthleteIsDeveloper ||
                                 status.pairedAthleteUserType.equals("desarrollador", ignoreCase = true)
@@ -2194,7 +2223,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                     repository.refreshMyRoutines(userId = status.pairedAthleteId)
                                 }
                             }
-                            TvSessionStorage.updatePairedStatus(isPaired = true, athleteName = athlete, athleteId = status.pairedAthleteId)
+                            TvSessionStorage.updatePairedStatus(
+                                isPaired = true,
+                                athleteName = athlete,
+                                athleteId = status.pairedAthleteId,
+                                sessionId = status.sessionId,
+                                pinCode = status.pinCode,
+                                qrPayload = status.qrPayload
+                            )
                             val prevCustomIds = repository.cachedWorkouts.value.filter { it.is_custom }.map { it.id }.toSet()
                             val newCustomIds = (status.userRoutines ?: emptyList()).map { it.id }.toSet()
                             val userRoutinesChanged = prevCustomIds != newCustomIds
@@ -2233,6 +2269,20 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                             lastExercisesVersion = status.exercisesVersion
+                        }
+
+                        if (status.isPaired) {
+                            com.kynectia.tv.bluetooth.TvOkokScaleBleManager.applyRemotePairedScale(
+                                getApplication(),
+                                macAddress = status.pairedScaleMac,
+                                name = status.pairedScaleName
+                            )
+                            if (status.bodyProgressVersion > 0L) {
+                                if (lastBodyProgressVersion != 0L && status.bodyProgressVersion > lastBodyProgressVersion) {
+                                    TvTrainingRepository.bumpBodyProgressRefresh()
+                                }
+                                lastBodyProgressVersion = status.bodyProgressVersion
+                            }
                         }
 
                         if (status.isPaired && status.state != null) {

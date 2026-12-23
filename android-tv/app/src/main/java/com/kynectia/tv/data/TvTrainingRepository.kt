@@ -104,6 +104,13 @@ class TvTrainingRepository(private val context: Context) {
         private val _myRoutinesState = MutableStateFlow(TvMyRoutinesResponse())
         val myRoutinesState: StateFlow<TvMyRoutinesResponse> = _myRoutinesState.asStateFlow()
 
+        private val _bodyProgressRefreshTrigger = MutableStateFlow(0L)
+        val bodyProgressRefreshTrigger: StateFlow<Long> = _bodyProgressRefreshTrigger.asStateFlow()
+
+        fun bumpBodyProgressRefresh() {
+            _bodyProgressRefreshTrigger.value = System.currentTimeMillis()
+        }
+
         fun applyRemoteMyRoutines(data: TvMyRoutinesResponse) {
             _myRoutinesState.value = data
         }
@@ -402,7 +409,7 @@ class TvTrainingRepository(private val context: Context) {
 
     suspend fun refreshMyRoutines(userId: Int?): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
         if (_isLocalOnlyMode.value) return@withContext _myRoutinesState.value
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         try {
             val res = withTimeoutOrNull(4500L) { api.getMyRoutines(userId = uid) }
             if (res?.success == true && res.data != null) {
@@ -416,7 +423,7 @@ class TvTrainingRepository(private val context: Context) {
     }
 
     suspend fun addRoutineToMyRoutines(userId: Int?, routineId: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         try {
             val res = api.addMyRoutine(TvAddMyRoutineRequest(userId = uid, routineId = routineId))
             if (res.success && res.data != null) {
@@ -430,7 +437,7 @@ class TvTrainingRepository(private val context: Context) {
     }
 
     suspend fun removeRoutineFromMyRoutines(userId: Int?, routineId: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         try {
             val res = api.removeMyRoutine(routineId = routineId, userId = uid)
             if (res.success && res.data != null) {
@@ -449,7 +456,7 @@ class TvTrainingRepository(private val context: Context) {
         name: String?,
         exercises: List<TvUpdateMyRoutineExerciseItem>
     ): WorkoutRoutine? = withContext(Dispatchers.IO) {
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         try {
             val res = api.updateMyRoutineExercises(
                 routineId = routineId,
@@ -470,7 +477,7 @@ class TvTrainingRepository(private val context: Context) {
     }
 
     suspend fun moveMyRoutine(userId: Int?, routineId: Int, delta: Int): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         val currentIds = _myRoutinesState.value.routineIds.toMutableList()
         val idx = currentIds.indexOf(routineId)
         val targetIdx = idx + delta
@@ -491,7 +498,7 @@ class TvTrainingRepository(private val context: Context) {
     }
 
     suspend fun setCyclicRoutinesEnabled(userId: Int?, enabled: Boolean): TvMyRoutinesResponse = withContext(Dispatchers.IO) {
-        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
+        val uid = userId?.takeIf { it > 0 } ?: TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId?.takeIf { it > 0 } ?: 1
         _myRoutinesState.value = _myRoutinesState.value.copy(cyclicRoutinesEnabled = enabled)
         try {
             val res = api.setCyclicRoutinesSetting(TvCyclicRoutinesSettingRequest(userId = uid, enabled = enabled))

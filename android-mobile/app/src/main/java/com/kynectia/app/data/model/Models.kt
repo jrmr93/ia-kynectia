@@ -371,6 +371,7 @@ data class SyncStatusData(
     val routinesVersion: Long = 0L,
     val exercisesVersion: Long = 0L,
     val usersVersion: Long = 0L,
+    val bodyProgressVersion: Long = 0L,
     val isUserActive: Boolean = true,
     val checkedUserId: Int? = null,
     val subscription: UserSubscriptionEntitlements? = null,
@@ -383,6 +384,8 @@ data class SyncStatusData(
     val lastCompletedRoutineId: Int? = null,
     val lastCompletedRoutineName: String? = null,
     val myRoutineIds: List<Int>? = null,
+    val pairedScaleMac: String? = null,
+    val pairedScaleName: String? = null,
     val serverTime: Long = 0L
 )
 

@@ -190,5 +190,33 @@ interface KynectiaApiService {
     suspend fun setCyclicRoutinesSetting(
         @Body body: CyclicRoutinesSettingRequest
     ): ApiResponse<MyRoutinesResponse>
+
+    @GET("body-progress")
+    suspend fun getBodyProgress(
+        @Query("userId") userId: Int,
+        @Query("limit") limit: Int = 100
+    ): ApiResponse<BodyProgressResponse>
+
+    @POST("body-progress")
+    suspend fun createBodyMeasurement(
+        @Body body: CreateBodyMeasurementRequest
+    ): ApiResponse<BodyMeasurementEntry>
+
+    @DELETE("body-progress/{id}")
+    suspend fun deleteBodyMeasurement(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int
+    ): ApiResponse<JsonElement?>
+
+    @Multipart
+    @POST("body-progress/upload-photo")
+    suspend fun uploadProgressPhoto(
+        @Part photo: okhttp3.MultipartBody.Part
+    ): ApiResponse<ProgressPhotoUploadResponse>
+
+    @PUT("body-progress/scale")
+    suspend fun savePairedScale(
+        @Body body: SavePairedBleScaleRequest
+    ): ApiResponse<PairedBleScaleDto?>
 }
 

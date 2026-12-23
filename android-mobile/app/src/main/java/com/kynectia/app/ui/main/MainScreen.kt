@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import com.kynectia.app.ui.common.UniversalMusicBar
 import com.kynectia.app.ui.exercises.ExercisesScreen
 import com.kynectia.app.ui.exercises.ExercisesViewModel
 import com.kynectia.app.ui.history.WorkoutHistoryScreen
+import com.kynectia.app.ui.progress.BodyProgressScreen
 import com.kynectia.app.ui.settings.SettingsScreen
 import com.kynectia.app.ui.workouts.WorkoutsScreen
 import com.kynectia.app.ui.workouts.WorkoutsViewModel
@@ -32,6 +34,7 @@ enum class MainTab {
     WORKOUTS,
     EXERCISES,
     HISTORY,
+    PROGRESS,
     SETTINGS
 }
 
@@ -107,6 +110,20 @@ fun MainScreen(
                 )
 
                 NavigationBarItem(
+                    selected = selectedTab == MainTab.PROGRESS,
+                    onClick = { selectedTab = MainTab.PROGRESS },
+                    icon = { Icon(Icons.Default.MonitorWeight, contentDescription = "Medidas") },
+                    label = { Text("Medidas", maxLines = 1) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Blanco,
+                        selectedTextColor = KynectiaLime,
+                        indicatorColor = KynectiaLime,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+                )
+
+                NavigationBarItem(
                     selected = selectedTab == MainTab.SETTINGS,
                     onClick = { selectedTab = MainTab.SETTINGS },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Ajustes") },
@@ -161,6 +178,9 @@ fun MainScreen(
                             jumpToLatestHistoryDate = false
                         }
                     )
+                }
+                MainTab.PROGRESS -> {
+                    BodyProgressScreen(repository = repository)
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(

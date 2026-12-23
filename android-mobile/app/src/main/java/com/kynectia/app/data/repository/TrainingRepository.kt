@@ -43,6 +43,7 @@ class TrainingRepository(private val context: Context) {
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var lastRoutinesVersion: Long = 0L
     private var lastExercisesVersion: Long = 0L
+    private var lastBodyProgressVersion: Long = 0L
 
     companion object {
         private const val TAG = "TrainingRepository"
@@ -63,6 +64,13 @@ class TrainingRepository(private val context: Context) {
         // Rol desarrollador y modo global de conexión administrado desde la web admin
         private val _isDeveloperAccount = MutableStateFlow(false)
         val isDeveloperAccount: StateFlow<Boolean> = _isDeveloperAccount.asStateFlow()
+
+        private val _bodyProgressRefreshTrigger = MutableStateFlow(0L)
+        val bodyProgressRefreshTrigger: StateFlow<Long> = _bodyProgressRefreshTrigger.asStateFlow()
+
+        fun bumpBodyProgressRefresh() {
+            _bodyProgressRefreshTrigger.value = System.currentTimeMillis()
+        }
 
         private val _globalAppConnectionMode = MutableStateFlow("internet")
         val globalAppConnectionMode: StateFlow<String> = _globalAppConnectionMode.asStateFlow()
@@ -172,6 +180,19 @@ class TrainingRepository(private val context: Context) {
                                 syncFromBackend()
                             }
                             lastExercisesVersion = data.exercisesVersion
+                        }
+                        if (sessionManager.isLoggedIn) {
+                            com.kynectia.app.bluetooth.OkokScaleBleManager.applyRemotePairedScale(
+                                context = context.applicationContext,
+                                macAddress = data.pairedScaleMac,
+                                name = data.pairedScaleName
+                            )
+                            if (data.bodyProgressVersion > 0L) {
+                                if (lastBodyProgressVersion != 0L && data.bodyProgressVersion > lastBodyProgressVersion) {
+                                    bumpBodyProgressRefresh()
+                                }
+                                lastBodyProgressVersion = data.bodyProgressVersion
+                            }
                         }
                     }
                 } catch (_: Exception) {}
@@ -396,6 +417,7 @@ class TrainingRepository(private val context: Context) {
         sessionManager.clearSession()
         lastRoutinesVersion = 0L
         lastExercisesVersion = 0L
+        lastBodyProgressVersion = 0L
         _isDeveloperAccount.value = false
         _isUserDeactivated.value = false
         com.kynectia.app.music.MusicControlManager.clearSessionMediaState(context)

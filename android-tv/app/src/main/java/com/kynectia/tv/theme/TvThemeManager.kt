@@ -242,7 +242,7 @@ object TvThemeManager {
 
     fun syncAccountThemeToServer() {
         if (TvTrainingRepository.isLocalOnlyMode.value) return
-        val userId = TvSessionStorage.getSession()?.athleteId ?: return
+        val userId = TvSessionStorage.getAthleteId() ?: return
         if (userId <= 0) return
         val uiTheme = selectedVisualTheme.id
         val mode = getThemeKey()

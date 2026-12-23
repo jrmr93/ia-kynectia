@@ -1,0 +1,85 @@
+package com.kynectia.tv.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class TvBodyMeasurementEntry(
+    val id: Int = 0,
+    val user_id: Int = 0,
+    val weight_kg: Double? = null,
+    val body_fat_pct: Double? = null,
+    val muscle_mass_kg: Double? = null,
+    val neck_cm: Double? = null,
+    val shoulders_cm: Double? = null,
+    val chest_cm: Double? = null,
+    val waist_cm: Double? = null,
+    val abdomen_cm: Double? = null,
+    val hips_cm: Double? = null,
+    val left_arm_cm: Double? = null,
+    val right_arm_cm: Double? = null,
+    val left_thigh_cm: Double? = null,
+    val right_thigh_cm: Double? = null,
+    val left_calf_cm: Double? = null,
+    val right_calf_cm: Double? = null,
+    val source: String = "manual",
+    val scale_name: String? = null,
+    val scale_mac: String? = null,
+    val notes: String? = null,
+    val measured_at: String = "",
+    val created_at: String = ""
+)
+
+@Serializable
+data class TvBodyProgressSummary(
+    val total_entries: Int = 0,
+    val latest_weight_kg: Double? = null,
+    val previous_weight_kg: Double? = null,
+    val weight_delta_kg: Double? = null,
+    val target_weight_kg: Double? = null,
+    val height_cm: Double? = null
+)
+
+@Serializable
+data class TvPairedBleScaleDto(
+    val mac_address: String = "",
+    val name: String = "Báscula OKOK"
+)
+
+@Serializable
+data class TvSavePairedBleScaleRequest(
+    val user_id: Int,
+    val mac_address: String? = null,
+    val name: String? = null
+)
+
+@Serializable
+data class TvBodyProgressResponse(
+    val items: List<TvBodyMeasurementEntry> = emptyList(),
+    val summary: TvBodyProgressSummary = TvBodyProgressSummary(),
+    val paired_scale: TvPairedBleScaleDto? = null,
+    val body_progress_version: Long = 0L
+)
+
+@Serializable
+data class TvCreateBodyMeasurementRequest(
+    val user_id: Int,
+    val weight_kg: Double? = null,
+    val body_fat_pct: Double? = null,
+    val muscle_mass_kg: Double? = null,
+    val neck_cm: Double? = null,
+    val shoulders_cm: Double? = null,
+    val chest_cm: Double? = null,
+    val waist_cm: Double? = null,
+    val abdomen_cm: Double? = null,
+    val hips_cm: Double? = null,
+    val left_arm_cm: Double? = null,
+    val right_arm_cm: Double? = null,
+    val left_thigh_cm: Double? = null,
+    val right_thigh_cm: Double? = null,
+    val left_calf_cm: Double? = null,
+    val right_calf_cm: Double? = null,
+    val source: String = "manual",
+    val scale_name: String? = null,
+    val scale_mac: String? = null,
+    val notes: String? = null
+)
