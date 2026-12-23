@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AuthController } from './auth.controller';
-import { requireAuth, requirePermission } from '../../middleware/auth';
+import { requireAuth, requirePermission, requireUserAuthAllowExpired } from '../../middleware/auth';
 import { validateRequest } from '../../middleware/validate';
 
 const router = Router();
@@ -49,7 +49,7 @@ router.post('/google', validateRequest({ body: googleLoginSchema }), AuthControl
 router.put('/onboarding', requireAuth, validateRequest({ body: onboardingSchema }), AuthController.onboarding);
 router.get('/me', requireAuth, AuthController.me);
 router.post('/change-password', requireAuth, validateRequest({ body: changePasswordSchema }), AuthController.changePassword);
-router.post('/mobile-logout', requireAuth, AuthController.mobileLogout);
+router.post('/mobile-logout', requireUserAuthAllowExpired, AuthController.mobileLogout);
 router.post('/logout', requireAuth, AuthController.logout);
 
 export default router;

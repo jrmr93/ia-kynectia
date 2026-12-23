@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { pool } from '../../database/pool';
+import { optimizeImageBufferToWebp } from '../../utils/imageOptimizer';
 import { postJsonIpv4, resolveGeminiCredentials } from '../exercises/exerciseAutofill.service';
 
 export interface CoverReferenceItem {
@@ -320,10 +321,14 @@ export class RoutineCoverAiService {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     }
 
-    const ext = extFromMime(imgMime);
+    const rawExt = extFromMime(imgMime);
+    const optimized = await optimizeImageBufferToWebp(imgBuffer, imgMime, rawExt, 1280, 82);
+    const ext = optimized.ext;
+    const finalMime = optimized.mimeType;
+    const finalBuffer = optimized.buffer;
     const filename = `portada_ia_${slugify(cleanName)}-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`;
     const targetPath = path.resolve(UPLOADS_DIR, filename);
-    fs.writeFileSync(targetPath, imgBuffer);
+    fs.writeFileSync(targetPath, finalBuffer);
 
     const relativePath = `/uploads/${filename}`;
     let assetId: number | null = null;
@@ -333,7 +338,7 @@ export class RoutineCoverAiService {
            original_name, stored_filename, file_path, mime_type, file_size_bytes, asset_type
          ) VALUES ($1, $2, $3, $4, $5, 'image')
          RETURNING id;`,
-        [`portada_ia_${slugify(cleanName)}${ext}`, filename, relativePath, imgMime, imgBuffer.length]
+        [`portada_ia_${slugify(cleanName)}${ext}`, filename, relativePath, finalMime, finalBuffer.length]
       );
       assetId = assetRes.rows[0]?.id ?? null;
     } catch {

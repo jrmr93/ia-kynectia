@@ -198,12 +198,15 @@ object MusicControlManager {
         _spotifyStatusMessage.value = null
     }
 
-    private fun resolveUserId(context: Context): Int {
-        return SessionManager.getInstance(context.applicationContext).getUserProfile().id.takeIf { it > 0 } ?: 1
+    private fun resolveUserId(context: Context): Int? {
+        val sm = SessionManager.getInstance(context.applicationContext)
+        if (!sm.isLoggedIn) return null
+        return sm.getUserProfile().id.takeIf { it > 0 }
     }
 
     private fun pollSpotifyConnectIfNeeded(context: Context, force: Boolean = false, preferFast: Boolean = false) {
-        if (!TrainingRepository.isDeveloperAccount.value) {
+        val uid = resolveUserId(context)
+        if (uid == null || !TrainingRepository.isDeveloperAccount.value) {
             spotifyConnectState = null
             _spotifyDevices.value = emptyList()
             if (_controlTarget.value == MusicControlTarget.SPOTIFY_API) {
@@ -225,9 +228,9 @@ object MusicControlManager {
         lastSpotifyPollMs = now
         spotifyPollInFlight = true
         val appCtx = context.applicationContext
-        val uid = resolveUserId(appCtx)
         scope.launch {
             try {
+                if (!SessionManager.getInstance(appCtx).isLoggedIn) return@launch
                 val res = ApiClient.getService(appCtx).getSpotifyNowPlaying(userId = uid)
                 if (res.success && res.data != null) {
                     spotifyConnectState = res.data
@@ -240,13 +243,13 @@ object MusicControlManager {
     }
 
     fun refreshSpotifyDevices(context: Context) {
-        if (!TrainingRepository.isDeveloperAccount.value) {
+        val uid = resolveUserId(context)
+        if (uid == null || !TrainingRepository.isDeveloperAccount.value) {
             _spotifyDevices.value = emptyList()
             _isLoadingSpotifyDevices.value = false
             return
         }
         val appCtx = context.applicationContext
-        val uid = resolveUserId(appCtx)
         _isLoadingSpotifyDevices.value = true
         scope.launch {
             try {
@@ -262,9 +265,9 @@ object MusicControlManager {
     }
 
     fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
-        if (!TrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
+        val uid = resolveUserId(context)
+        if (uid == null || !TrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
         val appCtx = context.applicationContext
-        val uid = resolveUserId(appCtx)
         _spotifyStatusMessage.value = "Cambiando a ${device.name}..."
         scope.launch {
             try {
@@ -692,7 +695,7 @@ object MusicControlManager {
 
         if (shouldUseSpotifyConnect && sp != null) {
             val appCtx = context.applicationContext
-            val uid = resolveUserId(appCtx)
+            val uid = resolveUserId(appCtx) ?: return
             val normalizedAction = action.uppercase()
             if (normalizedAction == "PLAY_PAUSE") {
                 _state.value = _state.value.copy(isPlaying = !_state.value.isPlaying)

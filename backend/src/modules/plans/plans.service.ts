@@ -69,6 +69,17 @@ export interface PlanDto {
   promoEndDate?: string;
 }
 
+const ENTITLEMENTS_CACHE_TTL_MS = 15_000;
+const entitlementsCache = new Map<number, { data: any; expiresAt: number; usersVersion: number }>();
+
+export function invalidateEntitlementsCache(userId?: number): void {
+  if (userId !== undefined) {
+    entitlementsCache.delete(userId);
+  } else {
+    entitlementsCache.clear();
+  }
+}
+
 export class PlansService {
   static async list(isActive?: boolean) {
     const conditions: string[] = ['deleted_at IS NULL'];
@@ -363,6 +374,12 @@ export class PlansService {
   }
 
   static async getUserSubscriptionEntitlements(userId: number) {
+    const currentUsersVersion = syncManager.getVersions().usersVersion;
+    const cached = entitlementsCache.get(userId);
+    if (cached && cached.usersVersion === currentUsersVersion && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+
     // 1. Buscar la suscripción activa más reciente del usuario
     const subRes = await pool.query(
       `SELECT p.id as plan_id, p.name as plan_name, p.billing_cycle, p.features_config
@@ -403,7 +420,7 @@ export class PlansService {
     );
     const weeklyWorkoutsUsed = weeklyRes.rows[0]?.total || 0;
 
-    return {
+    const result = {
       planId: planRow?.plan_id || null,
       planName,
       billingCycle,
@@ -413,5 +430,11 @@ export class PlansService {
         weeklyWorkoutsUsed,
       },
     };
+    entitlementsCache.set(userId, {
+      data: result,
+      expiresAt: Date.now() + ENTITLEMENTS_CACHE_TTL_MS,
+      usersVersion: currentUsersVersion,
+    });
+    return result;
   }
 }

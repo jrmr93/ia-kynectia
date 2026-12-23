@@ -115,6 +115,60 @@ export const requireAuth = async (
   }
 };
 
+export const requireUserAuthAllowExpired = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      sendError(res, 'Acceso denegado. Token no proporcionado o formato inválido.', 401);
+      return;
+    }
+
+    const token = authHeader.split(' ')[1];
+    let decoded: { userId?: number; role?: string };
+    try {
+      decoded = jwt.verify(token, env.JWT_SECRET) as { userId?: number; role?: string };
+    } catch (verifyErr: any) {
+      if (verifyErr?.name === 'TokenExpiredError') {
+        // Solo en cierre de sesión: aceptar JWT expirado si su firma criptográfica sigue siendo válida
+        decoded = jwt.verify(token, env.JWT_SECRET, { ignoreExpiration: true }) as {
+          userId?: number;
+          role?: string;
+        };
+      } else {
+        throw verifyErr;
+      }
+    }
+
+    if (!decoded.userId || !Number.isFinite(Number(decoded.userId))) {
+      sendError(res, 'Token no válido para cierre de sesión móvil.', 401);
+      return;
+    }
+
+    const { rows: userRows } = await pool.query(
+      'SELECT id, full_name, email FROM users WHERE id = $1 AND deleted_at IS NULL;',
+      [decoded.userId]
+    );
+    if (userRows.length === 0) {
+      sendError(res, 'Usuario atleta no encontrado o eliminado.', 401);
+      return;
+    }
+
+    req.user = {
+      id: userRows[0].id,
+      email: userRows[0].email,
+      fullName: userRows[0].full_name,
+      role: decoded.role || 'athlete',
+    };
+    next();
+  } catch {
+    sendError(res, 'Token inválido o corrupto.', 401);
+  }
+};
+
 export const requirePermission = (permissionCode: string) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.admin) {

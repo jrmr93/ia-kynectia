@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { Sidebar } from './components/Sidebar';
@@ -6,18 +6,36 @@ import type { NavigationTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { LoginView } from './views/LoginView';
 import { DashboardView } from './views/DashboardView';
-import { UsersView } from './views/UsersView';
-import { MusclesView } from './views/MusclesView';
-import { EquipmentView } from './views/EquipmentView';
-import { ExercisesView } from './views/ExercisesView';
-import { WorkoutsView } from './views/WorkoutsView';
-import { WorkoutSessionsView } from './views/WorkoutSessionsView';
-import { PlansView } from './views/PlansView';
-import { AdsView } from './views/AdsView';
-import { AiSettingsView } from './views/AiSettingsView';
-import { AppConnectionView } from './views/AppConnectionView';
-import { AuditView } from './views/AuditView';
 import { RefreshCw } from 'lucide-react';
+
+// Code splitting por pestaña: el panel carga rápido y descarga cada módulo solo al abrirlo
+const UsersView = React.lazy(() => import('./views/UsersView').then((m) => ({ default: m.UsersView })));
+const MusclesView = React.lazy(() => import('./views/MusclesView').then((m) => ({ default: m.MusclesView })));
+const EquipmentView = React.lazy(() => import('./views/EquipmentView').then((m) => ({ default: m.EquipmentView })));
+const ExercisesView = React.lazy(() => import('./views/ExercisesView').then((m) => ({ default: m.ExercisesView })));
+const WorkoutsView = React.lazy(() => import('./views/WorkoutsView').then((m) => ({ default: m.WorkoutsView })));
+const WorkoutSessionsView = React.lazy(() => import('./views/WorkoutSessionsView').then((m) => ({ default: m.WorkoutSessionsView })));
+const PlansView = React.lazy(() => import('./views/PlansView').then((m) => ({ default: m.PlansView })));
+const AdsView = React.lazy(() => import('./views/AdsView').then((m) => ({ default: m.AdsView })));
+const AiSettingsView = React.lazy(() => import('./views/AiSettingsView').then((m) => ({ default: m.AiSettingsView })));
+const AppConnectionView = React.lazy(() => import('./views/AppConnectionView').then((m) => ({ default: m.AppConnectionView })));
+const AuditView = React.lazy(() => import('./views/AuditView').then((m) => ({ default: m.AuditView })));
+
+const ViewFallback: React.FC = () => (
+  <div
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '48px 16px',
+      color: 'var(--text-muted)',
+      gap: '12px',
+    }}
+  >
+    <RefreshCw size={22} className="spin-animation" style={{ color: 'var(--accent-cyan)' }} />
+    <span style={{ fontSize: '0.9rem' }}>Cargando módulo...</span>
+  </div>
+);
 
 const AdminLayout: React.FC = () => {
   const { admin, loading } = useAuth();
@@ -87,17 +105,19 @@ const AdminLayout: React.FC = () => {
       <div className="main-content">
         <Header title={headerInfo.title} subtitle={headerInfo.subtitle} />
         {activeTab === 'dashboard' && <DashboardView />}
-        {activeTab === 'users' && <UsersView />}
-        {activeTab === 'muscles' && <MusclesView />}
-        {activeTab === 'equipment' && <EquipmentView />}
-        {activeTab === 'exercises' && <ExercisesView />}
-        {activeTab === 'workouts' && <WorkoutsView />}
-        {activeTab === 'sessions' && <WorkoutSessionsView />}
-        {activeTab === 'plans' && <PlansView />}
-        {activeTab === 'ads' && <AdsView />}
-        {activeTab === 'ai' && <AiSettingsView />}
-        {activeTab === 'connection' && <AppConnectionView />}
-        {activeTab === 'audit' && <AuditView />}
+        <Suspense fallback={<ViewFallback />}>
+          {activeTab === 'users' && <UsersView />}
+          {activeTab === 'muscles' && <MusclesView />}
+          {activeTab === 'equipment' && <EquipmentView />}
+          {activeTab === 'exercises' && <ExercisesView />}
+          {activeTab === 'workouts' && <WorkoutsView />}
+          {activeTab === 'sessions' && <WorkoutSessionsView />}
+          {activeTab === 'plans' && <PlansView />}
+          {activeTab === 'ads' && <AdsView />}
+          {activeTab === 'ai' && <AiSettingsView />}
+          {activeTab === 'connection' && <AppConnectionView />}
+          {activeTab === 'audit' && <AuditView />}
+        </Suspense>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import express, { Application, Request, Response } from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -72,7 +73,20 @@ export const createApp = (): Application => {
   });
   app.use(limiter);
 
-  // 3. Middlewares de parseo y logging (guardando rawBody para validar firma criptográfica de Amazon Alexa)
+  // 3. Compresión HTTP (gzip) para JSON/respuestas grandes, EXCLUYENDO SSE en tiempo real
+  app.use(
+    compression({
+      filter: (req, res) => {
+        const accept = req.headers.accept || '';
+        if (accept.includes('text/event-stream') || req.originalUrl.includes('/stream/')) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    })
+  );
+
+  // 4. Middlewares de parseo y logging (guardando rawBody para validar firma criptográfica de Amazon Alexa)
   app.use(
     express.json({
       limit: '10mb',
@@ -83,13 +97,37 @@ export const createApp = (): Application => {
   );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-  if (env.NODE_ENV !== 'test') {
+  if (env.NODE_ENV === 'development') {
     app.use(morgan('dev'));
+  } else if (env.NODE_ENV !== 'test') {
+    // En producción registrar solo errores HTTP (>= 400) y peticiones lentas (> 400 ms) para evitar I/O innecesario en HDD
+    app.use(
+      morgan('combined', {
+        skip: (_req, res) => res.statusCode < 400,
+      })
+    );
+    app.use((req, res, next) => {
+      if (req.originalUrl.includes('/stream/')) return next();
+      const start = Date.now();
+      res.on('finish', () => {
+        const duration = Date.now() - start;
+        if (duration > 400) {
+          console.warn(`[Slow Request ${duration}ms] ${req.method} ${req.originalUrl} -> ${res.statusCode}`);
+        }
+      });
+      next();
+    });
   }
 
-  // 4. Servir archivos subidos estáticos
+  // 5. Servir archivos subidos estáticos con caché HTTP largo (los nombres llevan timestamp/hash único)
   const uploadsPath = path.resolve(__dirname, '../uploads');
-  app.use('/uploads', express.static(uploadsPath));
+  app.use(
+    '/uploads',
+    express.static(uploadsPath, {
+      maxAge: '30d',
+      immutable: true,
+    })
+  );
 
   // 5. Healthcheck
   app.get('/api/health', (_req: Request, res: Response) => {

@@ -37,9 +37,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.kynectia.app.R
+import com.kynectia.app.utils.VideoCacheProvider
 
 /**
  * Reproductor de video de ejercicio sin parpadeo en Jetpack Compose:
@@ -83,6 +85,11 @@ fun ExerciseVideoPlayer(
                 .build()
 
             ExoPlayer.Builder(context.applicationContext)
+                .setMediaSourceFactory(
+                    DefaultMediaSourceFactory(
+                        VideoCacheProvider.getCacheDataSourceFactory(context.applicationContext)
+                    )
+                )
                 .setLoadControl(smoothLoadControl)
                 .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
                 .setHandleAudioBecomingNoisy(false)

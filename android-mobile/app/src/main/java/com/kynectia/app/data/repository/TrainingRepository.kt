@@ -103,11 +103,23 @@ class TrainingRepository(private val context: Context) {
     private fun startRealtimeSyncLoop() {
         repositoryScope.launch {
             while (true) {
+                if (!sessionManager.isLoggedIn) {
+                    delay(1500)
+                    continue
+                }
                 try {
                     val user = sessionManager.getUserProfile()
-                    val userId = user?.id
+                    val userId = user.id.takeIf { it > 0 }
+                    if (userId == null) {
+                        delay(1500)
+                        continue
+                    }
                     val res = withTimeoutOrNull(4500L) {
                         api.getSyncStatus(userId = userId)
+                    }
+                    if (!sessionManager.isLoggedIn) {
+                        delay(1500)
+                        continue
                     }
                     if (res?.success == true && res.data != null) {
                         val data = res.data
@@ -382,7 +394,10 @@ class TrainingRepository(private val context: Context) {
         } catch (_: Exception) {}
         ActiveSessionManager.clearSession()
         sessionManager.clearSession()
+        lastRoutinesVersion = 0L
+        lastExercisesVersion = 0L
         _isDeveloperAccount.value = false
+        _isUserDeactivated.value = false
         com.kynectia.app.music.MusicControlManager.clearSessionMediaState(context)
     }
 

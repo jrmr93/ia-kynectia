@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { MediaService } from './media.service';
 import { sendSuccess, sendError, parseIdParam } from '../../utils/response';
+import { optimizeUploadedFileToWebp } from '../../utils/imageOptimizer';
 
 export class MediaController {
   static async upload(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -16,7 +17,10 @@ export class MediaController {
         ? 'image'
         : 'document';
 
-      const asset = await MediaService.registerAsset(req.file, assetType);
+      const processedFile =
+        assetType === 'image' ? await optimizeUploadedFileToWebp(req.file, 1280, 82) : req.file;
+
+      const asset = await MediaService.registerAsset(processedFile, assetType);
       const fileUrl = `${req.protocol}://${req.get('host')}${asset.file_path}`;
 
       sendSuccess(res, { ...asset, fullUrl: fileUrl }, 'Archivo multimedia subido con éxito.', 201);

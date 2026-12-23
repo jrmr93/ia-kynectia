@@ -186,8 +186,27 @@ object TvCastManager {
             } else {
                 null
             }
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 404) {
+                handleStaleTvSession404(targetCtx, sid)
+            }
+            null
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun handleStaleTvSession404(context: Context?, deadSessionId: String) {
+        if (_pairedSessionId.value == deadSessionId || deadSessionId.isNotBlank()) {
+            Log.w(TAG, "Sesión TV inexistente en servidor (404): $deadSessionId. Deteniendo sondeo.")
+            if (_pairedSessionId.value == deadSessionId) {
+                clearSavedSession(context)
+                _pairedSessionId.value = null
+                _pairedPin.value = null
+                _pairedAthleteName.value = null
+                _isTvConnected.value = false
+                lastAutoOpenedTvSessionId = null
+            }
         }
     }
 
@@ -204,25 +223,37 @@ object TvCastManager {
         mediaSyncJob = scope.launch {
             var lastPollMs = 0L
             while (isActive) {
+                val isLoggedIn = SessionManager.getInstance(context.applicationContext).isLoggedIn
+                if (!isLoggedIn) {
+                    delay(1500)
+                    continue
+                }
                 try {
                     MusicControlManager.refreshState(context, publishToRemote = _isTvConnected.value)
                     val now = System.currentTimeMillis()
                     // Solo hacer polling de estado y comandos de inicio remoto mientras la app móvil
                     // esté en primer plano; así, si el móvil está cerrado/minimizado, Alexa envía
                     // las órdenes directamente a la TV autónoma sin interferencia.
-                    if (isAppInForeground && now - lastPollMs >= 2500L) {
+                    val pollIntervalMs = if (WorkoutKeepAliveService.pipState.value.isWorkoutActive) 8000L else 5000L
+                    if (isAppInForeground && now - lastPollMs >= pollIntervalMs) {
                         lastPollMs = now
                         val api = ApiClient.getService(context)
                         val pairedSid = _pairedSessionId.value
                         if (_isTvConnected.value && !pairedSid.isNullOrBlank()) {
-                            val status = api.getTvSessionStatus(pairedSid)
-                            if (status.success && status.data != null) {
-                                handleRemoteActiveSession(status.data.activeSession, context)
-                                status.data.myRoutineIds?.let { ids ->
-                                    TrainingRepository.applyRemoteMyRoutineIds(ids)
+                            try {
+                                val status = api.getTvSessionStatus(pairedSid)
+                                if (status.success && status.data != null) {
+                                    handleRemoteActiveSession(status.data.activeSession, context)
+                                    status.data.myRoutineIds?.let { ids ->
+                                        TrainingRepository.applyRemoteMyRoutineIds(ids)
+                                    }
+                                    status.data.mediaState?.let { remoteMedia ->
+                                        MusicControlManager.applyRemoteMediaState(remoteMedia)
+                                    }
                                 }
-                                status.data.mediaState?.let { remoteMedia ->
-                                    MusicControlManager.applyRemoteMediaState(remoteMedia)
+                            } catch (e: retrofit2.HttpException) {
+                                if (e.code() == 404) {
+                                    handleStaleTvSession404(context, pairedSid)
                                 }
                             }
                         }
@@ -230,23 +261,29 @@ object TvCastManager {
                         // un entrenamiento activo (durante un entrenamiento los consume WorkoutPlayerViewModel por SSE)
                         val effectiveSid = getEffectiveSessionId(context)
                         if (!effectiveSid.isNullOrBlank() && !WorkoutKeepAliveService.pipState.value.isWorkoutActive) {
-                            val cmds = api.consumeTvCommands(effectiveSid)
-                            if (cmds.success && cmds.data != null) {
-                                cmds.data.commands.forEach { cmd ->
-                                    val raw = cmd.command.trim()
-                                    when {
-                                        raw.startsWith("START_ROUTINE:", ignoreCase = true) -> {
-                                            val rId = raw.substringAfter(":").toIntOrNull()
-                                            if (rId != null && rId > 0) {
-                                                _pendingStartRoutineId.value = rId
+                            try {
+                                val cmds = api.consumeTvCommands(effectiveSid)
+                                if (cmds.success && cmds.data != null) {
+                                    cmds.data.commands.forEach { cmd ->
+                                        val raw = cmd.command.trim()
+                                        when {
+                                            raw.startsWith("START_ROUTINE:", ignoreCase = true) -> {
+                                                val rId = raw.substringAfter(":").toIntOrNull()
+                                                if (rId != null && rId > 0) {
+                                                    _pendingStartRoutineId.value = rId
+                                                }
                                             }
+                                            raw.equals("MEDIA_PLAY_PAUSE", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
+                                            raw.equals("MEDIA_NEXT", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "NEXT")
+                                            raw.equals("MEDIA_PREVIOUS", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PREVIOUS")
+                                            raw.equals("MEDIA_VOLUME_UP", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_UP")
+                                            raw.equals("MEDIA_VOLUME_DOWN", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_DOWN")
                                         }
-                                        raw.equals("MEDIA_PLAY_PAUSE", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
-                                        raw.equals("MEDIA_NEXT", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "NEXT")
-                                        raw.equals("MEDIA_PREVIOUS", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PREVIOUS")
-                                        raw.equals("MEDIA_VOLUME_UP", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_UP")
-                                        raw.equals("MEDIA_VOLUME_DOWN", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "VOLUME_DOWN")
                                     }
+                                }
+                            } catch (e: retrofit2.HttpException) {
+                                if (e.code() == 404 && effectiveSid == _pairedSessionId.value) {
+                                    handleStaleTvSession404(context, effectiveSid)
                                 }
                             }
                         }
@@ -258,6 +295,9 @@ object TvCastManager {
     }
 
     private fun restoreSavedTvSession(context: Context) {
+        if (!SessionManager.getInstance(context.applicationContext).isLoggedIn) {
+            return
+        }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedSessionId = prefs.getString(KEY_PAIRED_SESSION_ID, null)
         val savedPin = prefs.getString(KEY_PAIRED_PIN, null)
@@ -315,6 +355,12 @@ object TvCastManager {
                                 themeMode = ThemeManager.getThemeKey()
                             )
                         )
+                    }
+                } catch (e: retrofit2.HttpException) {
+                    if (e.code() == 404) {
+                        handleStaleTvSession404(context, savedSessionId)
+                    } else {
+                        Log.w(TAG, "Error HTTP restaurando sesión de TV (${e.code()}): ${e.message}")
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Sincronizando sesión de TV en segundo plano: ${e.message}")

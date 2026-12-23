@@ -38,12 +38,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.kynectia.tv.R
 import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.utils.TvVideoCacheProvider
 
 /**
  * Reproductor de video de ejercicio optimizado sin lag para Android TV:
@@ -142,7 +145,18 @@ fun TvExerciseVideoPlayer(
         val player = exoPlayer ?: return@LaunchedEffect
         val currentUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         if (currentUri != videoUrl) {
-            player.setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
+            val isLocalUri = videoUrl.startsWith("file://") ||
+                videoUrl.startsWith("content://") ||
+                videoUrl.startsWith("android.resource://")
+            val dataSourceFactory = if (isLocalUri) {
+                // Los archivos ya descargados en la TV se leen directo sin duplicarlos en la caché LRU
+                DefaultDataSource.Factory(context.applicationContext)
+            } else {
+                TvVideoCacheProvider.getCacheDataSourceFactory(context.applicationContext)
+            }
+            val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+                .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
+            player.setMediaSource(mediaSource)
             player.prepare()
             player.playWhenReady = true
         }

@@ -962,7 +962,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun publishStandaloneLiveState(forceOpen: Boolean = false) {
+    private var lastStandaloneRemotePushElapsedMs: Long = 0L
+
+    private fun publishStandaloneLiveState(forceOpen: Boolean = false, pushRemote: Boolean = true) {
         if (!isStandaloneWorkout) return
         if (!forceOpen && _uiState.value !is TvUiState.LiveWorkout) return
         val athlete = TvOfflineCacheStorage.getLastConnectedAccount() ?: "Atleta Kynectia"
@@ -973,7 +975,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             state = built,
             isStandalone = true
         )
-        // Reflejar el estado autónomo en la sesión del servidor para que Alexa pueda consultar y controlar la TV
+        if (!pushRemote) return
+        lastStandaloneRemotePushElapsedMs = SystemClock.elapsedRealtime()
+        // Reflejar el estado autónomo en la sesión del servidor para que Alexa y móvil puedan consultar y controlar la TV
         val sid = currentSessionId ?: TvSessionStorage.getSession()?.sessionId
         if (!sid.isNullOrBlank() && !TvTrainingRepository.isLocalOnlyMode.value && TvSessionStorage.getSession()?.isPaired == true) {
             viewModelScope.launch(Dispatchers.IO) {
@@ -1024,7 +1028,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     val newSec = (standaloneAccumulatedMs / 1000L).toInt()
                     if (newSec != elapsedWorkoutSeconds) {
                         elapsedWorkoutSeconds = newSec
-                        publishStandaloneLiveState()
+                        // Actualiza UI local cada segundo; sincroniza por red cada 10 s (además de cada evento real)
+                        val shouldPush = (now - lastStandaloneRemotePushElapsedMs) >= 10_000L
+                        publishStandaloneLiveState(pushRemote = shouldPush)
                     }
                 }
                 standaloneLastTickRealtimeMs = now
@@ -1656,6 +1662,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     call.execute().use { response ->
                         if (!response.isSuccessful || response.body == null) {
                             isSseConnected = false
+                            if (response.code == 404) {
+                                android.util.Log.w("TvViewModel", "SSE TV devolvió 404 para sesión inexistente ($sessionId); deteniendo reconexión.")
+                                return@launch
+                            }
                             delay(1500)
                             return@use
                         }
@@ -2285,8 +2295,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         break
                     }
                 }
-                // Si el SSE está activo, el polling solo necesita correr suavemente como respaldo
-                delay(if (isSseConnected) 2000L else 600L)
+                // Si el SSE está activo (con ping cada 15s), el polling solo actúa como respaldo ligero
+                delay(if (isSseConnected) 8000L else 1500L)
             }
         }
     }
