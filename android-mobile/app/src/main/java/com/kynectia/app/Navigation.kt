@@ -85,13 +85,6 @@ fun MainNavigation() {
                             } else {
                                 backStack.add(Main)
                             }
-                        },
-                        onContinueOffline = {
-                            TrainingRepository.setOfflineMode(true)
-                            while (backStack.isNotEmpty()) {
-                                backStack.removeLastOrNull()
-                            }
-                            backStack.add(Main)
                         }
                     )
                 }

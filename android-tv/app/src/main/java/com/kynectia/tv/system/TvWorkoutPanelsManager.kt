@@ -2,8 +2,6 @@ package com.kynectia.tv.system
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Handler
-import android.os.Looper
 import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,14 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Gestiona el estado de visibilidad de los paneles flotantes (modals) durante el entrenamiento
  * en Android TV y la tecla de atajo configurable del control remoto para ocultarlos/mostrarlos
- * (misma experiencia de captura y pulsación larga que el Modo Mouse).
+ * con respuesta inmediata (mismo comportamiento que el botón superior en pantalla).
  */
 object TvWorkoutPanelsManager {
     private const val PREFS_NAME = "kynectia_tv_panels_prefs"
     private const val KEY_TOGGLE_KEY_CODE = "panels_toggle_key_code"
     private const val KEY_TOGGLE_SCAN_CODE = "panels_toggle_scan_code"
     private const val KEY_TOGGLE_KEY_LABEL = "panels_toggle_key_label"
-    private const val TOGGLE_LONG_PRESS_MS = 500L
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -35,18 +32,6 @@ object TvWorkoutPanelsManager {
 
     private val _captureError = MutableStateFlow<String?>(null)
     val captureError: StateFlow<String?> = _captureError.asStateFlow()
-
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var toggleKeyIsDown = false
-    private var toggleLongPressTriggered = false
-    private var savedToggleDownEvent: KeyEvent? = null
-
-    private val toggleLongPressRunnable = Runnable {
-        if (toggleKeyIsDown && !toggleLongPressTriggered) {
-            toggleLongPressTriggered = true
-            togglePanelsHidden(showFeedback = true)
-        }
-    }
 
     fun init(context: Context) {
         if (prefs == null) {
@@ -92,8 +77,8 @@ object TvWorkoutPanelsManager {
     }
 
     fun startKeyCapture() {
-        cancelToggleKeyPending()
         TvMouseModeManager.cancelKeyCapture()
+        TvVolumeKeysManager.cancelKeyCapture()
         _captureError.value = null
         _isCapturingToggleKey.value = true
     }
@@ -105,7 +90,6 @@ object TvWorkoutPanelsManager {
 
     fun clearToggleKey(context: Context) {
         init(context)
-        cancelToggleKeyPending()
         _toggleKeyBinding.value = TvMouseToggleKeyBinding()
         prefs?.edit()
             ?.remove(KEY_TOGGLE_KEY_CODE)
@@ -131,7 +115,7 @@ object TvWorkoutPanelsManager {
         _isCapturingToggleKey.value = false
         _captureError.value = null
         TvMouseModeManager.showToast(
-            message = "Tecla guardada: $label (mantén pulsada en entrenamiento)",
+            message = "Tecla guardada: $label (pulsa en entrenamiento para ocultar/mostrar paneles)",
             isAccent = true,
             kind = TvOverlayToastKind.PANELS
         )
@@ -165,6 +149,16 @@ object TvWorkoutPanelsManager {
             return true
         }
 
+        if (TvVolumeKeysManager.matchesVolumeUp(keyCode, scanCode)) {
+            _captureError.value = "Esa tecla ya está asignada para subir volumen. Elige otra tecla del control."
+            return true
+        }
+
+        if (TvVolumeKeysManager.matchesVolumeDown(keyCode, scanCode)) {
+            _captureError.value = "Esa tecla ya está asignada para bajar volumen. Elige otra tecla del control."
+            return true
+        }
+
         if (keyCode <= 0 && scanCode <= 0) {
             _captureError.value = "No se pudo identificar esa tecla. Intenta con otro botón del control."
             return true
@@ -176,62 +170,24 @@ object TvWorkoutPanelsManager {
     }
 
     /**
-     * Intercepta la tecla rápida asignada cuando la TV está en entrenamiento:
-     * - Pulsación larga (~500 ms o FLAG_LONG_PRESS): oculta o muestra los paneles flotantes.
-     * - Pulsación corta: reenvía el par DOWN/UP normal mediante [replayShortPress].
+     * Intercepta la tecla rápida asignada cuando la TV está en entrenamiento y
+     * alterna la visibilidad de los paneles de inmediato al pulsarla (igual que
+     * presionar el botón superior en pantalla).
      */
     fun handleToggleShortcutKeyEvent(
         event: KeyEvent,
-        isInWorkout: Boolean,
-        replayShortPress: (downEvent: KeyEvent, upEvent: KeyEvent) -> Unit
+        isInWorkout: Boolean
     ): Boolean {
         if (!isInWorkout) return false
         if (!matchesKey(event.keyCode, event.scanCode)) return false
 
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                if ((event.flags and KeyEvent.FLAG_LONG_PRESS) != 0 && !toggleLongPressTriggered) {
-                    toggleLongPressTriggered = true
-                    toggleKeyIsDown = true
-                    mainHandler.removeCallbacks(toggleLongPressRunnable)
-                    togglePanelsHidden(showFeedback = true)
-                    return true
-                }
-                if (event.repeatCount > 0 || toggleKeyIsDown) {
-                    return true
-                }
-                toggleKeyIsDown = true
-                toggleLongPressTriggered = false
-                savedToggleDownEvent = KeyEvent(event)
-                mainHandler.removeCallbacks(toggleLongPressRunnable)
-                mainHandler.postDelayed(toggleLongPressRunnable, TOGGLE_LONG_PRESS_MS)
-                return true
-            }
-            KeyEvent.ACTION_UP -> {
-                mainHandler.removeCallbacks(toggleLongPressRunnable)
-                val wasDown = toggleKeyIsDown
-                val didToggle = toggleLongPressTriggered
-                val downCopy = savedToggleDownEvent
-                toggleKeyIsDown = false
-                toggleLongPressTriggered = false
-                savedToggleDownEvent = null
-
-                if (wasDown && !didToggle && downCopy != null) {
-                    val canceled = (event.flags and KeyEvent.FLAG_CANCELED) != 0
-                    if (!canceled) {
-                        replayShortPress(downCopy, KeyEvent(event))
-                    }
-                }
-                return true
-            }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            togglePanelsHidden(showFeedback = true)
         }
         return true
     }
 
     fun cancelToggleKeyPending() {
-        mainHandler.removeCallbacks(toggleLongPressRunnable)
-        toggleKeyIsDown = false
-        toggleLongPressTriggered = false
-        savedToggleDownEvent = null
+        // Sin temporizador pendiente: la tecla responde de inmediato en ACTION_DOWN.
     }
 }

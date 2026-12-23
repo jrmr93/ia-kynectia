@@ -39,8 +39,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LoginScreen(
     repository: TrainingRepository,
-    onLoginSuccess: (needsOnboarding: Boolean) -> Unit,
-    onContinueOffline: () -> Unit
+    onLoginSuccess: (needsOnboarding: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -49,9 +48,9 @@ fun LoginScreen(
     var googleClientId by remember { mutableStateOf("") }
     var googleConfigured by remember { mutableStateOf<Boolean?>(null) }
 
-    var showDeveloperForm by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("carlos.mendoza@email.com") }
-    var password by remember { mutableStateOf("Kynectia2026!") }
+    var showEmailForm by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -256,7 +255,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Acceso exclusivo para Desarrolladores / Admin (creados desde el panel web)
+            // Opción para ingresar con correo electrónico
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = DarkSurface),
@@ -265,43 +264,37 @@ fun LoginScreen(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     TextButton(
-                        onClick = { showDeveloperForm = !showDeveloperForm },
+                        onClick = { showEmailForm = !showEmailForm },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
-                            imageVector = if (showDeveloperForm) Icons.Default.ExpandLess else Icons.Default.Code,
+                            imageVector = if (showEmailForm) Icons.Default.ExpandLess else Icons.Default.Email,
                             contentDescription = null,
                             tint = CianTech,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Acceso Desarrollador / Administrador",
-                            fontSize = 12.5.sp,
+                            text = "Ingresar con correo",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = CianTech
                         )
                     }
 
-                    AnimatedVisibility(visible = showDeveloperForm) {
+                    AnimatedVisibility(visible = showEmailForm) {
                         Column(
                             modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "Exclusivo para cuentas creadas desde el panel web de administración.",
-                                fontSize = 11.sp,
-                                color = TextMuted
-                            )
-
                             OutlinedTextField(
                                 value = email,
                                 onValueChange = { email = it; errorMessage = null },
-                                label = { Text("Correo Electrónico") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = TextSecondary) },
+                                label = { Text("Usuario o correo") },
+                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = TextSecondary) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = KynectiaLime,
@@ -341,7 +334,7 @@ fun LoginScreen(
                             Button(
                                 onClick = {
                                     if (email.isBlank() || password.isBlank()) {
-                                        errorMessage = "Por favor ingresa tu correo y contraseña."
+                                        errorMessage = "Por favor ingresa tu usuario o correo y contraseña."
                                         return@Button
                                     }
                                     isLoading = true
@@ -353,7 +346,7 @@ fun LoginScreen(
                                             onLoginSuccess(false)
                                         } else {
                                             errorMessage =
-                                                "No se pudo iniciar sesión. Verifica que sea una cuenta Desarrollador o Administrador."
+                                                "No se pudo iniciar sesión. Verifica tu usuario/correo y contraseña."
                                         }
                                     }
                                 },
@@ -378,39 +371,9 @@ fun LoginScreen(
                                     )
                                 }
                             }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                SuggestionChip(
-                                    onClick = {
-                                        email = "carlos.mendoza@email.com"
-                                        password = "Kynectia2026!"
-                                    },
-                                    label = { Text("Dev Carlos", fontSize = 11.sp, color = KynectiaLime) },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkSurfaceVariant),
-                                    border = null
-                                )
-                                SuggestionChip(
-                                    onClick = {
-                                        email = "admin@kynectia.com"
-                                        password = "AdminKynectia2026!"
-                                    },
-                                    label = { Text("Admin General", fontSize = 11.sp, color = KynectiaOrange) },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(containerColor = DarkSurfaceVariant),
-                                    border = null
-                                )
-                            }
                         }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            TextButton(
-                onClick = onContinueOffline,
-                colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary)
-            ) {
-                Text("Continuar en Modo Sin Conexión / Invitado", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

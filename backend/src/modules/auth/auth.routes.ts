@@ -7,8 +7,8 @@ import { validateRequest } from '../../middleware/validate';
 const router = Router();
 
 const loginSchema = z.object({
-  email: z.string().email('Debe ser un correo electrónico válido'),
-  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres'),
+  email: z.string().trim().min(1, 'El usuario o correo es obligatorio'),
+  password: z.string().min(1, 'La contraseña es obligatoria'),
 });
 
 const googleLoginSchema = z.object({

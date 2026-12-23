@@ -91,6 +91,12 @@ export class AuthService {
             message: 'Los atletas deben registrarse e iniciar sesión exclusivamente con su cuenta de Google.',
           };
         }
+        if (user.password_hash) {
+          const isMatch = await bcrypt.compare(password, user.password_hash);
+          if (!isMatch) {
+            throw { statusCode: 401, message: 'Credenciales inválidas. Verifica tu usuario/correo y contraseña.' };
+          }
+        }
 
         await pool.query('UPDATE users SET last_login_at = NOW(), mobile_session_active = TRUE WHERE id = $1;', [user.id]);
 

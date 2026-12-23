@@ -536,11 +536,10 @@ class MainActivity : ComponentActivity() {
             if (TvMouseModeManager.handleToggleShortcutKeyEvent(applicationContext, event, replayShort)) {
                 return true
             }
-            // Tecla rápida asignada: mantener pulsada durante un entrenamiento oculta/muestra paneles
+            // Tecla rápida asignada: durante un entrenamiento oculta/muestra paneles al instante (igual que el botón superior)
             if (TvWorkoutPanelsManager.handleToggleShortcutKeyEvent(
                     event = event,
-                    isInWorkout = viewModel.uiState.value is TvUiState.LiveWorkout,
-                    replayShortPress = replayShort
+                    isInWorkout = viewModel.uiState.value is TvUiState.LiveWorkout
                 )
             ) {
                 return true

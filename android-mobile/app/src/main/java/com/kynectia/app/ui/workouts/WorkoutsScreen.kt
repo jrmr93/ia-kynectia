@@ -1,11 +1,14 @@
 package com.kynectia.app.ui.workouts
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,9 +22,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.WorkoutRoutine
@@ -32,6 +39,7 @@ import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.common.UserAvatar
 import com.kynectia.app.ui.tv.TvCastDialog
+import com.kynectia.app.utils.VideoThumbnailManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,8 +60,10 @@ fun WorkoutsScreen(
     var routineToDelete by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var blockedRoutineAttempt by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var pendingRoutineToStart by remember { mutableStateOf<WorkoutRoutine?>(null) }
+    var previewRoutine by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var planRestrictionMessage by remember { mutableStateOf<String?>(null) }
     var dismissedCyclicBanner by remember { mutableStateOf(false) }
+    val repository = remember { TrainingRepository(context.applicationContext) }
 
     val customRoutinesCount = remember(state.routines) { state.routines.count { it.is_custom } }
 
@@ -100,6 +110,19 @@ fun WorkoutsScreen(
         } else {
             "Usuario Kynectia"
         }
+    }
+
+    // Diálogo de vista previa de ejercicios al presionar la portada de una rutina
+    if (previewRoutine != null) {
+        RoutineExercisesPreviewDialog(
+            routine = previewRoutine!!,
+            repository = repository,
+            onStartRoutine = { target ->
+                previewRoutine = null
+                attemptStartRoutine(target)
+            },
+            onDismiss = { previewRoutine = null }
+        )
     }
 
     // Diálogo de confirmación antes de empezar un entrenamiento
@@ -762,6 +785,7 @@ fun WorkoutsScreen(
                         canMoveUp = showOrderControls && myIdx > 0,
                         canMoveDown = showOrderControls && myIdx < state.myRoutineIds.lastIndex,
                         onStartClick = { attemptStartRoutine(routine) },
+                        onCoverClick = { previewRoutine = routine },
                         onToggleMyRoutines = if (routine.owner_user_id == null && !routine.is_custom) {
                             { viewModel.toggleRoutineInMyRoutines(routine.id) }
                         } else if (state.showOnlyCustom && routine.owner_user_id != null) {
@@ -794,6 +818,7 @@ fun WorkoutRoutineCard(
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
     onStartClick: () -> Unit,
+    onCoverClick: () -> Unit = onStartClick,
     onToggleMyRoutines: (() -> Unit)? = null,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
@@ -810,11 +835,12 @@ fun WorkoutRoutineCard(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column {
-            // Portada con gradiente
+            // Portada con gradiente (pulsar abre vista previa completa de ejercicios)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(140.dp)
+                    .clickable { onCoverClick() }
             ) {
                 val resolvedCover = ApiClient.resolveMediaUrl(LocalContext.current, routine.cover_image_url)
                 if (!resolvedCover.isNullOrBlank()) {
@@ -908,6 +934,35 @@ fun WorkoutRoutineCard(
                             text = routine.difficulty_level.uppercase(),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Indicador discreto para ver ejercicios al tocar la portada
+                Surface(
+                    color = Color(0xAA0D1117),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Visibility,
+                            contentDescription = "Ver ejercicios de la rutina",
+                            tint = CianTech,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Ver ejercicios",
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
@@ -1104,6 +1159,460 @@ fun WorkoutRoutineCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RoutineExercisesPreviewDialog(
+    routine: WorkoutRoutine,
+    repository: TrainingRepository,
+    onStartRoutine: (WorkoutRoutine) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var detailedRoutine by remember(routine.id) { mutableStateOf(routine) }
+    var isLoadingDetail by remember(routine.id) { mutableStateOf(routine.exercises.isEmpty()) }
+
+    LaunchedEffect(routine.id) {
+        try {
+            val fresh = repository.getWorkoutDetail(routine.id)
+            if (fresh != null) {
+                detailedRoutine = fresh
+            }
+        } finally {
+            isLoadingDetail = false
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(22.dp),
+            color = DarkSurface,
+            border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // PORTADA SUPERIOR
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(152.dp)
+                ) {
+                    val resolvedCover = ApiClient.resolveMediaUrl(context, detailedRoutine.cover_image_url)
+                    if (!resolvedCover.isNullOrBlank()) {
+                        AsyncImage(
+                            model = resolvedCover,
+                            contentDescription = detailedRoutine.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF17253D), DarkSurface)
+                                    )
+                                )
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x55060C16), Color(0xEA0D1420))
+                                )
+                            )
+                    )
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(34.dp)
+                            .background(Color(0x99060C16), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Cerrar",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = CianTech.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, CianTech.copy(alpha = 0.65f))
+                            ) {
+                                Text(
+                                    text = detailedRoutine.category.uppercase(),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CianTech,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Surface(
+                                color = when (detailedRoutine.difficulty_level.lowercase()) {
+                                    "advanced" -> KynectiaOrange
+                                    "intermediate" -> Color(0xFFF59E0B)
+                                    else -> SuccessGreen
+                                },
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = when (detailedRoutine.difficulty_level.lowercase()) {
+                                        "beginner" -> "PRINCIPIANTE"
+                                        "intermediate" -> "INTERMEDIO"
+                                        "advanced" -> "AVANZADO"
+                                        else -> detailedRoutine.difficulty_level.uppercase()
+                                    },
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = "${detailedRoutine.estimated_duration_minutes} min • ${detailedRoutine.exercises.size} ej.",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFD5E1F2)
+                            )
+                        }
+                        Text(
+                            text = detailedRoutine.name,
+                            fontFamily = Exo2,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!detailedRoutine.description.isNullOrBlank()) {
+                            Text(
+                                text = detailedRoutine.description!!,
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFD5E1F2),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // LISTA COMPLETA DE EJERCICIOS
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "EJERCICIOS DE LA RUTINA (${detailedRoutine.exercises.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CianTech,
+                        letterSpacing = 0.8.sp
+                    )
+
+                    when {
+                        isLoadingDetail -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = CianTech)
+                            }
+                        }
+
+                        detailedRoutine.exercises.isEmpty() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Esta rutina aún no tiene ejercicios asignados.",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                itemsIndexed(detailedRoutine.exercises) { idx, ex ->
+                                    val thumbModel = VideoThumbnailManager.resolveEffectiveImageUrl(
+                                        context = context,
+                                        exerciseId = ex.exercise_id,
+                                        demoImageUrl = ex.demo_image_url
+                                    )
+                                    LaunchedEffect(ex.exercise_id, ex.demo_image_url, ex.demo_video_url) {
+                                        if (ex.demo_image_url.isNullOrBlank() && !ex.demo_video_url.isNullOrBlank()) {
+                                            VideoThumbnailManager.ensureThumbnailFromVideo(
+                                                context = context,
+                                                exerciseId = ex.exercise_id,
+                                                demoImageUrl = ex.demo_image_url,
+                                                demoVideoUrl = ex.demo_video_url
+                                            )
+                                        }
+                                    }
+
+                                    val setsRepsLabel = if ((ex.duration_seconds ?: 0) > 0 && ex.reps == 0) {
+                                        "${ex.sets} series × ${ex.duration_seconds} s"
+                                    } else {
+                                        "${ex.sets} series × ${ex.reps} reps"
+                                    }
+                                    val restLabel = "${ex.rest_seconds} s desc."
+                                    val weightLabel = ex.recommended_weight_kg
+                                        ?.takeIf { it > 0.0 }
+                                        ?.let { w ->
+                                            val formatted = if (w % 1.0 == 0.0) w.toInt().toString() else w.toString()
+                                            "$formatted kg"
+                                        } ?: "Autocarga"
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = DarkSurfaceVariant,
+                                        border = BorderStroke(1.dp, DarkBorder),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            // Imagen miniatura
+                                            if (!thumbModel.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = thumbModel,
+                                                    contentDescription = ex.exercise_name ?: "Ejercicio",
+                                                    modifier = Modifier
+                                                        .size(66.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(1.dp, DarkBorder, RoundedCornerShape(10.dp)),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(66.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(CianTech.copy(alpha = 0.14f))
+                                                        .border(1.dp, CianTech.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "#${idx + 1}",
+                                                        fontWeight = FontWeight.Black,
+                                                        color = CianTech,
+                                                        fontSize = 16.sp
+                                                    )
+                                                }
+                                            }
+
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${idx + 1}. ${ex.exercise_name ?: "Ejercicio"}",
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = TextPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (!ex.exercise_name_en.isNullOrBlank()) {
+                                                    Text(
+                                                        text = ex.exercise_name_en,
+                                                        fontSize = 11.sp,
+                                                        fontStyle = FontStyle.Italic,
+                                                        color = CianTech.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+
+                                                // Series, descanso y peso
+                                                LazyRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    item {
+                                                        PreviewExerciseMetricPill(
+                                                            icon = Icons.Default.Repeat,
+                                                            text = setsRepsLabel,
+                                                            color = KynectiaLime
+                                                        )
+                                                    }
+                                                    item {
+                                                        PreviewExerciseMetricPill(
+                                                            icon = Icons.Default.Timer,
+                                                            text = restLabel,
+                                                            color = CianTech
+                                                        )
+                                                    }
+                                                    item {
+                                                        PreviewExerciseMetricPill(
+                                                            icon = Icons.Default.FitnessCenter,
+                                                            text = weightLabel,
+                                                            color = Color(0xFFF59E0B)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Implementos
+                                                if (ex.equipment_names.isNotEmpty()) {
+                                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        items(ex.equipment_names) { eq ->
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = DarkBackground.copy(alpha = 0.7f),
+                                                                border = BorderStroke(1.dp, DarkBorder)
+                                                            ) {
+                                                                Text(
+                                                                    text = eq,
+                                                                    fontSize = 9.5.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = TextSecondary,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Indicaciones específicas
+                                                if (!ex.specific_instructions.isNullOrBlank()) {
+                                                    Text(
+                                                        text = ex.specific_instructions,
+                                                        fontSize = 11.sp,
+                                                        color = TextSecondary,
+                                                        maxLines = 3,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // BARRA INFERIOR FIJA
+                HorizontalDivider(color = DarkBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DarkBackground.copy(alpha = 0.6f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, DarkBorder),
+                        modifier = Modifier.weight(0.9f)
+                    ) {
+                        Text("Cerrar", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { onStartRoutine(detailedRoutine) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AzulElectrico,
+                            contentColor = Blanco
+                        ),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "INICIAR RUTINA",
+                            fontFamily = Exo2,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewExerciseMetricPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    color: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
