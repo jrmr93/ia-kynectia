@@ -11,11 +11,14 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import com.kynectia.app.CreateEditRoutine
 import com.kynectia.app.Player
@@ -25,6 +28,7 @@ import com.kynectia.app.ui.common.UniversalMusicBar
 import com.kynectia.app.ui.exercises.ExercisesScreen
 import com.kynectia.app.ui.exercises.ExercisesViewModel
 import com.kynectia.app.ui.history.WorkoutHistoryScreen
+import com.kynectia.app.ui.nutrition.NutritionScreen
 import com.kynectia.app.ui.progress.BodyProgressScreen
 import com.kynectia.app.ui.settings.SettingsScreen
 import com.kynectia.app.ui.workouts.WorkoutsScreen
@@ -35,6 +39,7 @@ enum class MainTab {
     EXERCISES,
     HISTORY,
     PROGRESS,
+    NUTRITION,
     SETTINGS
 }
 
@@ -71,7 +76,7 @@ fun MainScreen(
                     selected = selectedTab == MainTab.WORKOUTS,
                     onClick = { selectedTab = MainTab.WORKOUTS },
                     icon = { Icon(Icons.Default.FitnessCenter, contentDescription = "Rutinas") },
-                    label = { Text("Rutinas") },
+                    label = { Text("Rutinas", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -85,7 +90,7 @@ fun MainScreen(
                     selected = selectedTab == MainTab.EXERCISES,
                     onClick = { selectedTab = MainTab.EXERCISES },
                     icon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Ejercicios") },
-                    label = { Text("Ejercicios") },
+                    label = { Text("Ejercicios", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -99,7 +104,7 @@ fun MainScreen(
                     selected = selectedTab == MainTab.HISTORY,
                     onClick = { selectedTab = MainTab.HISTORY },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "Historial") },
-                    label = { Text("Historial") },
+                    label = { Text("Historial", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -113,7 +118,21 @@ fun MainScreen(
                     selected = selectedTab == MainTab.PROGRESS,
                     onClick = { selectedTab = MainTab.PROGRESS },
                     icon = { Icon(Icons.Default.MonitorWeight, contentDescription = "Medidas") },
-                    label = { Text("Medidas", maxLines = 1) },
+                    label = { Text("Medidas", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Blanco,
+                        selectedTextColor = KynectiaLime,
+                        indicatorColor = KynectiaLime,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+                )
+
+                NavigationBarItem(
+                    selected = selectedTab == MainTab.NUTRITION,
+                    onClick = { selectedTab = MainTab.NUTRITION },
+                    icon = { Icon(Icons.Default.Restaurant, contentDescription = "Alimentación") },
+                    label = { Text("Alimentación", fontSize = 8.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -127,7 +146,7 @@ fun MainScreen(
                     selected = selectedTab == MainTab.SETTINGS,
                     onClick = { selectedTab = MainTab.SETTINGS },
                     icon = { Icon(Icons.Default.Settings, contentDescription = "Ajustes") },
-                    label = { Text("Ajustes") },
+                    label = { Text("Ajustes", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -181,6 +200,9 @@ fun MainScreen(
                 }
                 MainTab.PROGRESS -> {
                     BodyProgressScreen(repository = repository)
+                }
+                MainTab.NUTRITION -> {
+                    NutritionScreen()
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(

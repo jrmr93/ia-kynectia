@@ -208,6 +208,7 @@ fun TvRoutinesCatalogScreen(
     var showRoutinesBrowser by remember { mutableStateOf(false) }
     var showExercisesCatalog by remember { mutableStateOf(false) }
     var showBodyProgress by remember { mutableStateOf(false) }
+    var showNutrition by remember { mutableStateOf(false) }
     var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineLongPressMenu by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineToEditInMyRoutines by remember { mutableStateOf<WorkoutRoutine?>(null) }
@@ -218,6 +219,7 @@ fun TvRoutinesCatalogScreen(
         showHistory ||
         showExercisesCatalog ||
         showBodyProgress ||
+        showNutrition ||
         routineLongPressMenu != null ||
         routineToEditInMyRoutines != null ||
         showThemeDialog ||
@@ -270,6 +272,7 @@ fun TvRoutinesCatalogScreen(
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenBodyProgress = { showBodyProgress = true },
+                onOpenNutrition = { showNutrition = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -310,6 +313,7 @@ fun TvRoutinesCatalogScreen(
                 onResumeActiveSession = onResumeActiveSession,
                 onOpenHistory = onOpenHistory,
                 onOpenBodyProgress = { showBodyProgress = true },
+                onOpenNutrition = { showNutrition = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -625,6 +629,12 @@ fun TvRoutinesCatalogScreen(
             )
         }
 
+        if (showNutrition) {
+            TvNutritionDialog(
+                onDismiss = { showNutrition = false }
+            )
+        }
+
         if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
@@ -737,6 +747,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenBodyProgress: () -> Unit = {},
+    onOpenNutrition: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -784,10 +795,10 @@ private fun TvRoutinesCatalogVerticalContent(
             )
         }
 
-        // 2. BARRA PRINCIPAL: RUTINAS JUNTO A EJERCICIOS + HISTORIAL
+        // 2. BARRA PRINCIPAL: RUTINAS, EJERCICIOS, HISTORIAL, MEDIDAS Y ALIMENTACIÓN
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TvRemoteActionButton(
@@ -797,7 +808,7 @@ private fun TvRoutinesCatalogVerticalContent(
                 compact = true,
                 onClick = onOpenRoutines,
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(1.05f)
                     .height(44.dp)
                     .focusRequester(topBarFocusRequester)
                     .tvDirFocus(down = firstUtilityFocus)
@@ -830,6 +841,16 @@ private fun TvRoutinesCatalogVerticalContent(
                 onClick = onOpenBodyProgress,
                 modifier = Modifier
                     .weight(0.95f)
+                    .height(44.dp)
+                    .tvDirFocus(down = firstUtilityFocus)
+            )
+            TvRemoteActionButton(
+                icon = Icons.Default.Restaurant,
+                label = "Alimentación",
+                compact = true,
+                onClick = onOpenNutrition,
+                modifier = Modifier
+                    .weight(1.25f)
                     .height(44.dp)
                     .tvDirFocus(down = firstUtilityFocus)
             )
@@ -971,6 +992,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onResumeActiveSession: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenBodyProgress: () -> Unit = {},
+    onOpenNutrition: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -1055,6 +1077,15 @@ private fun TvRoutinesCatalogHorizontalContent(
                 icon = Icons.Default.MonitorWeight,
                 label = "Medidas",
                 onClick = onOpenBodyProgress,
+                modifier = Modifier
+                    .height(44.dp)
+                    .tvDirFocus(down = downFromTopBar)
+            )
+
+            TvRemoteActionButton(
+                icon = Icons.Default.Restaurant,
+                label = "Alimentación",
+                onClick = onOpenNutrition,
                 modifier = Modifier
                     .height(44.dp)
                     .tvDirFocus(down = downFromTopBar)
