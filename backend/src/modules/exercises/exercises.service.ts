@@ -363,7 +363,7 @@ export class ExercisesService {
             execution_instructions = COALESCE($4, execution_instructions),
             difficulty_level = COALESCE($5, difficulty_level),
             exercise_type = COALESCE($6, exercise_type),
-            demo_image_url = COALESCE($7, demo_image_url),
+            demo_image_url = CASE WHEN $16::boolean THEN $7 ELSE demo_image_url END,
             demo_video_url = COALESCE($8, demo_video_url),
             safety_recommendations = COALESCE($9, safety_recommendations),
             video_prompt = COALESCE($10, video_prompt),
@@ -373,6 +373,8 @@ export class ExercisesService {
         WHERE id = $15 AND deleted_at IS NULL
         RETURNING *;
       `;
+      const normalizedDemoImageUrl =
+        dto.demoImageUrl !== undefined ? (dto.demoImageUrl.trim() || null) : null;
       const values = [
         dto.name ? dto.name.trim() : null,
         dto.nameEn !== undefined ? (dto.nameEn?.trim() || null) : null,
@@ -380,7 +382,7 @@ export class ExercisesService {
         dto.executionInstructions,
         dto.difficultyLevel,
         dto.exerciseType,
-        dto.demoImageUrl,
+        normalizedDemoImageUrl,
         dto.demoVideoUrl,
         dto.safetyRecommendations,
         dto.videoPrompt !== undefined ? dto.videoPrompt : null,
@@ -389,6 +391,7 @@ export class ExercisesService {
         dto.isActive,
         dto.nameEn !== undefined,
         id,
+        dto.demoImageUrl !== undefined,
       ];
 
       const { rows } = await client.query(updateQuery, values);
@@ -446,6 +449,14 @@ export class ExercisesService {
       // Si el video fue cambiado o eliminado, eliminar archivo físico previo de almacenamiento
       if (dto.demoVideoUrl !== undefined && existing.demo_video_url && existing.demo_video_url !== dto.demoVideoUrl) {
         await deletePhysicalVideoFile(existing.demo_video_url);
+      }
+
+      // Si se borró o cambió la portada, limpiar miniatura autogenerada anterior y refrescar rutinas
+      if (dto.demoImageUrl !== undefined && existing.demo_image_url !== normalizedDemoImageUrl) {
+        if (!normalizedDemoImageUrl && existing.demo_image_url) {
+          deletePreviousAutoThumbnails(id);
+        }
+        syncManager.bumpRoutines();
       }
 
       syncManager.bumpExercises();
@@ -578,7 +589,8 @@ export class ExercisesService {
       fs.mkdirSync(imagesDir, { recursive: true });
     }
 
-    const filename = `exercise-thumb-${id}.jpg`;
+    // Nombre con timestamp para invalidar caché immutable (30d) en Web, Móvil y TV
+    const filename = `exercise-thumb-${id}-${Date.now()}.jpg`;
     const filePath = path.join(imagesDir, filename);
     fs.writeFileSync(filePath, buffer);
 
@@ -593,6 +605,11 @@ export class ExercisesService {
 
     if (updateRes.rows.length === 0) {
       // Otro cliente ya guardó una imagen demostrativa justo antes
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {
+        // Ignorar error de limpieza
+      }
       const currentRes = await pool.query('SELECT demo_image_url FROM exercises WHERE id = $1;', [id]);
       return {
         exerciseId: id,
@@ -600,6 +617,8 @@ export class ExercisesService {
         saved: false,
       };
     }
+
+    deletePreviousAutoThumbnails(id, filename);
 
     syncManager.bumpExercises();
     syncManager.bumpRoutines();
@@ -611,6 +630,27 @@ export class ExercisesService {
     };
   }
 }
+
+const deletePreviousAutoThumbnails = (exerciseId: number, keepFilename?: string): void => {
+  try {
+    const imagesDir = path.resolve(__dirname, '../../../uploads/images');
+    if (!fs.existsSync(imagesDir)) return;
+    const exactLegacy = `exercise-thumb-${exerciseId}.jpg`;
+    const prefix = `exercise-thumb-${exerciseId}-`;
+    for (const entry of fs.readdirSync(imagesDir)) {
+      if (entry === keepFilename) continue;
+      if (entry === exactLegacy || (entry.startsWith(prefix) && entry.endsWith('.jpg'))) {
+        try {
+          fs.unlinkSync(path.join(imagesDir, entry));
+        } catch {
+          // Ignorar error de limpieza individual
+        }
+      }
+    }
+  } catch {
+    // Ignorar errores no críticos al limpiar miniaturas antiguas
+  }
+};
 
 export const deletePhysicalVideoFile = async (fileUrlOrPath?: string | null): Promise<boolean> => {
   if (!fileUrlOrPath) return false;

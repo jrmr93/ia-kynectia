@@ -34,6 +34,86 @@ import {
   Wand2,
 } from 'lucide-react';
 
+const captureVideoThumbnailBase64 = (videoSrc: string): Promise<string | null> => {
+  return new Promise((resolve) => {
+    if (!videoSrc) {
+      resolve(null);
+      return;
+    }
+
+    const video = document.createElement('video');
+    let settled = false;
+    let timeoutId: number | null = null;
+
+    const finish = (result: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      video.onloadedmetadata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // Ignorar errores de limpieza
+      }
+      resolve(result);
+    };
+
+    timeoutId = window.setTimeout(() => finish(null), 10000);
+
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+
+    video.onerror = () => finish(null);
+
+    video.onloadedmetadata = () => {
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+      const targetTime = Math.min(0.8, Math.max(0.1, duration * 0.15));
+      try {
+        video.currentTime = Math.min(targetTime, Math.max(0, duration - 0.05));
+      } catch {
+        finish(null);
+      }
+    };
+
+    video.onseeked = () => {
+      try {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (!vw || !vh) {
+          finish(null);
+          return;
+        }
+        const maxDim = 720;
+        const scale = Math.min(1, maxDim / Math.max(vw, vh));
+        const cw = Math.max(1, Math.round(vw * scale));
+        const ch = Math.max(1, Math.round(vh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(video, 0, 0, cw, ch);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        finish(dataUrl && dataUrl.length > 200 ? dataUrl : null);
+      } catch {
+        // Por ejemplo, canvas contaminado por CORS en videos externos
+        finish(null);
+      }
+    };
+
+    video.src = videoSrc;
+  });
+};
+
 export const ExercisesView: React.FC = () => {
   const { showToast } = useToast();
 
@@ -508,19 +588,62 @@ export const ExercisesView: React.FC = () => {
 
     setActionLoading(true);
     try {
+      const hasCover = formData.demoImageUrl.trim().length > 0;
+      const effectiveVideoUrl = formData.demoVideoUrl.trim();
+      let targetExerciseId: number | null = editingExercise?.id ?? null;
+
       if (editingExercise) {
         await apiRequest(`/exercises/${editingExercise.id}`, {
           method: 'PUT',
           body: formData,
         });
-        showToast('success', 'Ejercicio actualizado correctamente.');
       } else {
-        await apiRequest('/exercises', {
+        const created = await apiRequest('/exercises', {
           method: 'POST',
           body: formData,
         });
-        showToast('success', 'Ejercicio registrado en el catálogo.');
+        targetExerciseId = created?.data?.id ?? null;
       }
+
+      let autoCoverGenerated = false;
+      let autoCoverAttempted = false;
+      if (!hasCover && effectiveVideoUrl && targetExerciseId) {
+        autoCoverAttempted = true;
+        const capturedBase64 = await captureVideoThumbnailBase64(getMediaUrl(effectiveVideoUrl));
+        if (capturedBase64) {
+          try {
+            await apiRequest(`/exercises/${targetExerciseId}/thumbnail`, {
+              method: 'POST',
+              body: { imageBase64: capturedBase64 },
+            });
+            autoCoverGenerated = true;
+          } catch {
+            // Si el backend no pudo guardar la captura, el fallback móvil/TV la regenerará luego
+          }
+        }
+      }
+
+      if (autoCoverGenerated) {
+        showToast(
+          'success',
+          editingExercise
+            ? 'Ejercicio actualizado y portada obtenida automáticamente del video.'
+            : 'Ejercicio registrado con portada obtenida automáticamente del video.'
+        );
+      } else if (autoCoverAttempted) {
+        showToast(
+          'success',
+          editingExercise
+            ? 'Ejercicio actualizado. La portada se obtendrá del video al reproducirse.'
+            : 'Ejercicio registrado. La portada se obtendrá del video al reproducirse.'
+        );
+      } else {
+        showToast(
+          'success',
+          editingExercise ? 'Ejercicio actualizado correctamente.' : 'Ejercicio registrado en el catálogo.'
+        );
+      }
+
       setIsFormOpen(false);
       fetchExercises();
     } catch (err: any) {
@@ -1273,7 +1396,7 @@ export const ExercisesView: React.FC = () => {
               value={formData.demoImageUrl}
               onChange={(url) => setFormData({ ...formData, demoImageUrl: url })}
               label="Imagen Demostrativa"
-              helperText="Sube la imagen ilustrativa del ejercicio a uploads/ o proporciona una URL."
+              helperText="Si borras la portada y guardas teniendo un video asignado, se obtendrá automáticamente desde el video."
               disabled={actionLoading}
             />
 
