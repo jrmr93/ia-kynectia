@@ -252,8 +252,24 @@ export class WorkoutsController {
 
   static async autofill(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await CatalogAiService.autofillWorkout(String(req.body?.name || ''));
-      sendSuccess(res, result, 'Rutina autocompletada con Gemini AI.');
+      const mode = req.body?.mode === 'info' || req.body?.mode === 'exercises' ? req.body.mode : 'all';
+      const result = await CatalogAiService.autofillWorkout(String(req.body?.name || ''), {
+        mode,
+        description: req.body?.description ? String(req.body.description) : undefined,
+        goal: req.body?.goal ? String(req.body.goal) : undefined,
+        difficultyLevel: req.body?.difficultyLevel ? String(req.body.difficultyLevel) : undefined,
+        category: req.body?.category ? String(req.body.category) : undefined,
+        estimatedDurationMinutes: req.body?.estimatedDurationMinutes
+          ? Number(req.body.estimatedDurationMinutes)
+          : undefined,
+      });
+      const msg =
+        mode === 'info'
+          ? 'Datos de la rutina autocompletados con Gemini AI.'
+          : mode === 'exercises'
+            ? 'Ejercicios de la rutina autocompletados con Gemini AI.'
+            : 'Rutina autocompletada con Gemini AI.';
+      sendSuccess(res, result, msg);
     } catch (error) {
       next(error);
     }

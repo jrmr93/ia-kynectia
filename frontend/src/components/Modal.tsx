@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -18,6 +18,8 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   size = 'normal',
 }) => {
+  const mouseDownOnOverlayRef = useRef(false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -31,7 +33,25 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div
+      className="modal-overlay"
+      onMouseDown={(e) => {
+        mouseDownOnOverlayRef.current = e.target === e.currentTarget;
+      }}
+      onMouseUp={(e) => {
+        if (e.target !== e.currentTarget) {
+          mouseDownOnOverlayRef.current = false;
+        }
+      }}
+      onClick={(e) => {
+        // Solo cerrar si el clic comenzó Y terminó directamente en el fondo del modal
+        // (evita que arrastrar texto de derecha a izquierda o izquierda a derecha cierre el modal).
+        if (e.target === e.currentTarget && mouseDownOnOverlayRef.current) {
+          onClose();
+        }
+        mouseDownOnOverlayRef.current = false;
+      }}
+    >
       <div
         className={`modal-content ${size === 'large' ? 'modal-content-lg' : ''}`}
         onClick={(e) => e.stopPropagation()}

@@ -309,19 +309,66 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
   // RUTINAS DE ENTRENAMIENTO
   // =========================================================================
 
-  static async autofillWorkout(name: string) {
+  static async autofillWorkout(
+    name: string,
+    options?: {
+      mode?: 'all' | 'info' | 'exercises';
+      description?: string;
+      goal?: string;
+      difficultyLevel?: string;
+      category?: string;
+      estimatedDurationMinutes?: number;
+    }
+  ) {
     const cleanName = name.trim();
     if (cleanName.length < 2) {
       throw { statusCode: 400, message: 'Ingresa al menos 2 caracteres en el nombre de la rutina.' };
     }
 
+    const mode: 'all' | 'info' | 'exercises' =
+      options?.mode === 'info' || options?.mode === 'exercises' ? options.mode : 'all';
+
+    // Modo SOLO información de texto / metadatos (no toca ni consulta ejercicios)
+    if (mode === 'info') {
+      const prompt = `Eres un entrenador profesional experto en programación de rutinas.
+Con base únicamente en el nombre de la rutina "${cleanName}", devuelve EXCLUSIVAMENTE un objeto JSON válido en español (sin markdown, sin bloques \`\`\`, sin texto adicional).
+
+Devuelve exactamente estas claves:
+{
+  "description": "<descripción concisa de la rutina, enfoque y descanso en 2 oraciones>",
+  "goal": <uno de: "hypertrophy", "strength", "fat_loss", "endurance", "mobility">,
+  "difficultyLevel": <uno de: "beginner", "intermediate", "advanced">,
+  "category": <uno de: "full_body", "upper_lower", "push_pull_legs", "strength", "cardio", "hiit", "core">,
+  "estimatedDurationMinutes": <número entre 25 y 90>
+}`;
+
+      const { text, model } = await callGemini(prompt, {
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      });
+      const parsed = parseGeminiJson<any>(text);
+
+      return {
+        description: String(parsed?.description || '').trim(),
+        goal: VALID_GOALS.has(parsed?.goal) ? parsed.goal : 'hypertrophy',
+        difficultyLevel: VALID_DIFFICULTIES.has(parsed?.difficultyLevel) ? parsed.difficultyLevel : 'intermediate',
+        category: VALID_ROUTINE_CATEGORIES.has(parsed?.category) ? parsed.category : 'upper_lower',
+        estimatedDurationMinutes: Math.min(Math.max(Number(parsed?.estimatedDurationMinutes) || 45, 15), 180),
+        mode: 'info' as const,
+        source: `Google Gemini (${model})`,
+        model,
+      };
+    }
+
     const { rows: exercises } = await pool.query<{
       id: number;
       name: string;
+      name_en: string | null;
+      demo_image_url: string | null;
       muscle_name: string | null;
       difficulty_level: string;
     }>(
-      `SELECT e.id, e.name, e.difficulty_level,
+      `SELECT e.id, e.name, e.name_en, e.demo_image_url, e.difficulty_level,
               (SELECT m.name FROM exercise_muscles em
                JOIN muscle_groups m ON em.muscle_group_id = m.id
                WHERE em.exercise_id = e.id AND em.is_primary = TRUE LIMIT 1) AS muscle_name
@@ -336,8 +383,83 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
 
     const exerciseMap = new Map(exercises.map((e) => [e.id, e]));
     const catalogText = exercises
-      .map((e) => `${e.id}: ${e.name} [${e.muscle_name || 'General'}, ${e.difficulty_level}]`)
+      .map((e) => `${e.id}: ${e.name}${e.name_en ? ` (${e.name_en})` : ''} [${e.muscle_name || 'General'}, ${e.difficulty_level}]`)
       .join('\n');
+
+    const mapSelectedExercises = (rawList: unknown) => {
+      const usedIds = new Set<number>();
+      return (Array.isArray(rawList) ? rawList : [])
+        .map((item: any) => {
+          const id = Number(item?.exerciseId);
+          if (!exerciseMap.has(id) || usedIds.has(id)) return null;
+          usedIds.add(id);
+          const ref = exerciseMap.get(id)!;
+          return {
+            exercise_id: id,
+            exercise_name: ref.name,
+            exercise_name_en: ref.name_en || undefined,
+            demo_image_url: ref.demo_image_url || undefined,
+            sequence_order: usedIds.size,
+            sets: Math.min(Math.max(Number(item?.sets) || 4, 1), 10),
+            reps: Math.min(Math.max(Number(item?.reps) || 10, 1), 50),
+            duration_seconds: 0,
+            rest_seconds: Math.min(Math.max(Number(item?.restSeconds) || 60, 15), 300),
+            recommended_weight_kg: Math.max(Number(item?.recommendedWeightKg) || 0, 0),
+            specific_instructions: String(item?.specificInstructions || '').trim(),
+          };
+        })
+        .filter(Boolean);
+    };
+
+    // Modo SOLO ejercicios sugeridos para la rutina
+    if (mode === 'exercises') {
+      const contextLines = [
+        `Nombre de la rutina: "${cleanName}"`,
+        options?.goal ? `Objetivo: ${options.goal}` : null,
+        options?.difficultyLevel ? `Nivel: ${options.difficultyLevel}` : null,
+        options?.category ? `Categoría: ${options.category}` : null,
+        options?.estimatedDurationMinutes ? `Duración estimada: ${options.estimatedDurationMinutes} min` : null,
+        options?.description?.trim() ? `Descripción: ${options.description.trim()}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const prompt = `Eres un entrenador profesional experto en programación de rutinas.
+Selecciona los mejores ejercicios para la siguiente rutina usando EXCLUSIVAMENTE los IDs REALES del catálogo. Devuelve SOLO un objeto JSON válido en español (sin markdown, sin bloques \`\`\`, sin texto adicional).
+
+${contextLines}
+
+Ejercicios REALES disponibles en la base de datos (USA SOLO ESTOS IDs EXACTOS):
+${catalogText}
+
+Devuelve exactamente esta estructura JSON:
+{
+  "exercises": [
+    {
+      "exerciseId": <ID numérico REAL del catálogo anterior>,
+      "sets": <entre 3 y 5>,
+      "reps": <entre 6 y 15>,
+      "restSeconds": <entre 45 y 120>,
+      "recommendedWeightKg": <0 si es peso corporal o sugerencia realista>,
+      "specificInstructions": "<nota breve opcional en español>"
+    }
+  ]
+}
+Selecciona entre 3 y 6 ejercicios coherentes con la rutina (no repitas exerciseId).`;
+
+      const { text, model } = await callGemini(prompt, {
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      });
+      const parsed = parseGeminiJson<any>(text);
+
+      return {
+        exercises: mapSelectedExercises(parsed?.exercises),
+        mode: 'exercises' as const,
+        source: `Google Gemini (${model})`,
+        model,
+      };
+    }
 
     const prompt = `Eres un entrenador profesional experto en programación de rutinas.
 Con base únicamente en el nombre de la rutina "${cleanName}", devuelve EXCLUSIVAMENTE un objeto JSON válido en español (sin markdown, sin bloques \`\`\`, sin texto adicional).
@@ -371,34 +493,14 @@ Selecciona entre 3 y 6 ejercicios coherentes con "${cleanName}" (no repitas exer
     });
     const parsed = parseGeminiJson<any>(text);
 
-    const usedIds = new Set<number>();
-    const selectedExercises = (Array.isArray(parsed?.exercises) ? parsed.exercises : [])
-      .map((item: any) => {
-        const id = Number(item?.exerciseId);
-        if (!exerciseMap.has(id) || usedIds.has(id)) return null;
-        usedIds.add(id);
-        const ref = exerciseMap.get(id)!;
-        return {
-          exercise_id: id,
-          exercise_name: ref.name,
-          sequence_order: usedIds.size,
-          sets: Math.min(Math.max(Number(item?.sets) || 4, 1), 10),
-          reps: Math.min(Math.max(Number(item?.reps) || 10, 1), 50),
-          duration_seconds: 0,
-          rest_seconds: Math.min(Math.max(Number(item?.restSeconds) || 60, 15), 300),
-          recommended_weight_kg: Math.max(Number(item?.recommendedWeightKg) || 0, 0),
-          specific_instructions: String(item?.specificInstructions || '').trim(),
-        };
-      })
-      .filter(Boolean);
-
     return {
       description: String(parsed?.description || '').trim(),
       goal: VALID_GOALS.has(parsed?.goal) ? parsed.goal : 'hypertrophy',
       difficultyLevel: VALID_DIFFICULTIES.has(parsed?.difficultyLevel) ? parsed.difficultyLevel : 'intermediate',
       category: VALID_ROUTINE_CATEGORIES.has(parsed?.category) ? parsed.category : 'upper_lower',
       estimatedDurationMinutes: Math.min(Math.max(Number(parsed?.estimatedDurationMinutes) || 45, 15), 180),
-      exercises: selectedExercises,
+      exercises: mapSelectedExercises(parsed?.exercises),
+      mode: 'all' as const,
       source: `Google Gemini (${model})`,
       model,
     };

@@ -8,7 +8,9 @@ export interface AutofillExerciseRequest {
 }
 
 export interface AutofillExerciseResult {
+  name?: string;
   nameEn?: string;
+  translatedFromEnglish?: boolean;
   primaryMuscleGroupId: number;
   primaryMuscleName: string;
   difficultyLevel: 'beginner' | 'intermediate' | 'advanced';
@@ -649,6 +651,7 @@ Catálogo de implementos disponibles en la base de datos (usa estos IDs exactos 
 
 Devuelve exactamente estas claves JSON:
 {
+  "nameEs": "<nombre estándar y más conocido de este ejercicio en español. IMPORTANTE: si el nombre ingresado '${cleanName}' está en inglés (ej: 'Barbell Bench Press', 'Hammer Curl', 'Lat Pulldown'), tradúcelo y adáptalo al nombre común correcto en español (ej: 'Press de banca con barra', 'Curl martillo', 'Jalón al pecho'). Si ya está en español, consérvalo bien escrito en español>",
   "nameEn": "<nombre estándar y más conocido de este ejercicio en inglés, estilo título, ej: Barbell Bench Press>",
   "primaryMuscleGroupId": <número ID del músculo PRINCIPAL elegido obligatoriamente del catálogo anterior>,
   "secondaryMuscleGroupIds": [<array de IDs numéricos de músculos secundarios/sinérgicos del catálogo, SIN repetir el principal, máximo 3, puede ser []>],
@@ -712,8 +715,15 @@ Devuelve exactamente estas claves JSON:
       ])
     );
 
+    const resolvedNameEs = String(parsed.nameEs || '').trim().slice(0, 160) || cleanName;
+    const resolvedNameEn = String(parsed.nameEn || '').trim().slice(0, 160);
+    const translatedFromEnglish =
+      normalizeExerciseName(resolvedNameEs) !== normalizeExerciseName(cleanName);
+
     return {
-      nameEn: String(parsed.nameEn || '').trim().slice(0, 160),
+      name: resolvedNameEs,
+      nameEn: resolvedNameEn,
+      translatedFromEnglish,
       primaryMuscleGroupId: resolvedPrimaryId,
       primaryMuscleName: primaryMuscleObj.name,
       difficultyLevel: validDifficulties.has(parsed.difficultyLevel) ? parsed.difficultyLevel : 'intermediate',
@@ -726,7 +736,7 @@ Devuelve exactamente estas claves JSON:
       safetyRecommendations: String(parsed.safetyRecommendations || '').trim(),
       source: `Google Gemini (${model})`,
       model,
-      matchedName: cleanName,
+      matchedName: resolvedNameEs,
     };
   }
 

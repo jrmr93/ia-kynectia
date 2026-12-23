@@ -275,7 +275,9 @@ export const ExercisesView: React.FC = () => {
     setAutofillMeta(null);
     try {
       const res = await apiRequest<{
+        name?: string;
         nameEn?: string;
+        translatedFromEnglish?: boolean;
         primaryMuscleGroupId: number;
         primaryMuscleName: string;
         difficultyLevel: Exercise['difficulty_level'];
@@ -299,8 +301,10 @@ export const ExercisesView: React.FC = () => {
 
       const info = res.data;
       const nextPrimaryId = info.primaryMuscleGroupId || formData.primaryMuscleGroupId;
+      const resolvedNameEs = info.name?.trim() || '';
       setFormData((prev) => ({
         ...prev,
+        name: resolvedNameEs || prev.name,
         nameEn: info.nameEn || prev.nameEn,
         primaryMuscleGroupId: nextPrimaryId,
         difficultyLevel: info.difficultyLevel || prev.difficultyLevel,
@@ -316,7 +320,7 @@ export const ExercisesView: React.FC = () => {
 
       setAutofillMeta({
         source: info.source,
-        matchedName: info.matchedName,
+        matchedName: resolvedNameEs || info.matchedName,
         primaryMuscleName: info.primaryMuscleName,
       });
       const createdEq = info.createdEquipment || [];
@@ -327,9 +331,13 @@ export const ExercisesView: React.FC = () => {
         createdEq.length > 0
           ? ` Implementos creados: ${createdEq.map((e) => e.name).join(', ')}.`
           : '';
+      const translatedSuffix =
+        info.translatedFromEnglish && resolvedNameEs
+          ? ` Nombre traducido al español: "${resolvedNameEs}".`
+          : '';
       showToast(
         'success',
-        `Ejercicio completado con ${info.source}. Músculo principal: ${info.primaryMuscleName}.${eqSuffix}`
+        `Ejercicio completado con ${info.source}. Músculo principal: ${info.primaryMuscleName}.${translatedSuffix}${eqSuffix}`
       );
     } catch (err: any) {
       const msg = err.message || 'No se pudo autocompletar el ejercicio con Gemini AI.';

@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { apiRequest, getMediaUrl } from '../api/client';
-import type { WorkoutRoutine, Exercise, RoutineExercise } from '../types';
+import type { WorkoutRoutine, Exercise, RoutineExercise, MuscleGroup, Equipment } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -19,12 +19,27 @@ import {
   Archive,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   GripVertical,
   X,
   Sparkles,
   ImagePlus,
   Check,
+  Dumbbell,
 } from 'lucide-react';
+
+const normalizeText = (value?: string): string =>
+  String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+type EditableRoutineExercise = RoutineExercise & { _uid?: string };
+
+let nextExerciseUid = 1;
+const makeExerciseUid = (): string => `rex_${Date.now()}_${nextExerciseUid++}`;
 
 interface CoverReferenceOption {
   id: number;
@@ -38,6 +53,13 @@ export const WorkoutsView: React.FC = () => {
 
   const [routines, setRoutines] = useState<WorkoutRoutine[]>([]);
   const [exercisesList, setExercisesList] = useState<Exercise[]>([]);
+  const [muscleGroups, setMuscleGroups] = useState<MuscleGroup[]>([]);
+  const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerMuscleId, setPickerMuscleId] = useState<number | 'all'>('all');
+  const [pickerEquipmentId, setPickerEquipmentId] = useState<number | 'all' | 'bodyweight'>('all');
+  const [draggedExerciseIdx, setDraggedExerciseIdx] = useState<number | null>(null);
+  const [dragOverExerciseIdx, setDragOverExerciseIdx] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -52,7 +74,8 @@ export const WorkoutsView: React.FC = () => {
   const [editingRoutine, setEditingRoutine] = useState<WorkoutRoutine | null>(null);
   const [deleteRoutine, setDeleteRoutine] = useState<WorkoutRoutine | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [autofilling, setAutofilling] = useState(false);
+  const [autofillingInfo, setAutofillingInfo] = useState(false);
+  const [autofillingExercises, setAutofillingExercises] = useState(false);
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
 
   // Generación de portadas con IA usando referencias existentes
@@ -75,15 +98,42 @@ export const WorkoutsView: React.FC = () => {
     category: 'full_body',
     estimatedDurationMinutes: 45,
     publicationStatus: 'published' as WorkoutRoutine['publication_status'],
-    exercises: [] as RoutineExercise[],
+    exercises: [] as EditableRoutineExercise[],
   });
 
   const fetchExercisesList = async () => {
     try {
-      const res = await apiRequest<Exercise[]>('/exercises', { params: { limit: 100 } });
-      setExercisesList(res.data);
+      const firstPage = await apiRequest<Exercise[]>('/exercises', { params: { page: 1, limit: 100 } });
+      let allExercises = Array.isArray(firstPage.data) ? [...firstPage.data] : [];
+      const totalP = firstPage.pagination?.totalPages || 1;
+      if (totalP > 1) {
+        const restPromises = [];
+        for (let p = 2; p <= totalP; p++) {
+          restPromises.push(apiRequest<Exercise[]>('/exercises', { params: { page: p, limit: 100 } }));
+        }
+        const restPages = await Promise.all(restPromises);
+        for (const resPage of restPages) {
+          if (Array.isArray(resPage.data)) {
+            allExercises = allExercises.concat(resPage.data);
+          }
+        }
+      }
+      setExercisesList(allExercises);
     } catch (err: any) {
       console.error('Error al cargar catálogo de ejercicios para rutinas:', err);
+    }
+  };
+
+  const fetchCatalogFilters = async () => {
+    try {
+      const [musclesRes, equipRes] = await Promise.all([
+        apiRequest<MuscleGroup[]>('/muscles'),
+        apiRequest<Equipment[]>('/equipment'),
+      ]);
+      setMuscleGroups(Array.isArray(musclesRes.data) ? musclesRes.data : []);
+      setEquipmentList(Array.isArray(equipRes.data) ? equipRes.data : []);
+    } catch (err: any) {
+      console.error('Error al cargar músculos/implementos para selector de rutinas:', err);
     }
   };
 
@@ -110,6 +160,7 @@ export const WorkoutsView: React.FC = () => {
 
   useEffect(() => {
     fetchExercisesList();
+    fetchCatalogFilters();
   }, []);
 
   useEffect(() => {
@@ -211,6 +262,11 @@ export const WorkoutsView: React.FC = () => {
     setCoverExtraNotes('');
     setCoverAthleteGender('auto');
     setCoverIncludeText(true);
+    setPickerSearch('');
+    setPickerMuscleId('all');
+    setPickerEquipmentId('all');
+    setDraggedExerciseIdx(null);
+    setDragOverExerciseIdx(null);
     setFormData({
       name: '',
       description: '',
@@ -236,6 +292,11 @@ export const WorkoutsView: React.FC = () => {
       setCoverExtraNotes('');
       setCoverAthleteGender('auto');
       setCoverIncludeText(true);
+      setPickerSearch('');
+      setPickerMuscleId('all');
+      setPickerEquipmentId('all');
+      setDraggedExerciseIdx(null);
+      setDragOverExerciseIdx(null);
       setFormData({
         name: full.name,
         description: full.description || '',
@@ -247,6 +308,7 @@ export const WorkoutsView: React.FC = () => {
         publicationStatus: full.publication_status,
         exercises: (full.exercises || []).map((ex, idx) => ({
           ...ex,
+          _uid: makeExerciseUid(),
           exercise_id: Number(ex.exercise_id),
           sequence_order: Number(ex.sequence_order) || idx + 1,
           sets: Number(ex.sets) || 3,
@@ -282,8 +344,11 @@ export const WorkoutsView: React.FC = () => {
       exercises: [
         ...prev.exercises,
         {
+          _uid: makeExerciseUid(),
           exercise_id: ex.id,
           exercise_name: ex.name,
+          exercise_name_en: ex.name_en,
+          demo_image_url: ex.demo_image_url,
           sequence_order: prev.exercises.length + 1,
           sets: 4,
           reps: 10,
@@ -294,6 +359,100 @@ export const WorkoutsView: React.FC = () => {
         },
       ],
     }));
+  };
+
+  const handleMoveExercise = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+    setFormData((prev) => {
+      if (toIndex >= prev.exercises.length) return prev;
+      const updated = [...prev.exercises];
+      const [moved] = updated.splice(fromIndex, 1);
+      updated.splice(toIndex, 0, moved);
+      return {
+        ...prev,
+        exercises: updated.map((item, idx) => ({ ...item, sequence_order: idx + 1 })),
+      };
+    });
+  };
+
+  const filteredPickerExercises = useMemo(() => {
+    const q = normalizeText(pickerSearch);
+    return exercisesList.filter((ex) => {
+      if (pickerMuscleId !== 'all') {
+        const matchesPrimary = Number(ex.primary_muscle_id) === pickerMuscleId;
+        const matchesSecondary = (ex.secondary_muscles || []).some((m) => Number(m.id) === pickerMuscleId);
+        if (!matchesPrimary && !matchesSecondary) return false;
+      }
+      if (pickerEquipmentId === 'bodyweight') {
+        if ((ex.equipment || []).length > 0) return false;
+      } else if (pickerEquipmentId !== 'all') {
+        const matchesEquip = (ex.equipment || []).some((eq) => Number(eq.id) === pickerEquipmentId);
+        if (!matchesEquip) return false;
+      }
+      if (q) {
+        const matchesEs = normalizeText(ex.name).includes(q);
+        const matchesEn = normalizeText(ex.name_en).includes(q);
+        if (!matchesEs && !matchesEn) return false;
+      }
+      return true;
+    });
+  }, [exercisesList, pickerSearch, pickerMuscleId, pickerEquipmentId]);
+
+  const exerciseCountInRoutine = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const item of formData.exercises) {
+      map.set(item.exercise_id, (map.get(item.exercise_id) || 0) + 1);
+    }
+    return map;
+  }, [formData.exercises]);
+
+  const exerciseImageMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const ex of exercisesList) {
+      if (ex.demo_image_url) {
+        map.set(ex.id, ex.demo_image_url);
+      }
+    }
+    return map;
+  }, [exercisesList]);
+
+  const renderExerciseThumb = (imageUrl?: string, alt = 'Ejercicio') => {
+    if (imageUrl && imageUrl.trim().length > 0) {
+      return (
+        <img
+          src={getMediaUrl(imageUrl)}
+          alt={alt}
+          style={{
+            width: '40px',
+            height: '48px',
+            borderRadius: '7px',
+            objectFit: 'cover',
+            objectPosition: 'center',
+            flexShrink: 0,
+            border: '1px solid rgba(255,255,255,0.12)',
+            background: '#0b1220',
+          }}
+        />
+      );
+    }
+    return (
+      <div
+        style={{
+          width: '40px',
+          height: '48px',
+          borderRadius: '7px',
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'rgba(255,255,255,0.04)',
+          border: '1px solid rgba(255,255,255,0.08)',
+          color: 'var(--text-muted)',
+        }}
+      >
+        <Dumbbell size={16} />
+      </div>
+    );
   };
 
   const handleRemoveExercise = (index: number) => {
@@ -381,13 +540,13 @@ export const WorkoutsView: React.FC = () => {
     }
   };
 
-  const handleAutofillWorkout = async () => {
+  const handleAutofillWorkoutInfo = async () => {
     const cleanName = formData.name.trim();
     if (cleanName.length < 2) {
       showToast('error', 'Escribe primero el nombre de la rutina.');
       return;
     }
-    setAutofilling(true);
+    setAutofillingInfo(true);
     try {
       const res = await apiRequest<{
         description: string;
@@ -395,11 +554,10 @@ export const WorkoutsView: React.FC = () => {
         difficultyLevel: WorkoutRoutine['difficulty_level'];
         category: string;
         estimatedDurationMinutes: number;
-        exercises: RoutineExercise[];
         source: string;
       }>('/workouts/autofill', {
         method: 'POST',
-        body: { name: cleanName },
+        body: { name: cleanName, mode: 'info' },
       });
       const info = res.data;
       setFormData((prev) => ({
@@ -409,13 +567,56 @@ export const WorkoutsView: React.FC = () => {
         difficultyLevel: info.difficultyLevel || prev.difficultyLevel,
         category: info.category || prev.category,
         estimatedDurationMinutes: info.estimatedDurationMinutes || prev.estimatedDurationMinutes,
-        exercises: Array.isArray(info.exercises) && info.exercises.length > 0 ? info.exercises : prev.exercises,
       }));
-      showToast('success', `Rutina completada con ${info.source} (${info.exercises?.length || 0} ejercicios asignados).`);
+      showToast('success', `Datos de la rutina completados con ${info.source}.`);
     } catch (err: any) {
-      showToast('error', err.message || 'No se pudo autocompletar la rutina con Gemini.');
+      showToast('error', err.message || 'No se pudieron autocompletar los datos de la rutina.');
     } finally {
-      setAutofilling(false);
+      setAutofillingInfo(false);
+    }
+  };
+
+  const handleAutofillWorkoutExercises = async () => {
+    const cleanName = formData.name.trim();
+    if (cleanName.length < 2) {
+      showToast('error', 'Escribe primero el nombre de la rutina para sugerir sus ejercicios.');
+      return;
+    }
+    setAutofillingExercises(true);
+    try {
+      const res = await apiRequest<{
+        exercises: RoutineExercise[];
+        source: string;
+      }>('/workouts/autofill', {
+        method: 'POST',
+        body: {
+          name: cleanName,
+          mode: 'exercises',
+          description: formData.description || undefined,
+          goal: formData.goal,
+          difficultyLevel: formData.difficultyLevel,
+          category: formData.category,
+          estimatedDurationMinutes: Number(formData.estimatedDurationMinutes) || 45,
+        },
+      });
+      const info = res.data;
+      if (Array.isArray(info.exercises) && info.exercises.length > 0) {
+        setFormData((prev) => ({
+          ...prev,
+          exercises: info.exercises.map((ex, idx) => ({
+            ...ex,
+            _uid: makeExerciseUid(),
+            sequence_order: Number(ex.sequence_order) || idx + 1,
+          })),
+        }));
+        showToast('success', `${info.exercises.length} ejercicio(s) asignados con ${info.source}.`);
+      } else {
+        showToast('info', 'Gemini no encontró ejercicios coincidentes en el catálogo.');
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudieron autocompletar los ejercicios con Gemini.');
+    } finally {
+      setAutofillingExercises(false);
     }
   };
 
@@ -707,13 +908,14 @@ export const WorkoutsView: React.FC = () => {
                 <label className="form-label" style={{ margin: 0 }}>Nombre de la Rutina *</label>
                 <button
                   type="button"
-                  onClick={handleAutofillWorkout}
-                  disabled={autofilling || formData.name.trim().length < 2}
+                  onClick={handleAutofillWorkoutInfo}
+                  disabled={autofillingInfo || formData.name.trim().length < 2}
                   className="btn btn-secondary btn-sm"
                   style={{ borderColor: 'rgba(0, 224, 255, 0.4)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', fontSize: '0.75rem' }}
+                  title="Completa únicamente la descripción, objetivo, dificultad, categoría y duración"
                 >
-                  {autofilling ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
-                  <span>{autofilling ? 'Generando...' : 'Autocompletar con Gemini'}</span>
+                  {autofillingInfo ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                  <span>{autofillingInfo ? 'Generando datos...' : 'Autocompletar con Gemini'}</span>
                 </button>
               </div>
               <input
@@ -960,40 +1162,214 @@ export const WorkoutsView: React.FC = () => {
             />
           </div>
 
-          {/* Selector para Añadir Ejercicios */}
+          {/* Buscador y Selector Avanzado para Añadir Ejercicios */}
           <div style={{ marginTop: '24px', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <label className="form-label" style={{ margin: 0 }}>
-                Ejercicios Configurados ({formData.exercises.length})
-              </label>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <label className="form-label" style={{ margin: 0 }}>
+                  Ejercicios Configurados ({formData.exercises.length})
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAutofillWorkoutExercises}
+                  disabled={autofillingExercises || formData.name.trim().length < 2}
+                  className="btn btn-secondary btn-sm"
+                  style={{ borderColor: 'rgba(16, 185, 129, 0.45)', color: '#34d399', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px', fontSize: '0.75rem' }}
+                  title="Selecciona y rellena automáticamente los ejercicios de esta rutina usando Gemini AI"
+                >
+                  {autofillingExercises ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                  <span>{autofillingExercises ? 'Sugiriendo ejercicios...' : 'Autocompletar ejercicios con Gemini'}</span>
+                </button>
+              </div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Arrastra desde el ícono o usa las flechas ↑ ↓ para reordenar
+              </span>
+            </div>
+
+            {/* Panel de búsqueda por nombre (ES/EN), músculo e implemento */}
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '12px',
+                background: 'rgba(0, 242, 254, 0.04)',
+                border: '1px solid rgba(0, 242, 254, 0.18)',
+                marginBottom: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ position: 'relative', flex: '1 1 220px', minWidth: '180px' }}>
+                  <Search
+                    size={15}
+                    color="var(--text-muted)"
+                    style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+                  />
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ paddingLeft: '32px', paddingTop: '7px', paddingBottom: '7px', fontSize: '0.84rem' }}
+                    placeholder="Buscar por nombre en español o inglés..."
+                    value={pickerSearch}
+                    onChange={(e) => setPickerSearch(e.target.value)}
+                  />
+                </div>
+
                 <select
                   className="form-select"
-                  style={{ width: '280px', padding: '6px 10px', fontSize: '0.85rem' }}
-                  onChange={(e) => {
-                    const id = parseInt(e.target.value, 10);
-                    if (id) {
-                      handleAddExerciseToRoutine(id);
-                      e.target.value = '';
-                    }
-                  }}
-                  defaultValue=""
+                  style={{ flex: '0 1 190px', padding: '7px 10px', fontSize: '0.82rem' }}
+                  value={pickerMuscleId === 'all' ? 'all' : String(pickerMuscleId)}
+                  onChange={(e) => setPickerMuscleId(e.target.value === 'all' ? 'all' : Number(e.target.value))}
                 >
-                  <option value="" disabled>+ Añadir ejercicio del catálogo...</option>
-                  {exercisesList.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.name} ({ex.difficulty_level})
+                  <option value="all">Todos los músculos</option>
+                  {muscleGroups.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
                     </option>
                   ))}
                 </select>
+
+                <select
+                  className="form-select"
+                  style={{ flex: '0 1 195px', padding: '7px 10px', fontSize: '0.82rem' }}
+                  value={
+                    pickerEquipmentId === 'all' || pickerEquipmentId === 'bodyweight'
+                      ? pickerEquipmentId
+                      : String(pickerEquipmentId)
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPickerEquipmentId(v === 'all' || v === 'bodyweight' ? v : Number(v));
+                  }}
+                >
+                  <option value="all">Todos los implementos</option>
+                  <option value="bodyweight">Peso corporal (sin equipo)</option>
+                  {equipmentList.map((eq) => (
+                    <option key={eq.id} value={eq.id}>
+                      {eq.name}
+                    </option>
+                  ))}
+                </select>
+
+                {(pickerSearch || pickerMuscleId !== 'all' || pickerEquipmentId !== 'all') && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 10px', fontSize: '0.76rem' }}
+                    onClick={() => {
+                      setPickerSearch('');
+                      setPickerMuscleId('all');
+                      setPickerEquipmentId('all');
+                    }}
+                  >
+                    <X size={13} /> Limpiar
+                  </button>
+                )}
+              </div>
+
+              <div
+                style={{
+                  maxHeight: '210px',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  paddingRight: '4px',
+                }}
+              >
+                {filteredPickerExercises.length === 0 ? (
+                  <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem', padding: '14px 8px' }}>
+                    No se encontraron ejercicios con los filtros actuales.
+                  </p>
+                ) : (
+                  filteredPickerExercises.map((ex) => {
+                    const countIn = exerciseCountInRoutine.get(ex.id) || 0;
+                    const equipNames = (ex.equipment || []).map((eq) => eq.name);
+                    return (
+                      <div
+                        key={ex.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: countIn > 0 ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255, 255, 255, 0.03)',
+                          border: countIn > 0 ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(255, 255, 255, 0.07)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                          {renderExerciseThumb(ex.demo_image_url, ex.name)}
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.86rem' }}>
+                                {ex.name}
+                              </span>
+                              {countIn > 0 && (
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    color: '#10b981',
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                  }}
+                                >
+                                  En rutina ({countIn})
+                                </span>
+                              )}
+                            </div>
+                            {ex.name_en && (
+                              <p style={{ fontSize: '0.73rem', color: 'var(--accent-cyan)', fontStyle: 'italic', margin: '1px 0 3px' }}>
+                                {ex.name_en}
+                              </p>
+                            )}
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                              {ex.primary_muscle_name && (
+                                <span style={{ background: 'rgba(0, 224, 255, 0.12)', color: '#7dd3fc', padding: '1px 6px', borderRadius: '6px' }}>
+                                  {ex.primary_muscle_name}
+                                </span>
+                              )}
+                              <span style={{ background: 'rgba(255, 255, 255, 0.06)', padding: '1px 6px', borderRadius: '6px' }}>
+                                {equipNames.length > 0 ? equipNames.join(', ') : 'Peso corporal'}
+                              </span>
+                              <span style={{ opacity: 0.75 }}>{ex.difficulty_level}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{
+                            padding: '5px 10px',
+                            fontSize: '0.76rem',
+                            borderColor: 'rgba(0, 242, 254, 0.4)',
+                            color: '#00E0FF',
+                            whiteSpace: 'nowrap',
+                          }}
+                          onClick={() => handleAddExerciseToRoutine(ex.id)}
+                        >
+                          <Plus size={13} /> Añadir
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textAlign: 'right' }}>
+                Mostrando {filteredPickerExercises.length} de {exercisesList.length} ejercicio(s)
               </div>
             </div>
 
-            {/* Lista Interactiva de Ejercicios */}
+            {/* Lista Interactiva de Ejercicios (Reordenable por arrastrar o flechas ↑ ↓) */}
             {formData.exercises.length === 0 ? (
               <div
                 style={{
-                  padding: '30px',
+                  padding: '26px',
                   textAlign: 'center',
                   background: 'rgba(0,0,0,0.2)',
                   borderRadius: '10px',
@@ -1002,35 +1378,129 @@ export const WorkoutsView: React.FC = () => {
                   fontSize: '0.88rem',
                 }}
               >
-                Usa el selector superior para añadir ejercicios a la rutina. Podrás ajustar series, repeticiones, descansos y cargas.
+                Usa el buscador superior para filtrar por nombre (ES/EN), músculo o implemento y añadir ejercicios.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {formData.exercises.map((item, index) => (
-                  <div
-                    key={index}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      background: 'rgba(255, 255, 255, 0.03)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '10px',
-                    }}
-                  >
-                    <GripVertical size={18} color="var(--text-muted)" />
-                    <span style={{ fontWeight: 700, color: 'var(--accent-cyan)', width: '24px' }}>
-                      #{index + 1}
-                    </span>
+                {formData.exercises.map((item, index) => {
+                  const isDragging = draggedExerciseIdx === index;
+                  const isDragOver = dragOverExerciseIdx === index && draggedExerciseIdx !== index;
+                  return (
+                    <div
+                      key={item._uid || `${item.exercise_id}-${index}`}
+                      draggable
+                      onDragStart={(e) => {
+                        setDraggedExerciseIdx(index);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(index));
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverExerciseIdx !== index) {
+                          setDragOverExerciseIdx(index);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverExerciseIdx === index) {
+                          setDragOverExerciseIdx(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromRaw = e.dataTransfer.getData('text/plain');
+                        const from = draggedExerciseIdx !== null ? draggedExerciseIdx : parseInt(fromRaw, 10);
+                        if (!Number.isNaN(from) && from !== index) {
+                          handleMoveExercise(from, index);
+                        }
+                        setDraggedExerciseIdx(null);
+                        setDragOverExerciseIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedExerciseIdx(null);
+                        setDragOverExerciseIdx(null);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '10px 12px',
+                        background: isDragOver ? 'rgba(0, 224, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
+                        border: isDragOver
+                          ? '1px dashed var(--accent-cyan)'
+                          : '1px solid var(--border-subtle)',
+                        borderRadius: '10px',
+                        opacity: isDragging ? 0.5 : 1,
+                        transition: 'background 0.15s, border-color 0.15s',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'grab' }}
+                        title="Arrastrar para reordenar"
+                      >
+                        <GripVertical size={18} color="var(--text-muted)" />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveExercise(index, index - 1)}
+                            disabled={index === 0}
+                            title="Subir ejercicio"
+                            style={{
+                              background: 'rgba(255,255,255,0.06)',
+                              border: 'none',
+                              borderRadius: '4px',
+                              color: index === 0 ? 'rgba(255,255,255,0.2)' : '#ffffff',
+                              cursor: index === 0 ? 'not-allowed' : 'pointer',
+                              padding: '1px 3px',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveExercise(index, index + 1)}
+                            disabled={index === formData.exercises.length - 1}
+                            title="Bajar ejercicio"
+                            style={{
+                              background: 'rgba(255,255,255,0.06)',
+                              border: 'none',
+                              borderRadius: '4px',
+                              color: index === formData.exercises.length - 1 ? 'rgba(255,255,255,0.2)' : '#ffffff',
+                              cursor: index === formData.exercises.length - 1 ? 'not-allowed' : 'pointer',
+                              padding: '1px 3px',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        </div>
+                      </div>
 
-                    <div style={{ flex: 1 }}>
-                      <p style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.9rem' }}>
-                        {item.exercise_name || `Ejercicio ID: ${item.exercise_id}`}
-                      </p>
-                    </div>
+                      <span style={{ fontWeight: 700, color: 'var(--accent-cyan)', width: '24px' }}>
+                        #{index + 1}
+                      </span>
 
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      {renderExerciseThumb(
+                        item.demo_image_url || exerciseImageMap.get(item.exercise_id),
+                        item.exercise_name || `Ejercicio ${item.exercise_id}`
+                      )}
+
+                      <div style={{ flex: '1 1 180px', minWidth: '140px' }}>
+                        <p style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.9rem', margin: 0 }}>
+                          {item.exercise_name || `Ejercicio ID: ${item.exercise_id}`}
+                        </p>
+                        {item.exercise_name_en && (
+                          <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontStyle: 'italic', margin: 0 }}>
+                            {item.exercise_name_en}
+                          </p>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Series:</span>
                         <input
@@ -1099,7 +1569,8 @@ export const WorkoutsView: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
