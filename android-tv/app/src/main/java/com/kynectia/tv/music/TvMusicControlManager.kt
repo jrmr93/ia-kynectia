@@ -733,8 +733,9 @@ object TvMusicControlManager {
         val appCtx = context.applicationContext
         isTvUiInForeground = inForeground
         if (inForeground) {
-            registerSystemVolumeObserver(appCtx)
-            syncRemoteVolumeSession(appCtx)
+            // Desactivado: el volumen del modo actual se controla exclusivamente con las teclas asignadas en Configuración
+            unregisterSystemVolumeObserver(appCtx)
+            releaseRemoteVolumeSession()
             if (wasBackgroundedOrScreenOff) {
                 wasBackgroundedOrScreenOff = false
                 triggerAutoResumeIfEnabled(appCtx, forceResumeEvenIfPaused = true, retryForPowerOn = true)
@@ -746,50 +747,10 @@ object TvMusicControlManager {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun syncRemoteVolumeSession(context: Context) {
-        val shouldActivate = isTvUiInForeground && isSpotifyApiControlActive()
-        if (!shouldActivate) {
-            releaseRemoteVolumeSession()
-            return
-        }
-        val appCtx = context.applicationContext
-        val currentVol = (optimisticSpotifyVolume ?: _state.value.spotifyVolumePercent ?: 40).coerceIn(0, 100)
-        if (remoteVolumeSession != null) {
-            return
-        }
-        try {
-            val session = MediaSession(appCtx, "KynectiaSpotifyRemoteVol")
-            val provider = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, 100, currentVol) {
-                override fun onAdjustVolume(direction: Int) {
-                    if (!isSpotifyApiControlActive()) return
-                    lastHandledVolumeEventAtMs = SystemClock.elapsedRealtime()
-                    when {
-                        direction > 0 -> adjustSpotifyVolumeStep(appCtx, 5)
-                        direction < 0 -> adjustSpotifyVolumeStep(appCtx, -5)
-                    }
-                    try {
-                        currentVolume = (optimisticSpotifyVolume ?: currentVol).coerceIn(0, 100)
-                    } catch (_: Exception) {}
-                }
-
-                override fun onSetVolumeTo(volume: Int) {
-                    if (!isSpotifyApiControlActive()) return
-                    lastHandledVolumeEventAtMs = SystemClock.elapsedRealtime()
-                    applyOptimisticSpotifyVolume(appCtx, volume.coerceIn(0, 100))
-                    try {
-                        currentVolume = volume.coerceIn(0, 100)
-                    } catch (_: Exception) {}
-                }
-            }
-            session.setPlaybackToRemote(provider)
-            session.setPlaybackState(
-                PlaybackState.Builder()
-                    .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
-                    .build()
-            )
-            session.isActive = true
-            remoteVolumeSession = session
-        } catch (_: Exception) {}
+        // Desactivado: solo funcionan las teclas de volumen asignadas en Configuración
+        releaseRemoteVolumeSession()
     }
 
     private fun releaseRemoteVolumeSession() {
@@ -879,6 +840,26 @@ object TvMusicControlManager {
             volumeBeforeMute = nextVol
         }
         applyOptimisticSpotifyVolume(context, nextVol)
+    }
+
+    /**
+     * Ajusta el volumen según el modo actual de reproducción de la cuenta
+     * (API Spotify si está activa y permitida, o volumen multimedia de la TV / Bluetooth).
+     */
+    fun adjustCurrentPlaybackVolume(context: Context, isUp: Boolean) {
+        if (isSpotifyApiControlActive()) {
+            adjustSpotifyVolumeStep(context, if (isUp) 5 else -5)
+        } else {
+            executeAction(context, if (isUp) "VOLUME_UP" else "VOLUME_DOWN")
+        }
+    }
+
+    fun getCurrentPlaybackVolumeModeLabel(): String {
+        return when {
+            isSpotifyApiControlActive() -> "API Spotify"
+            isControllingMobileNow() -> "Celular vinculado"
+            else -> "Audio TV / Bluetooth"
+        }
     }
 
     fun toggleSpotifyMute(context: Context) {
@@ -1053,7 +1034,42 @@ object TvMusicControlManager {
         }
     }
 
+    fun clearSessionMediaState(context: Context) {
+        autoResumeJob?.cancel()
+        ensurePrefs(context).edit()
+            .remove(KEY_LAST_TARGET)
+            .remove(KEY_LAST_SPOTIFY_DEVICE_ID)
+            .remove(KEY_LAST_SPOTIFY_DEVICE_NAME)
+            .remove(KEY_LAST_WAS_PLAYING)
+            .apply()
+        spotifyConnectState = null
+        remoteMobileMedia = null
+        lastSpotifyPollMs = 0L
+        _spotifyDevices.value = emptyList()
+        _spotifyStatusMessage.value = null
+        _volumeHudState.value = null
+        _controlTarget.value = TvMusicControlTarget.AUTO
+        _state.value = TvMusicPlaybackState(
+            hasNotificationAccess = _state.value.hasNotificationAccess
+        )
+    }
+
     fun applyRemoteMediaState(remote: TvMediaNowPlayingPayload) {
+        val src = remote.sourceAppName.orEmpty()
+        val isSpotifyApiEcho = src.contains("api spotify", ignoreCase = true) ||
+            src.startsWith("spotify ·", ignoreCase = true)
+        if (!TvTrainingRepository.isDeveloperAccount.value && isSpotifyApiEcho) {
+            remoteMobileMedia = null
+            if (_state.value.sourceAppName.orEmpty().let {
+                    it.contains("api spotify", ignoreCase = true) || it.startsWith("spotify ·", ignoreCase = true)
+                }
+            ) {
+                _state.value = TvMusicPlaybackState(
+                    hasNotificationAccess = _state.value.hasNotificationAccess
+                )
+            }
+            return
+        }
         remoteMobileMedia = remote
         val cur = _state.value
 

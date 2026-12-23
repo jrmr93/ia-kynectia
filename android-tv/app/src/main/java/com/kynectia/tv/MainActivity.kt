@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         TvAutoStartManager.init(applicationContext)
         TvMouseModeManager.init(applicationContext)
         TvWorkoutPanelsManager.init(applicationContext)
+        com.kynectia.tv.system.TvVolumeKeysManager.init(applicationContext)
         TvMouseModeManager.attachTouchDispatcher { ev ->
             super.dispatchTouchEvent(ev)
         }
@@ -513,6 +514,15 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             }
+            if (com.kynectia.tv.system.TvVolumeKeysManager.capturingAction.value != null) {
+                if (com.kynectia.tv.system.TvVolumeKeysManager.handleCaptureKeyEvent(applicationContext, event)) {
+                    return true
+                }
+            }
+            // Teclas rápidas asignadas para subir/bajar volumen del modo actual de reproducción
+            if (com.kynectia.tv.system.TvVolumeKeysManager.handleVolumeShortcutKeyEvent(applicationContext, event)) {
+                return true
+            }
             val replayShort: (KeyEvent, KeyEvent) -> Unit = { downEv, upEv ->
                 isBypassingToggleKey = true
                 try {
@@ -537,25 +547,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // En modo API Spotify, los botones físicos Vol+ / Vol- / Mute del control de la TV
-        // controlan directamente el volumen del parlante Spotify Connect activo (sin tocar el audio interno de la TV).
+        // Los botones físicos Vol+ / Vol- del control remoto ya no controlan el modo de reproducción;
+        // solo funcionan las teclas asignadas en Configuración (TvVolumeKeysManager).
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
-            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
         ) {
-            if (TvMusicControlManager.isSpotifyApiControlActive()) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    when (event.keyCode) {
-                        KeyEvent.KEYCODE_VOLUME_UP ->
-                            TvMusicControlManager.adjustSpotifyVolumeStep(applicationContext, 5)
-                        KeyEvent.KEYCODE_VOLUME_DOWN ->
-                            TvMusicControlManager.adjustSpotifyVolumeStep(applicationContext, -5)
-                        KeyEvent.KEYCODE_VOLUME_MUTE ->
-                            TvMusicControlManager.toggleSpotifyMute(applicationContext)
-                    }
-                }
-                return true
-            }
+            return true
         }
 
         var effectiveEvent = event

@@ -410,7 +410,42 @@ object MusicControlManager {
         }
     }
 
+    fun clearSessionMediaState(context: Context) {
+        ensurePrefs(context).edit()
+            .remove(KEY_LAST_TARGET)
+            .remove(KEY_LAST_SPOTIFY_DEVICE_ID)
+            .remove(KEY_LAST_SPOTIFY_DEVICE_NAME)
+            .remove(KEY_LAST_WAS_PLAYING)
+            .apply()
+        spotifyConnectState = null
+        remoteMediaState = null
+        cachedRemoteBitmap = null
+        cachedRemoteBase64Hash = 0
+        lastSpotifyPollMs = 0L
+        _spotifyDevices.value = emptyList()
+        _spotifyStatusMessage.value = null
+        _controlTarget.value = MusicControlTarget.AUTO
+        _state.value = MusicPlaybackState(
+            hasNotificationAccess = _state.value.hasNotificationAccess
+        )
+    }
+
     fun applyRemoteMediaState(remote: TvMediaNowPlayingPayload) {
+        val src = remote.sourceAppName.orEmpty()
+        val isSpotifyApiEcho = src.contains("api spotify", ignoreCase = true) ||
+            src.startsWith("spotify ·", ignoreCase = true)
+        if (!TrainingRepository.isDeveloperAccount.value && isSpotifyApiEcho) {
+            remoteMediaState = null
+            if (_state.value.sourceAppName.orEmpty().let {
+                    it.contains("api spotify", ignoreCase = true) || it.startsWith("spotify ·", ignoreCase = true)
+                }
+            ) {
+                _state.value = MusicPlaybackState(
+                    hasNotificationAccess = _state.value.hasNotificationAccess
+                )
+            }
+            return
+        }
         remoteMediaState = remote
         val cur = _state.value
 

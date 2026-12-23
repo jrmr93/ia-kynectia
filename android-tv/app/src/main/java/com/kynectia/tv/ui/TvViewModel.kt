@@ -2132,14 +2132,20 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                             TvTrainingRepository.setLocalOnlyMode(false)
                             _isUserDeactivated.value = !status.isPairedUserActive
                             status.subscription?.let { TvTrainingRepository.updateUserSubscription(it) }
+                            val prevAthleteId = TvSessionStorage.getSession()?.athleteId
                             val prevIsDev = TvTrainingRepository.isDeveloperAccount.value
                             val nextIsDev = status.pairedAthleteIsDeveloper ||
                                 status.pairedAthleteUserType.equals("desarrollador", ignoreCase = true)
+                            val athleteChanged = prevAthleteId != null &&
+                                status.pairedAthleteId != null &&
+                                prevAthleteId != status.pairedAthleteId
                             TvTrainingRepository.applyRemoteAccountMeta(
                                 isDeveloper = nextIsDev,
                                 avatarUrl = status.pairedAthleteAvatarUrl
                             )
-                            if (nextIsDev && !prevIsDev) {
+                            if (athleteChanged || (prevIsDev && !nextIsDev)) {
+                                TvMusicControlManager.clearSessionMediaState(getApplication())
+                            } else if (nextIsDev && !prevIsDev) {
                                 TvMusicControlManager.setControlTarget(
                                     com.kynectia.tv.music.TvMusicControlTarget.AUTO
                                 )
@@ -2231,6 +2237,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                 TvSessionStorage.clearSession()
                                 TvTrainingRepository.clearUserAvatar()
                                 TvTrainingRepository.resetDeveloperFlag()
+                                TvMusicControlManager.clearSessionMediaState(getApplication())
                                 isStandaloneWorkout = false
                                 standaloneTickerJob?.cancel()
                                 standaloneRestJob?.cancel()
@@ -2379,6 +2386,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         TvSessionStorage.clearSession()
         TvTrainingRepository.clearUserAvatar()
         TvTrainingRepository.resetDeveloperFlag()
+        TvMusicControlManager.clearSessionMediaState(getApplication())
         currentSessionId = null
         sseJob?.cancel()
         pollingJob?.cancel()

@@ -293,11 +293,18 @@ export class TvService {
     const session = tvSessions.get(sessionId);
     if (!session || (!session.isPaired && session.expiresAt < Date.now())) return null;
 
+    const prevAthleteId = session.pairedAthleteId;
     session.isPaired = true;
     session.unpairedByMobile = false;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
+    if (prevAthleteId !== athleteId) {
+      session.mediaState = undefined;
+      session.mobileMedia = undefined;
+      session.tvMedia = undefined;
+      session.activeMedia = undefined;
+    }
     if (themeMode === 'light' || themeMode === 'dark') {
       session.themeMode = themeMode;
     }
@@ -362,11 +369,18 @@ export class TvService {
       return session;
     }
 
+    const prevAthleteId = session.pairedAthleteId;
     session.isPaired = true;
     session.unpairedByMobile = false;
     session.pairedAthleteName = athleteName || 'Atleta Kynectia';
     session.pairedAthleteEmail = athleteEmail;
     session.pairedAthleteId = athleteId;
+    if (prevAthleteId !== athleteId) {
+      session.mediaState = undefined;
+      session.mobileMedia = undefined;
+      session.tvMedia = undefined;
+      session.activeMedia = undefined;
+    }
     if (themeMode === 'light' || themeMode === 'dark') {
       session.themeMode = themeMode;
     }
@@ -523,6 +537,10 @@ export class TvService {
       session.userRoutines = [];
       session.currentState = undefined;
       session.pendingCommands = [];
+      session.mediaState = undefined;
+      session.mobileMedia = undefined;
+      session.tvMedia = undefined;
+      session.activeMedia = undefined;
       session.unpairedByMobile = true;
 
       pinIndex.delete(session.pinCode);
@@ -1322,6 +1340,15 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
   const versions = syncManager.getVersions();
   const tvCommands = req.query.source === 'tv' ? TvService.popPendingTvCommands(session.sessionId) : [];
 
+  const isSpotifyApiMedia =
+    !accountIsDeveloper &&
+    Boolean(
+      session.activeMedia?.sourceAppName &&
+      (/api\s*spotify/i.test(session.activeMedia.sourceAppName) ||
+        /^spotify\s*·/i.test(session.activeMedia.sourceAppName))
+    );
+  const safeMediaState = session.isPaired && !isSpotifyApiMedia ? (session.activeMedia || null) : null;
+
   sendSuccess(res, {
     sessionId: session.sessionId,
     pinCode: session.pinCode,
@@ -1348,7 +1375,7 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     orientation: session.orientation || null,
     themeMode: accountThemeMode,
     uiTheme: accountUiTheme,
-    mediaState: session.activeMedia || null,
+    mediaState: safeMediaState,
     serverNow: Date.now(),
   }, 'Estado actual de la sesión de TV obtenido.');
 });

@@ -57,6 +57,8 @@ import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.data.WorkoutRoutine
 import com.kynectia.tv.system.TvAutoStartManager
 import com.kynectia.tv.system.TvMouseModeManager
+import com.kynectia.tv.system.TvVolumeKeyAction
+import com.kynectia.tv.system.TvVolumeKeysManager
 import com.kynectia.tv.system.TvWorkoutPanelsManager
 import com.kynectia.tv.music.TvMusicControlManager
 import com.kynectia.tv.theme.*
@@ -1113,12 +1115,125 @@ private fun TvRoutinesCatalogVerticalContent(
             }
         }
 
-        // 4. TARJETA DESTACADA DE LA RUTINA SELECCIONADA CON DESGLOSE COMPLETO Y NAVEGABLE
+        // 4. EXPLORADOR DE RUTINAS (ARRIBA, JUSTO DEBAJO DE LOS FILTROS)
+        val isMyFilterListV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
+        LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
+            val targetId = reorderingRoutineId
+            if (targetId != null) {
+                delay(45)
+                try { verticalCardRequesters[targetId]?.requestFocus() } catch (_: Exception) {}
+            }
+        }
+        val jumpToActiveOrLastRoutineV: () -> Unit = {
+            if (routines.isNotEmpty()) {
+                val activeIdx = routines.indexOfFirst { it.id == activeRoutine?.id }
+                jumpToRoutineV(if (activeIdx >= 0) activeIdx else routines.lastIndex)
+            } else {
+                focusActiveFilterV()
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isMyFilterListV) "MIS RUTINAS (${routines.size})" else "EXPLORAR RUTINAS (${routines.size})",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                color = if (reorderingRoutineId != null) KynectiaLime else TextSecondary,
+                letterSpacing = 1.sp
+            )
+            if (isMyFilterListV && routines.size > 1) {
+                Text(
+                    text = if (reorderingRoutineId != null) "↑/↓ Mover • OK Guardar" else "Mantén OK para reordenar",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (reorderingRoutineId != null) KynectiaLime else CianTech
+                )
+            }
+        }
+
+        LazyColumn(
+            state = routinesListStateV,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.95f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(routines, key = { _, r -> r.id }) { index, r ->
+                val stableReq = verticalCardRequesters.getOrPut(r.id) { FocusRequester() }
+                val isThisReordering = reorderingRoutineId == r.id
+                TvRoutineCompactVerticalCard(
+                    routine = r,
+                    isSelected = activeRoutine?.id == r.id,
+                    orderNumber = if (isMyFilterListV) index + 1 else null,
+                    isReorderable = isMyFilterListV && routines.size > 1,
+                    isReordering = isThisReordering,
+                    onStartReorder = { onStartReorderRoutine(r.id) },
+                    onStopReorder = onStopReorderRoutine,
+                    onLongPressMenu = if (!isMyFilterListV) { { onLongPressOutsideMyRoutines(r) } } else null,
+                    onMoveUp = { if (index > 0) onMoveMyRoutine(r.id, -1) },
+                    onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(r.id, 1) },
+                    onFocused = { onRoutineFocused(r) },
+                    onActionClick = { onStartRoutine(r) },
+                    modifier = Modifier
+                        .focusRequester(stableReq)
+                        .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
+                        .focusProperties {
+                            canFocus = reorderingRoutineId == null || isThisReordering
+                        }
+                        .then(
+                            if (reorderingRoutineId == null) {
+                                Modifier
+                                    .then(
+                                        if (index == 0) {
+                                            Modifier.tvDirFocus(up = selectedFilterFocus)
+                                        } else Modifier
+                                    )
+                                    .then(
+                                        if (index == routines.lastIndex && activeRoutine != null) {
+                                            Modifier.tvDirFocus(down = viewAllExercisesFocus)
+                                        } else Modifier
+                                    )
+                                    .tvDirKeyJump(
+                                        onUp = {
+                                            if (index == 0) {
+                                                focusActiveFilterV()
+                                            } else {
+                                                jumpToRoutineV(index - 1)
+                                            }
+                                        },
+                                        onDown = {
+                                            if (index < routines.lastIndex) {
+                                                jumpToRoutineV(index + 1)
+                                            } else if (activeRoutine != null) {
+                                                if (!viewAllExercisesFocus.safeRequestFocus()) {
+                                                    startButtonFocusRequester.safeRequestFocus()
+                                                }
+                                            }
+                                        },
+                                        onRight = if (activeRoutine != null) {
+                                            { startButtonFocusRequester.safeRequestFocus() }
+                                        } else null
+                                    )
+                            } else Modifier
+                        )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 5. TARJETA DESTACADA DE LA RUTINA SELECCIONADA (ABAJO) CON DESGLOSE COMPLETO Y NAVEGABLE
         val routine = activeRoutine
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.45f),
+                .weight(1.4f),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = DarkSurface),
             border = BorderStroke(1.5.dp, DarkBorder)
@@ -1226,11 +1341,11 @@ private fun TvRoutinesCatalogVerticalContent(
                                 modifier = Modifier
                                     .focusRequester(viewAllExercisesFocus)
                                     .tvDirFocus(
-                                        up = selectedFilterFocus,
+                                        up = if (routines.isNotEmpty()) firstCardFocusRequester else selectedFilterFocus,
                                         down = if (routine.exercises.isNotEmpty()) firstExerciseFocus else if (hasMyRowV) myRoutineBtnFocus else startButtonFocusRequester
                                     )
                                     .tvDirKeyJump(
-                                        onUp = focusActiveFilterV,
+                                        onUp = jumpToActiveOrLastRoutineV,
                                         onDown = {
                                             if (routine.exercises.isNotEmpty()) {
                                                 jumpToExerciseV(0)
@@ -1439,8 +1554,7 @@ private fun TvRoutinesCatalogVerticalContent(
                             .height(42.dp)
                             .focusRequester(startButtonFocusRequester)
                             .tvDirFocus(
-                                up = if (hasMyRowV) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus,
-                                down = if (routines.isNotEmpty()) firstCardFocusRequester else null
+                                up = if (hasMyRowV) myRoutineBtnFocus else if (routine.exercises.isNotEmpty()) firstExerciseFocus else viewAllExercisesFocus
                             )
                             .tvDirKeyJump(
                                 onUp = {
@@ -1451,8 +1565,7 @@ private fun TvRoutinesCatalogVerticalContent(
                                     } else {
                                         viewAllExercisesFocus.safeRequestFocus()
                                     }
-                                },
-                                onDown = if (routines.isNotEmpty()) { { jumpToRoutineV(0) } } else null
+                                }
                             )
                     )
                 }
@@ -1467,106 +1580,6 @@ private fun TvRoutinesCatalogVerticalContent(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 5. LISTADO DE OTRAS RUTINAS DISPONIBLES
-        val isMyFilterListV = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
-        LaunchedEffect(routines.map { it.id }, reorderingRoutineId) {
-            val targetId = reorderingRoutineId
-            if (targetId != null) {
-                delay(45)
-                try { verticalCardRequesters[targetId]?.requestFocus() } catch (_: Exception) {}
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isMyFilterListV) "MIS RUTINAS (${routines.size})" else "EXPLORAR RUTINAS (${routines.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                color = if (reorderingRoutineId != null) KynectiaLime else TextSecondary,
-                letterSpacing = 1.sp
-            )
-            if (isMyFilterListV && routines.size > 1) {
-                Text(
-                    text = if (reorderingRoutineId != null) "↑/↓ Mover • OK Guardar" else "Mantén OK para reordenar",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (reorderingRoutineId != null) KynectiaLime else CianTech
-                )
-            }
-        }
-
-        LazyColumn(
-            state = routinesListStateV,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.9f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(routines, key = { _, r -> r.id }) { index, r ->
-                val stableReq = verticalCardRequesters.getOrPut(r.id) { FocusRequester() }
-                val isThisReordering = reorderingRoutineId == r.id
-                TvRoutineCompactVerticalCard(
-                    routine = r,
-                    isSelected = activeRoutine?.id == r.id,
-                    orderNumber = if (isMyFilterListV) index + 1 else null,
-                    isReorderable = isMyFilterListV && routines.size > 1,
-                    isReordering = isThisReordering,
-                    onStartReorder = { onStartReorderRoutine(r.id) },
-                    onStopReorder = onStopReorderRoutine,
-                    onLongPressMenu = if (!isMyFilterListV) { { onLongPressOutsideMyRoutines(r) } } else null,
-                    onMoveUp = { if (index > 0) onMoveMyRoutine(r.id, -1) },
-                    onMoveDown = { if (index < routines.lastIndex) onMoveMyRoutine(r.id, 1) },
-                    onFocused = { onRoutineFocused(r) },
-                    onActionClick = { onStartRoutine(r) },
-                    modifier = Modifier
-                        .focusRequester(stableReq)
-                        .then(if (index == 0) Modifier.focusRequester(firstCardFocusRequester) else Modifier)
-                        .focusProperties {
-                            canFocus = reorderingRoutineId == null || isThisReordering
-                        }
-                        .then(
-                            if (reorderingRoutineId == null) {
-                                Modifier
-                                    .then(
-                                        if (index == 0) {
-                                            Modifier.tvDirFocus(
-                                                up = if (activeRoutine != null) startButtonFocusRequester else selectedFilterFocus
-                                            )
-                                        } else Modifier
-                                    )
-                                    .tvDirKeyJump(
-                                        onUp = {
-                                            if (index == 0) {
-                                                if (activeRoutine != null) {
-                                                    if (!startButtonFocusRequester.safeRequestFocus()) focusActiveFilterV()
-                                                } else {
-                                                    focusActiveFilterV()
-                                                }
-                                            } else {
-                                                jumpToRoutineV(index - 1)
-                                            }
-                                        },
-                                        onDown = if (index < routines.lastIndex) {
-                                            { jumpToRoutineV(index + 1) }
-                                        } else null,
-                                        onRight = if (activeRoutine != null) {
-                                            { startButtonFocusRequester.safeRequestFocus() }
-                                        } else null
-                                    )
-                            } else Modifier
-                        )
-                )
             }
         }
     }
@@ -4518,6 +4531,11 @@ private fun TvVisualThemePickerDialog(
     val panelsToggleKey by TvWorkoutPanelsManager.toggleKeyBinding.collectAsState()
     val isCapturingPanelsKey by TvWorkoutPanelsManager.isCapturingToggleKey.collectAsState()
     val panelsCaptureError by TvWorkoutPanelsManager.captureError.collectAsState()
+    val volumeUpKey by TvVolumeKeysManager.volumeUpBinding.collectAsState()
+    val volumeDownKey by TvVolumeKeysManager.volumeDownBinding.collectAsState()
+    val capturingVolumeAction by TvVolumeKeysManager.capturingAction.collectAsState()
+    val volumeCaptureError by TvVolumeKeysManager.captureError.collectAsState()
+    val activeVolumeModeLabel = TvMusicControlManager.getCurrentPlaybackVolumeModeLabel()
     val isInternetMode by TvApiClient.isInternetMode.collectAsState()
     val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
@@ -4530,6 +4548,7 @@ private fun TvVisualThemePickerDialog(
         TvAutoStartManager.init(context)
         TvMouseModeManager.init(context)
         TvWorkoutPanelsManager.init(context)
+        TvVolumeKeysManager.init(context)
         hasOverlayPermission = TvAutoStartManager.canDrawOverlays(context)
         kotlinx.coroutines.delay(150)
         try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
@@ -4893,6 +4912,118 @@ private fun TvVisualThemePickerDialog(
                                 compact = true,
                                 contentColor = KynectiaOrange,
                                 onClick = { TvWorkoutPanelsManager.clearToggleKey(context) }
+                            )
+                        }
+                    }
+                }
+
+                // Tecla rápida para subir volumen del modo actual de reproducción
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DarkSurfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, if (volumeUpKey.isAssigned) CianTech.copy(alpha = 0.45f) else DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            tint = if (volumeUpKey.isAssigned) CianTech else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tecla para subir volumen",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (volumeUpKey.isAssigned) {
+                                    "Asignada: ${volumeUpKey.label} • Modo: $activeVolumeModeLabel"
+                                } else {
+                                    "Sin asignar • Ajusta $activeVolumeModeLabel"
+                                },
+                                fontSize = 10.sp,
+                                color = if (volumeUpKey.isAssigned) CianTech else TextSecondary
+                            )
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.TouchApp,
+                            label = if (volumeUpKey.isAssigned) "Cambiar" else "Asignar",
+                            compact = true,
+                            isPrimary = !volumeUpKey.isAssigned,
+                            onClick = { TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.UP) }
+                        )
+                        if (volumeUpKey.isAssigned) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.DeleteOutline,
+                                label = if (isVertical) "" else "Quitar",
+                                compact = true,
+                                contentColor = KynectiaOrange,
+                                onClick = { TvVolumeKeysManager.clearKey(context, TvVolumeKeyAction.UP) }
+                            )
+                        }
+                    }
+                }
+
+                // Tecla rápida para bajar volumen del modo actual de reproducción
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DarkSurfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, if (volumeDownKey.isAssigned) CianTech.copy(alpha = 0.45f) else DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VolumeDown,
+                            contentDescription = null,
+                            tint = if (volumeDownKey.isAssigned) CianTech else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tecla para bajar volumen",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (volumeDownKey.isAssigned) {
+                                    "Asignada: ${volumeDownKey.label} • Modo: $activeVolumeModeLabel"
+                                } else {
+                                    "Sin asignar • Ajusta $activeVolumeModeLabel"
+                                },
+                                fontSize = 10.sp,
+                                color = if (volumeDownKey.isAssigned) CianTech else TextSecondary
+                            )
+                        }
+                        TvRemoteActionButton(
+                            icon = Icons.Default.TouchApp,
+                            label = if (volumeDownKey.isAssigned) "Cambiar" else "Asignar",
+                            compact = true,
+                            isPrimary = !volumeDownKey.isAssigned,
+                            onClick = { TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.DOWN) }
+                        )
+                        if (volumeDownKey.isAssigned) {
+                            TvRemoteActionButton(
+                                icon = Icons.Default.DeleteOutline,
+                                label = if (isVertical) "" else "Quitar",
+                                compact = true,
+                                contentColor = KynectiaOrange,
+                                onClick = { TvVolumeKeysManager.clearKey(context, TvVolumeKeyAction.DOWN) }
                             )
                         }
                     }
@@ -5520,6 +5651,86 @@ private fun TvVisualThemePickerDialog(
                         label = "Cancelar",
                         compact = true,
                         onClick = { TvWorkoutPanelsManager.cancelKeyCapture() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    if (capturingVolumeAction != null) {
+        val isUpAction = capturingVolumeAction == TvVolumeKeyAction.UP
+        TvOrientedDialog(
+            onDismissRequest = { TvVolumeKeysManager.cancelKeyCapture() },
+            dismissOnClickOutside = true
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = DarkSurface,
+                border = BorderStroke(1.5.dp, CianTech),
+                modifier = Modifier
+                    .fillMaxWidth(if (isVertical) 0.88f else 0.44f)
+                    .widthIn(max = 460.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CianTech.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isUpAction) Icons.AutoMirrored.Filled.VolumeUp else Icons.Default.VolumeDown,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isUpAction) "Asignar tecla para SUBIR volumen" else "Asignar tecla para BAJAR volumen",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Presiona el botón del control remoto que deseas usar para ${if (isUpAction) "subir" else "bajar"} el volumen del modo actual ($activeVolumeModeLabel).\n(Por ejemplo: Canal+/Canal-, botones de color, Avance/Retroceso o Menú).",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!volumeCaptureError.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0x22F59E0B),
+                            border = BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.7f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = volumeCaptureError.orEmpty(),
+                                fontSize = 11.sp,
+                                color = KynectiaOrange,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Pulsa Atrás o Cancelar para salir sin cambios.",
+                        fontSize = 10.sp,
+                        color = TextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    TvRemoteActionButton(
+                        icon = Icons.Default.Close,
+                        label = "Cancelar",
+                        compact = true,
+                        onClick = { TvVolumeKeysManager.cancelKeyCapture() },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

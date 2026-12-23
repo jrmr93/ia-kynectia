@@ -313,6 +313,9 @@ class TrainingRepository(private val context: Context) {
                 val isDev = profile.isDeveloper || profile.userType.equals("desarrollador", ignoreCase = true)
                 sessionManager.isDeveloper = isDev
                 _isDeveloperAccount.value = isDev
+                if (!isDev) {
+                    com.kynectia.app.music.MusicControlManager.clearSessionMediaState(context)
+                }
                 profile.subscription?.let { _userSubscription.value = it }
                 _isOfflineOrFallback.value = false
 
@@ -380,6 +383,7 @@ class TrainingRepository(private val context: Context) {
         ActiveSessionManager.clearSession()
         sessionManager.clearSession()
         _isDeveloperAccount.value = false
+        com.kynectia.app.music.MusicControlManager.clearSessionMediaState(context)
     }
 
     suspend fun login(email: String, password: String): Boolean = withContext(Dispatchers.IO) {
@@ -394,6 +398,9 @@ class TrainingRepository(private val context: Context) {
                 val isDev = profile.isDeveloper || profile.userType.equals("desarrollador", ignoreCase = true)
                 sessionManager.isDeveloper = isDev
                 _isDeveloperAccount.value = isDev
+                if (!isDev) {
+                    com.kynectia.app.music.MusicControlManager.clearSessionMediaState(context)
+                }
                 profile.subscription?.let { _userSubscription.value = it }
 
                 _isOfflineOrFallback.value = false
