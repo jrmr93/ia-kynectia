@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -422,145 +423,143 @@ private fun TvReminderEditorDialog(
 
 @Composable
 private fun TvTimeRow(label: String, hour: Int, minute: Int, onChange: (Int, Int) -> Unit) {
-    var showKeypad by remember { mutableStateOf(false) }
+    var showNativePicker by remember { mutableStateOf(false) }
 
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
-        TvPillBtn("−1h", onClick = { onChange((hour + 23) % 24, minute) })
-        TvPillBtn(
-            label = "${fmtTvTime(hour, minute)} ⌨",
-            selected = true,
-            onClick = { showKeypad = true },
-            modifier = Modifier.width(96.dp)
-        )
-        TvPillBtn("+1h", onClick = { onChange((hour + 1) % 24, minute) })
-        TvPillBtn("−5m", onClick = { onChange(hour, (minute + 55) % 60) })
-        TvPillBtn("+5m", onClick = { onChange(hour, (minute + 5) % 60) })
+    Surface(
+        onClick = { showNativePicker = true },
+        color = DarkSurfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Schedule, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                Column {
+                    Text(label, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Pulsa OK para elegir hora", color = TextSecondary, fontSize = 10.sp)
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = DarkBackground,
+                border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = fmtTvTime(hour, minute),
+                    color = CianTech,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+        }
     }
 
-    if (showKeypad) {
-        TvNumericTimePadDialog(
-            title = "Ingresar hora ($label)",
+    if (showNativePicker) {
+        TvNativeTimePickerDialog(
+            title = "Seleccionar hora ($label)",
             initialHour = hour,
             initialMinute = minute,
-            onDismiss = { showKeypad = false },
+            onDismiss = { showNativePicker = false },
             onConfirm = { h, m ->
                 onChange(h, m)
-                showKeypad = false
+                showNativePicker = false
             }
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TvNumericTimePadDialog(
+private fun TvNativeTimePickerDialog(
     title: String,
     initialHour: Int,
     initialMinute: Int,
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit
 ) {
-    var digits by remember { mutableStateOf(String.format(Locale.US, "%02d%02d", initialHour, initialMinute)) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    val firstKeyFocus = remember { FocusRequester() }
-
-    val appendDigit: (Int) -> Unit = { d ->
-        errorMsg = null
-        digits = if (digits.length >= 4) d.toString() else digits + d.toString()
-    }
-    val backspace: () -> Unit = {
-        errorMsg = null
-        if (digits.isNotEmpty()) digits = digits.dropLast(1)
-    }
-    val tryConfirm: () -> Unit = {
-        val padded = digits.padStart(4, '0')
-        val h = padded.substring(0, 2).toIntOrNull() ?: -1
-        val m = padded.substring(2, 4).toIntOrNull() ?: -1
-        if (h in 0..23 && m in 0..59) {
-            onConfirm(h, m)
-        } else {
-            errorMsg = "Hora inválida (00:00 a 23:59)"
-        }
-    }
-
-    val paddedPreview = digits.padStart(4, '_')
-    val previewFormatted = "${paddedPreview.substring(0, 2)}:${paddedPreview.substring(2, 4)}"
+    val state = rememberTimePickerState(
+        initialHour = initialHour.coerceIn(0, 23),
+        initialMinute = initialMinute.coerceIn(0, 59),
+        is24Hour = true
+    )
+    var useDial by remember { mutableStateOf(false) }
+    val confirmFocus = remember { FocusRequester() }
 
     TvOrientedDialog(onDismissRequest = onDismiss, dismissOnClickOutside = false) {
         LaunchedEffect(Unit) {
-            delay(80)
-            firstKeyFocus.safeRequestFocus()
+            delay(100)
+            confirmFocus.safeRequestFocus()
         }
         Surface(
             color = DarkSurface,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(2.dp, CianTech.copy(alpha = 0.75f)),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f)),
             modifier = Modifier
-                .width(310.dp)
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown) {
-                        val code = ev.nativeKeyEvent.keyCode
-                        when (code) {
-                            in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> {
-                                appendDigit(code - AndroidKeyEvent.KEYCODE_0)
-                                true
-                            }
-                            AndroidKeyEvent.KEYCODE_DEL -> {
-                                backspace()
-                                true
-                            }
-                            else -> false
-                        }
-                    } else false
-                }
+                .widthIn(min = 320.dp, max = 420.dp)
+                .padding(14.dp)
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Surface(
-                    color = DarkBackground,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = previewFormatted,
-                        color = CianTech,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(vertical = 10.dp).wrapContentWidth(Alignment.CenterHorizontally)
+                    Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                    TvPillBtn(
+                        label = if (useDial) "Teclado" else "Reloj",
+                        onClick = { useDial = !useDial }
                     )
                 }
-                Text("Formato 24 h (ej: 0730 = 07:30)", color = TextSecondary, fontSize = 10.sp)
-                if (!errorMsg.isNullOrBlank()) {
-                    Text(errorMsg!!, color = Color(0xFFFF8A80), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+
+                val pickerColors = TimePickerDefaults.colors(
+                    clockDialColor = DarkBackground,
+                    clockDialSelectedContentColor = DarkBackground,
+                    clockDialUnselectedContentColor = TextPrimary,
+                    selectorColor = CianTech,
+                    containerColor = DarkSurface,
+                    periodSelectorBorderColor = CianTech,
+                    timeSelectorSelectedContainerColor = CianTech.copy(alpha = 0.22f),
+                    timeSelectorUnselectedContainerColor = DarkBackground,
+                    timeSelectorSelectedContentColor = CianTech,
+                    timeSelectorUnselectedContentColor = TextPrimary
+                )
+
+                if (useDial) {
+                    TimePicker(state = state, colors = pickerColors)
+                } else {
+                    TimeInput(state = state, colors = pickerColors)
                 }
 
-                listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEachIndexed { rIdx, row ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEachIndexed { cIdx, d ->
-                            TvPillBtn(
-                                label = d.toString(),
-                                onClick = { appendDigit(d) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .then(if (rIdx == 0 && cIdx == 0) Modifier.focusRequester(firstKeyFocus) else Modifier)
-                            )
-                        }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TvPillBtn("Limpiar", onClick = { digits = ""; errorMsg = null }, modifier = Modifier.weight(1f).height(44.dp))
-                    TvPillBtn("0", onClick = { appendDigit(0) }, modifier = Modifier.weight(1f).height(44.dp))
-                    TvPillBtn("Borrar", onClick = backspace, modifier = Modifier.weight(1f).height(44.dp))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TvPillBtn("Cancelar", onClick = onDismiss, modifier = Modifier.weight(1f).height(42.dp))
-                    TvPillBtn("Aceptar", selected = true, onClick = tryConfirm, modifier = Modifier.weight(1f).height(42.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TvPillBtn("Cancelar", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    TvPillBtn(
+                        label = "Aceptar",
+                        selected = true,
+                        onClick = { onConfirm(state.hour, state.minute) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(confirmFocus)
+                    )
                 }
             }
         }

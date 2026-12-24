@@ -1,5 +1,6 @@
 package com.kynectia.app.ui.reminders
 
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -793,112 +794,60 @@ private fun TimeStepperRow(
     minute: Int,
     onChange: (Int, Int) -> Unit
 ) {
-    var hourText by remember { mutableStateOf(String.format(Locale.US, "%02d", hour)) }
-    var minuteText by remember { mutableStateOf(String.format(Locale.US, "%02d", minute)) }
-    var hourFocused by remember { mutableStateOf(false) }
-    var minuteFocused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(hour, hourFocused) {
-        if (!hourFocused) hourText = String.format(Locale.US, "%02d", hour)
+    val context = LocalContext.current
+    val openNativePicker = {
+        TimePickerDialog(
+            context,
+            { _, selectedHour, selectedMinute ->
+                onChange(selectedHour, selectedMinute)
+            },
+            hour,
+            minute,
+            android.text.format.DateFormat.is24HourFormat(context)
+        ).show()
     }
-    LaunchedEffect(minute, minuteFocused) {
-        if (!minuteFocused) minuteText = String.format(Locale.US, "%02d", minute)
-    }
 
-    Surface(color = DarkSurfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        onClick = openNativePicker,
+        color = DarkSurfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(label, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Escribe o usa −/+", color = TextSecondary, fontSize = 9.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Schedule,
+                    contentDescription = null,
+                    tint = CianTech,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Toca para elegir hora (reloj o teclado)", color = TextSecondary, fontSize = 10.sp)
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                TextButton(onClick = { onChange((hour + 23) % 24, minute) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("−", fontSize = 17.sp) }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = DarkBackground,
-                    border = BorderStroke(1.dp, if (hourFocused) CianTech else DarkBorder),
-                    modifier = Modifier.width(48.dp).height(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        BasicTextField(
-                            value = hourText,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }.take(2)
-                                hourText = digits
-                                digits.toIntOrNull()?.let { v ->
-                                    onChange(v.coerceIn(0, 23), minute)
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            textStyle = TextStyle(
-                                color = TextPrimary,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Black,
-                                textAlign = TextAlign.Center
-                            ),
-                            cursorBrush = SolidColor(CianTech),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { st ->
-                                    hourFocused = st.isFocused
-                                    if (!st.isFocused) {
-                                        val parsed = hourText.toIntOrNull()?.coerceIn(0, 23) ?: hour
-                                        onChange(parsed, minute)
-                                        hourText = String.format(Locale.US, "%02d", parsed)
-                                    }
-                                }
-                        )
-                    }
-                }
-                TextButton(onClick = { onChange((hour + 1) % 24, minute) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("+", fontSize = 17.sp) }
-                Text(":", color = CianTech, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 2.dp))
-                TextButton(onClick = { onChange(hour, (minute + 55) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("−", fontSize = 17.sp) }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = DarkBackground,
-                    border = BorderStroke(1.dp, if (minuteFocused) CianTech else DarkBorder),
-                    modifier = Modifier.width(48.dp).height(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        BasicTextField(
-                            value = minuteText,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }.take(2)
-                                minuteText = digits
-                                digits.toIntOrNull()?.let { v ->
-                                    onChange(hour, v.coerceIn(0, 59))
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            textStyle = TextStyle(
-                                color = TextPrimary,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Black,
-                                textAlign = TextAlign.Center
-                            ),
-                            cursorBrush = SolidColor(CianTech),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { st ->
-                                    minuteFocused = st.isFocused
-                                    if (!st.isFocused) {
-                                        val parsed = minuteText.toIntOrNull()?.coerceIn(0, 59) ?: minute
-                                        onChange(hour, parsed)
-                                        minuteText = String.format(Locale.US, "%02d", parsed)
-                                    }
-                                }
-                        )
-                    }
-                }
-                TextButton(onClick = { onChange(hour, (minute + 5) % 60) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) { Text("+", fontSize = 17.sp) }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = DarkBackground,
+                border = BorderStroke(1.dp, CianTech.copy(alpha = 0.55f))
+            ) {
+                Text(
+                    text = String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59)),
+                    color = CianTech,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
         }
     }
