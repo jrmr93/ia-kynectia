@@ -193,33 +193,7 @@ async function getStoredToken(userId: number): Promise<StoredSpotifyToken | null
     };
   }
 
-  // Si el usuario es desarrollador y aún no vinculó su propia cuenta de Spotify,
-  // reutilizar la conexión compartida de desarrolladores (priorizando la cuenta principal user_id = 1).
-  const { rows: callerRows } = await pool.query(
-    `SELECT user_type FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1;`,
-    [userId]
-  );
-  if (callerRows.length === 0 || callerRows[0].user_type !== 'desarrollador') {
-    return null;
-  }
-
-  const { rows: sharedRows } = await pool.query(
-    `SELECT st.user_id, st.access_token, st.refresh_token, st.expires_at, st.spotify_display_name, st.spotify_email
-     FROM spotify_tokens st
-     JOIN users u ON u.id = st.user_id AND u.deleted_at IS NULL
-     WHERE u.user_type = 'desarrollador'
-     ORDER BY (st.user_id = 1) DESC, st.updated_at DESC
-     LIMIT 1;`
-  );
-  if (sharedRows.length === 0) return null;
-  return {
-    user_id: Number(sharedRows[0].user_id),
-    access_token: String(sharedRows[0].access_token),
-    refresh_token: String(sharedRows[0].refresh_token),
-    expires_at: Number(sharedRows[0].expires_at),
-    spotify_display_name: sharedRows[0].spotify_display_name || null,
-    spotify_email: sharedRows[0].spotify_email || null,
-  };
+  return null;
 }
 
 export async function buildAuthorizeUrl(userId: number): Promise<string | null> {

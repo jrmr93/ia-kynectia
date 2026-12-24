@@ -397,14 +397,14 @@ object TvMusicControlManager {
 
         if (savedTarget != null) {
             _controlTarget.value =
-                if (savedTarget == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.isDeveloperAccount.value) {
+                if (savedTarget == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
                     TvMusicControlTarget.AUTO
                 } else {
                     savedTarget
                 }
         }
 
-        val shouldResumeSpotifyApi = TvTrainingRepository.isDeveloperAccount.value &&
+        val shouldResumeSpotifyApi = TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration &&
             (savedTarget == TvMusicControlTarget.SPOTIFY_API ||
                 (!savedDeviceId.isNullOrBlank() && (savedTarget == null || savedTarget == TvMusicControlTarget.AUTO)))
 
@@ -423,7 +423,7 @@ object TvMusicControlManager {
                 delay(retryDelaysMs[attemptIdx])
                 if (!_autoResumeEnabled.value) return@launch
 
-                if (shouldResumeSpotifyApi && TvTrainingRepository.isDeveloperAccount.value && !TvTrainingRepository.isLocalOnlyMode.value) {
+                if (shouldResumeSpotifyApi && TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration && !TvTrainingRepository.isLocalOnlyMode.value) {
                     _controlTarget.value = TvMusicControlTarget.SPOTIFY_API
                     val uid = resolveCurrentUserId()
                     try {
@@ -607,7 +607,7 @@ object TvMusicControlManager {
 
     private fun pollSpotifyConnectIfNeeded(force: Boolean = false, preferFast: Boolean = false) {
         if (TvTrainingRepository.isLocalOnlyMode.value) return
-        if (!TvTrainingRepository.isDeveloperAccount.value) {
+        if (!TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             spotifyConnectState = null
             _spotifyDevices.value = emptyList()
             if (_controlTarget.value == TvMusicControlTarget.SPOTIFY_API) {
@@ -654,7 +654,7 @@ object TvMusicControlManager {
 
     fun setControlTarget(target: TvMusicControlTarget) {
         val effectiveTarget =
-            if (target == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.isDeveloperAccount.value) {
+            if (target == TvMusicControlTarget.SPOTIFY_API && !TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
                 TvMusicControlTarget.AUTO
             } else {
                 target
@@ -672,7 +672,7 @@ object TvMusicControlManager {
     }
 
     fun refreshSpotifyDevices() {
-        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.isDeveloperAccount.value) {
+        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             _spotifyDevices.value = emptyList()
             _isLoadingSpotifyDevices.value = false
             return
@@ -693,7 +693,7 @@ object TvMusicControlManager {
     }
 
     fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
-        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
+        if (TvTrainingRepository.isLocalOnlyMode.value || !TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration || device.id.isBlank()) return
         val uid = resolveCurrentUserId()
         _spotifyStatusMessage.value = "Cambiando a ${device.name}..."
         scope.launch {
@@ -817,7 +817,7 @@ object TvMusicControlManager {
     }
 
     fun isSpotifyApiControlActive(): Boolean {
-        if (!TvTrainingRepository.isDeveloperAccount.value) {
+        if (!TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             return false
         }
         if (_controlTarget.value == TvMusicControlTarget.TV || _controlTarget.value == TvMusicControlTarget.MOBILE) {
@@ -1058,7 +1058,7 @@ object TvMusicControlManager {
         val src = remote.sourceAppName.orEmpty()
         val isSpotifyApiEcho = src.contains("api spotify", ignoreCase = true) ||
             src.startsWith("spotify ·", ignoreCase = true)
-        if (!TvTrainingRepository.isDeveloperAccount.value && isSpotifyApiEcho) {
+        if (!TvTrainingRepository.userSubscription.value.features.allowSpotifyIntegration && isSpotifyApiEcho) {
             remoteMobileMedia = null
             if (_state.value.sourceAppName.orEmpty().let {
                     it.contains("api spotify", ignoreCase = true) || it.startsWith("spotify ·", ignoreCase = true)

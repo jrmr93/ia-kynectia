@@ -75,7 +75,7 @@ fun TvPersistentMusicBar(
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
 
-    val allowSpotifyApi = isDeveloper && (isLocalOnly || subscription.features.allowSpotifyIntegration)
+    val allowSpotifyApi = isLocalOnly || subscription.features.allowSpotifyIntegration
     val isUsingSpotifyApi = allowSpotifyApi && (musicState.isSpotifyConnectActive ||
         (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
@@ -355,7 +355,7 @@ fun TvPersistentMusicBar(
                                 .weight(1f)
                                 .height(42.dp)
                         )
-                        if (isDeveloper && musicState.isSpotifyApiConnected) {
+                        if (allowSpotifyApi && musicState.isSpotifyApiConnected) {
                             TvRemoteActionButton(
                                 icon = Icons.Default.SpeakerGroup,
                                 label = "Parl.",
@@ -589,7 +589,7 @@ fun TvPersistentMusicBar(
                         onClick = handleBluetoothShortPress,
                         onLongClick = handleBluetoothLongPress
                     )
-                    if (isDeveloper && musicState.isSpotifyApiConnected) {
+                    if (allowSpotifyApi && musicState.isSpotifyApiConnected) {
                         TvRemoteActionButton(
                             icon = Icons.Default.SpeakerGroup,
                             label = "Parlante",
@@ -774,9 +774,11 @@ fun TvExpandedMusicDialog(
     val musicState by TvMusicControlManager.state.collectAsState()
     val btState by TvBluetoothAudioManager.state.collectAsState()
     val controlTarget by TvMusicControlManager.controlTarget.collectAsState()
-    val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
-    val isPaired = remember { TvSessionStorage.getSession()?.isPaired == true && !TvTrainingRepository.isLocalOnlyMode.value }
-    val isOnline = remember { !TvTrainingRepository.isLocalOnlyMode.value }
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val isLocalOnly by TvTrainingRepository.isLocalOnlyMode.collectAsState()
+    val allowSpotifyApi = isLocalOnly || subscription.features.allowSpotifyIntegration
+    val isPaired = remember { TvSessionStorage.getSession()?.isPaired == true && !isLocalOnly }
+    val isOnline = remember { !isLocalOnly }
     val musicApps = remember { TvMusicControlManager.getMusicApps(context) }
     val playFocusRequester = remember { FocusRequester() }
     var showLocalBluetooth by remember { mutableStateOf(false) }
@@ -852,7 +854,7 @@ fun TvExpandedMusicDialog(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (isDeveloper && (musicState.isSpotifyConnectActive || controlTarget == TvMusicControlTarget.SPOTIFY_API)) {
+                                if (allowSpotifyApi && (musicState.isSpotifyConnectActive || controlTarget == TvMusicControlTarget.SPOTIFY_API)) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = SpotifyGreen.copy(alpha = 0.2f),
@@ -905,7 +907,7 @@ fun TvExpandedMusicDialog(
                         add(TvMusicControlTarget.AUTO)
                         add(TvMusicControlTarget.TV)
                         if (isPaired) add(TvMusicControlTarget.MOBILE)
-                        if (isDeveloper) add(TvMusicControlTarget.SPOTIFY_API)
+                        if (allowSpotifyApi) add(TvMusicControlTarget.SPOTIFY_API)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -949,7 +951,7 @@ fun TvExpandedMusicDialog(
                     }
 
                     // Acceso directo al selector de parlantes Spotify Connect (solo desarrolladores)
-                    if (isDeveloper && (musicState.isSpotifyApiConnected || controlTarget == TvMusicControlTarget.SPOTIFY_API)) {
+                    if (allowSpotifyApi && (musicState.isSpotifyApiConnected || controlTarget == TvMusicControlTarget.SPOTIFY_API)) {
                         val speakerLabel = musicState.spotifyDeviceName?.takeIf { it.isNotBlank() }
                             ?.let { "Cambiar parlante Spotify ($it)" }
                             ?: "Cambiar parlante Spotify Connect"

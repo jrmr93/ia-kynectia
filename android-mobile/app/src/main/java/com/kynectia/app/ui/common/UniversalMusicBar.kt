@@ -73,7 +73,7 @@ fun UniversalMusicBar(
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
 
-    val allowSpotifyApi = isDeveloper && subscription.features.allowSpotifyIntegration
+    val allowSpotifyApi = subscription.features.allowSpotifyIntegration
     val isUsingSpotifyApi = allowSpotifyApi && (musicState.isSpotifyConnectActive ||
         (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
@@ -434,7 +434,7 @@ fun UniversalMusicBar(
                         }
                     }
 
-                    if (isDeveloper && musicState.isSpotifyApiConnected) {
+                    if (allowSpotifyApi && musicState.isSpotifyApiConnected) {
                         Surface(
                             onClick = { showSpeakerPickerDialog = true },
                             shape = CircleShape,
@@ -606,7 +606,7 @@ fun UniversalMusicBar(
                         add(MusicControlTarget.AUTO)
                         add(MusicControlTarget.MOBILE)
                         if (isTvConnected) add(MusicControlTarget.TV)
-                        if (isDeveloper) add(MusicControlTarget.SPOTIFY_API)
+                        if (allowSpotifyApi) add(MusicControlTarget.SPOTIFY_API)
                     }
                     targets.chunked(2).forEach { rowTargets ->
                         Row(
@@ -646,7 +646,7 @@ fun UniversalMusicBar(
                     }
 
                     // Acceso directo al selector de parlantes Spotify Connect (solo desarrolladores)
-                    if (isDeveloper && (musicState.isSpotifyApiConnected || controlTarget == MusicControlTarget.SPOTIFY_API)) {
+                    if (allowSpotifyApi && (musicState.isSpotifyApiConnected || controlTarget == MusicControlTarget.SPOTIFY_API)) {
                         Surface(
                             onClick = {
                                 showMusicSheet = false

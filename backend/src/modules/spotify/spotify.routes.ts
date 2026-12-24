@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../../database/pool';
 import { sendError, sendSuccess } from '../../utils/response';
+import { PlansService } from '../plans/plans.service';
 import {
   buildAuthorizeUrl,
   controlSpotifyPlayback,
@@ -21,15 +22,15 @@ function parseUserId(val: any): number {
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
-async function isDeveloperUser(userId: number): Promise<boolean> {
+async function hasSpotifyPlanFeature(userId: number): Promise<{ allowed: boolean; planName: string }> {
   try {
-    const { rows } = await pool.query<{ user_type: string }>(
-      'SELECT user_type FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1;',
-      [userId]
-    );
-    return rows.length > 0 && rows[0].user_type === 'desarrollador';
+    const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+    return {
+      allowed: Boolean(entitlements.features.allowSpotifyIntegration),
+      planName: entitlements.planName,
+    };
   } catch {
-    return false;
+    return { allowed: false, planName: 'tu plan actual' };
   }
 }
 
@@ -178,11 +179,12 @@ router.get('/callback', async (req: Request, res: Response) => {
 router.get('/now-playing', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.query.userId);
-    if (!(await isDeveloperUser(userId))) {
+    const access = await hasSpotifyPlanFeature(userId);
+    if (!access.allowed) {
       sendSuccess(
         res,
-        { connected: false, isPlaying: false, restrictedToDevelopers: true },
-        'API Spotify disponible únicamente para usuarios desarrolladores.'
+        { connected: false, isPlaying: false, restrictedByPlan: true },
+        `La integración API Spotify no está incluida en ${access.planName}.`
       );
       return;
     }
@@ -199,8 +201,9 @@ router.get('/now-playing', async (req: Request, res: Response) => {
 router.get('/devices', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.query.userId);
-    if (!(await isDeveloperUser(userId))) {
-      sendSuccess(res, { devices: [] }, 'API Spotify disponible únicamente para usuarios desarrolladores.');
+    const access = await hasSpotifyPlanFeature(userId);
+    if (!access.allowed) {
+      sendSuccess(res, { devices: [] }, `La integración API Spotify no está incluida en ${access.planName}.`);
       return;
     }
     const devices = await getSpotifyDevices(userId);
@@ -216,8 +219,9 @@ router.get('/devices', async (req: Request, res: Response) => {
 router.post('/control', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.body?.userId);
-    if (!(await isDeveloperUser(userId))) {
-      sendError(res, 'La opción API Spotify está disponible únicamente para usuarios desarrolladores.', 403);
+    const access = await hasSpotifyPlanFeature(userId);
+    if (!access.allowed) {
+      sendError(res, `La integración API Spotify no está incluida en ${access.planName}. Actualiza tu plan para usarla.`, 403);
       return;
     }
     const action = String(req.body?.action || '').toUpperCase() as SpotifyControlAction;
@@ -255,8 +259,9 @@ router.post('/control', async (req: Request, res: Response) => {
 router.post('/transfer', async (req: Request, res: Response) => {
   try {
     const userId = parseUserId(req.body?.userId);
-    if (!(await isDeveloperUser(userId))) {
-      sendError(res, 'La opción API Spotify está disponible únicamente para usuarios desarrolladores.', 403);
+    const access = await hasSpotifyPlanFeature(userId);
+    if (!access.allowed) {
+      sendError(res, `La integración API Spotify no está incluida en ${access.planName}. Actualiza tu plan para usarla.`, 403);
       return;
     }
     const deviceId = String(req.body?.deviceId || '').trim();

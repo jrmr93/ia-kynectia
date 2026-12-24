@@ -165,7 +165,7 @@ object MusicControlManager {
 
     fun setControlTarget(context: Context, target: MusicControlTarget) {
         ensurePrefs(context)
-        val effectiveTarget = if (target == MusicControlTarget.SPOTIFY_API && !TrainingRepository.isDeveloperAccount.value) {
+        val effectiveTarget = if (target == MusicControlTarget.SPOTIFY_API && !TrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             MusicControlTarget.AUTO
         } else {
             target
@@ -206,7 +206,7 @@ object MusicControlManager {
 
     private fun pollSpotifyConnectIfNeeded(context: Context, force: Boolean = false, preferFast: Boolean = false) {
         val uid = resolveUserId(context)
-        if (uid == null || !TrainingRepository.isDeveloperAccount.value) {
+        if (uid == null || !TrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             spotifyConnectState = null
             _spotifyDevices.value = emptyList()
             if (_controlTarget.value == MusicControlTarget.SPOTIFY_API) {
@@ -244,7 +244,7 @@ object MusicControlManager {
 
     fun refreshSpotifyDevices(context: Context) {
         val uid = resolveUserId(context)
-        if (uid == null || !TrainingRepository.isDeveloperAccount.value) {
+        if (uid == null || !TrainingRepository.userSubscription.value.features.allowSpotifyIntegration) {
             _spotifyDevices.value = emptyList()
             _isLoadingSpotifyDevices.value = false
             return
@@ -266,7 +266,7 @@ object MusicControlManager {
 
     fun transferSpotifyDevice(context: Context, device: SpotifyDeviceItem) {
         val uid = resolveUserId(context)
-        if (uid == null || !TrainingRepository.isDeveloperAccount.value || device.id.isBlank()) return
+        if (uid == null || !TrainingRepository.userSubscription.value.features.allowSpotifyIntegration || device.id.isBlank()) return
         val appCtx = context.applicationContext
         _spotifyStatusMessage.value = "Cambiando a ${device.name}..."
         scope.launch {
@@ -437,7 +437,7 @@ object MusicControlManager {
         val src = remote.sourceAppName.orEmpty()
         val isSpotifyApiEcho = src.contains("api spotify", ignoreCase = true) ||
             src.startsWith("spotify ·", ignoreCase = true)
-        if (!TrainingRepository.isDeveloperAccount.value && isSpotifyApiEcho) {
+        if (!TrainingRepository.userSubscription.value.features.allowSpotifyIntegration && isSpotifyApiEcho) {
             remoteMediaState = null
             if (_state.value.sourceAppName.orEmpty().let {
                     it.contains("api spotify", ignoreCase = true) || it.startsWith("spotify ·", ignoreCase = true)
