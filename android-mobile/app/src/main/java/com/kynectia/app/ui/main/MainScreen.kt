@@ -11,12 +11,14 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
@@ -30,6 +32,7 @@ import com.kynectia.app.ui.exercises.ExercisesViewModel
 import com.kynectia.app.ui.history.WorkoutHistoryScreen
 import com.kynectia.app.ui.nutrition.NutritionScreen
 import com.kynectia.app.ui.progress.BodyProgressScreen
+import com.kynectia.app.ui.reminders.RemindersScreen
 import com.kynectia.app.ui.settings.SettingsScreen
 import com.kynectia.app.ui.workouts.WorkoutsScreen
 import com.kynectia.app.ui.workouts.WorkoutsViewModel
@@ -40,6 +43,7 @@ enum class MainTab {
     HISTORY,
     PROGRESS,
     NUTRITION,
+    REMINDERS,
     SETTINGS
 }
 
@@ -49,14 +53,33 @@ fun MainScreen(
     onLogout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var selectedTab by remember { mutableStateOf(MainTab.WORKOUTS) }
+    var pendingHistoryDateIso by remember { mutableStateOf<String?>(null) }
+    var jumpToLatestHistoryDate by remember { mutableStateOf(false) }
+    var lockedTabNotice by remember { mutableStateOf<String?>(null) }
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+
     val context = LocalContext.current
     val repository = remember { TrainingRepository(context) }
     val workoutsViewModel = remember { WorkoutsViewModel(repository) }
     val exercisesViewModel = remember { ExercisesViewModel(repository) }
 
-    var selectedTab by remember { mutableStateOf(MainTab.WORKOUTS) }
-    var pendingHistoryDateIso by remember { mutableStateOf<String?>(null) }
-    var jumpToLatestHistoryDate by remember { mutableStateOf(false) }
+    if (!lockedTabNotice.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { lockedTabNotice = null },
+            containerColor = DarkSurface,
+            title = { Text("Función no incluida", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = { Text(lockedTabNotice!!, color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = { lockedTabNotice = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco)
+                ) {
+                    Text("Entendido", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -116,7 +139,13 @@ fun MainScreen(
 
                 NavigationBarItem(
                     selected = selectedTab == MainTab.PROGRESS,
-                    onClick = { selectedTab = MainTab.PROGRESS },
+                    onClick = {
+                        if (subscription.features.allowBodyMeasurements) {
+                            selectedTab = MainTab.PROGRESS
+                        } else {
+                            lockedTabNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de peso y medidas corporales."
+                        }
+                    },
                     icon = { Icon(Icons.Default.MonitorWeight, contentDescription = "Medidas") },
                     label = { Text("Medidas", fontSize = 9.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
@@ -130,9 +159,29 @@ fun MainScreen(
 
                 NavigationBarItem(
                     selected = selectedTab == MainTab.NUTRITION,
-                    onClick = { selectedTab = MainTab.NUTRITION },
+                    onClick = {
+                        if (subscription.features.allowNutritionModule) {
+                            selectedTab = MainTab.NUTRITION
+                        } else {
+                            lockedTabNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de alimentación."
+                        }
+                    },
                     icon = { Icon(Icons.Default.Restaurant, contentDescription = "Alimentación") },
-                    label = { Text("Alimentación", fontSize = 8.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("Alimentación", fontSize = 7.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Blanco,
+                        selectedTextColor = KynectiaLime,
+                        indicatorColor = KynectiaLime,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+                )
+
+                NavigationBarItem(
+                    selected = selectedTab == MainTab.REMINDERS,
+                    onClick = { selectedTab = MainTab.REMINDERS },
+                    icon = { Icon(Icons.Default.NotificationsActive, contentDescription = "Recordatorios") },
+                    label = { Text("Recordatorios", fontSize = 7.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Blanco,
                         selectedTextColor = KynectiaLime,
@@ -203,6 +252,9 @@ fun MainScreen(
                 }
                 MainTab.NUTRITION -> {
                     NutritionScreen()
+                }
+                MainTab.REMINDERS -> {
+                    RemindersScreen()
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(

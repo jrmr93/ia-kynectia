@@ -72,4 +72,25 @@ export class UsersController {
       next(error);
     }
   }
+
+  static async getResetPreview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const result = await UsersService.getResetPreview(id);
+      sendSuccess(res, result, 'Resumen de datos a restablecer obtenido.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async resetUserData(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const resetSubscriptions = Boolean(req.body?.resetSubscriptions);
+      const result = await UsersService.resetUserData(id, { resetSubscriptions }, req.admin?.id, req.admin?.email);
+      sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
 }

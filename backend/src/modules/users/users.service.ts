@@ -1,7 +1,31 @@
-import { pool } from '../../database/pool';
+import fs from 'fs';
+import path from 'path';
+import { pool, withTransaction } from '../../database/pool';
 import { PaginationMeta } from '../../utils/response';
 import { recordAuditLog } from '../../utils/logger';
 import { syncManager } from '../../utils/syncManager';
+import { invalidateEntitlementsCache } from '../plans/plans.service';
+import { TvService } from '../tv/tv.routes';
+
+const PROGRESS_UPLOADS_DIR = path.resolve(__dirname, '../../../uploads/progress');
+
+function removeProgressPhotoIfExists(url?: string | null): boolean {
+  if (!url) return false;
+  const clean = url.trim().split('?')[0];
+  if (!clean.startsWith('/uploads/progress/')) return false;
+  const fileName = path.basename(clean);
+  if (!fileName || fileName.includes('..')) return false;
+  const fullPath = path.join(PROGRESS_UPLOADS_DIR, fileName);
+  try {
+    if (fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+      return true;
+    }
+  } catch {
+    // Ignorar errores de archivo individual
+  }
+  return false;
+}
 
 export interface UserFilterOptions {
   search?: string;
@@ -283,31 +307,37 @@ export class UsersService {
   static async softDeleteOrAnonymize(id: number, anonymize: boolean = false, adminId?: number, adminEmail?: string) {
     const existing = await this.getById(id);
 
-    if (anonymize) {
-      const anonEmail = `anon_${id}_${Date.now()}@kynectia.deleted`;
-      await pool.query(
-        `UPDATE users
-         SET full_name = 'Usuario Anonimizado',
-             email = $1,
-             phone = NULL,
-             avatar_url = NULL,
-             google_sub = NULL,
-             injuries_notes = NULL,
-             health_notes = NULL,
-             deleted_at = NOW(),
-             is_active = FALSE
-         WHERE id = $2;`,
-        [anonEmail, id]
-      );
-    } else {
-      await pool.query(
-        `UPDATE users
-         SET deleted_at = NOW(),
-             is_active = FALSE
-         WHERE id = $1;`,
-        [id]
-      );
-    }
+    const deletedSubsCount = await withTransaction(async (client) => {
+      const subsDel = await client.query(`DELETE FROM user_subscriptions WHERE user_id = $1;`, [id]);
+
+      if (anonymize) {
+        const anonEmail = `anon_${id}_${Date.now()}@kynectia.deleted`;
+        await client.query(
+          `UPDATE users
+           SET full_name = 'Usuario Anonimizado',
+               email = $1,
+               phone = NULL,
+               avatar_url = NULL,
+               google_sub = NULL,
+               injuries_notes = NULL,
+               health_notes = NULL,
+               deleted_at = NOW(),
+               is_active = FALSE
+           WHERE id = $2;`,
+          [anonEmail, id]
+        );
+      } else {
+        await client.query(
+          `UPDATE users
+           SET deleted_at = NOW(),
+               is_active = FALSE
+           WHERE id = $1;`,
+          [id]
+        );
+      }
+
+      return subsDel.rowCount || 0;
+    });
 
     await recordAuditLog({
       adminId,
@@ -316,10 +346,161 @@ export class UsersService {
       entityType: 'users',
       entityId: id,
       oldValues: existing,
-      newValues: { deleted_at: new Date(), anonymized: anonymize },
+      newValues: { deleted_at: new Date(), anonymized: anonymize, deletedSubscriptions: deletedSubsCount },
     });
 
+    invalidateEntitlementsCache(id);
     syncManager.bumpUsers();
-    return { message: anonymize ? 'Usuario anonimizado y dado de baja.' : 'Usuario eliminado (soft-delete).' };
+    return {
+      message: anonymize
+        ? `Usuario anonimizado y dado de baja (${deletedSubsCount} suscripción(es) eliminada(s)).`
+        : `Usuario eliminado (${deletedSubsCount} suscripción(es) eliminada(s)).`,
+    };
+  }
+
+  static async getResetPreview(id: number) {
+    const user = await this.getById(id);
+    const { rows } = await pool.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM workout_sessions WHERE user_id = $1) AS workout_sessions,
+         (SELECT COUNT(*)::int FROM workout_session_sets WHERE user_id = $1) AS workout_sets,
+         (SELECT COUNT(*)::int FROM user_my_routines WHERE user_id = $1) AS my_routines,
+         (SELECT COUNT(*)::int FROM workout_routines WHERE owner_user_id = $1) AS owned_routines,
+         (SELECT COUNT(*)::int FROM body_measurements WHERE user_id = $1) AS body_measurements,
+         (SELECT COUNT(*)::int FROM body_measurements
+          WHERE user_id = $1 AND (
+            NULLIF(TRIM(COALESCE(photo_front_url, '')), '') IS NOT NULL OR
+            NULLIF(TRIM(COALESCE(photo_side_url, '')), '') IS NOT NULL OR
+            NULLIF(TRIM(COALESCE(photo_back_url, '')), '') IS NOT NULL
+          )) AS progress_photo_entries,
+         (SELECT COUNT(*)::int FROM spotify_tokens WHERE user_id = $1) AS spotify_tokens,
+         (SELECT COUNT(*)::int FROM user_subscriptions WHERE user_id = $1) AS subscriptions;`,
+      [id]
+    );
+    return {
+      user: {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        user_type: user.user_type,
+      },
+      counts: rows[0],
+    };
+  }
+
+  static async resetUserData(
+    id: number,
+    options: { resetSubscriptions?: boolean } = {},
+    adminId?: number,
+    adminEmail?: string
+  ) {
+    const existing = await this.getById(id);
+    const resetSubscriptions = Boolean(options.resetSubscriptions);
+
+    const txResult = await withTransaction(async (client) => {
+      const photosRes = await client.query(
+        `SELECT photo_front_url, photo_side_url, photo_back_url
+         FROM body_measurements
+         WHERE user_id = $1;`,
+        [id]
+      );
+      const photoUrls: string[] = [];
+      for (const row of photosRes.rows) {
+        if (row.photo_front_url) photoUrls.push(row.photo_front_url);
+        if (row.photo_side_url) photoUrls.push(row.photo_side_url);
+        if (row.photo_back_url) photoUrls.push(row.photo_back_url);
+      }
+
+      const setsDel = await client.query(`DELETE FROM workout_session_sets WHERE user_id = $1;`, [id]);
+      const sessionsDel = await client.query(`DELETE FROM workout_sessions WHERE user_id = $1;`, [id]);
+      const myRoutinesDel = await client.query(`DELETE FROM user_my_routines WHERE user_id = $1;`, [id]);
+      const ownedRoutinesDel = await client.query(`DELETE FROM workout_routines WHERE owner_user_id = $1;`, [id]);
+      const measurementsDel = await client.query(`DELETE FROM body_measurements WHERE user_id = $1;`, [id]);
+      const spotifyDel = await client.query(`DELETE FROM spotify_tokens WHERE user_id = $1;`, [id]);
+      const subsDel = resetSubscriptions
+        ? await client.query(`DELETE FROM user_subscriptions WHERE user_id = $1;`, [id])
+        : { rowCount: 0 };
+
+      await client.query(
+        `UPDATE users
+         SET phone = NULL,
+             birth_date = NULL,
+             gender = 'unspecified',
+             height_cm = NULL,
+             weight_kg = NULL,
+             target_weight_kg = NULL,
+             fitness_goal = NULL,
+             fitness_level = NULL,
+             activity_level = NULL,
+             training_days_per_week = NULL,
+             preferred_session_minutes = NULL,
+             training_location = NULL,
+             injuries_notes = NULL,
+             health_notes = NULL,
+             ui_theme = 'default',
+             theme_mode = 'dark',
+             cyclic_routines_enabled = FALSE,
+             last_completed_routine_id = NULL,
+             last_completed_routine_name = NULL,
+             paired_scale_mac = NULL,
+             paired_scale_name = NULL,
+             onboarding_completed = FALSE,
+             onboarding_completed_at = NULL,
+             terms_accepted_at = NULL,
+             mobile_session_active = FALSE,
+             updated_at = NOW()
+         WHERE id = $1 AND deleted_at IS NULL;`,
+        [id]
+      );
+
+      return {
+        photoUrls,
+        summary: {
+          deletedWorkoutSets: setsDel.rowCount || 0,
+          deletedWorkoutSessions: sessionsDel.rowCount || 0,
+          deletedMyRoutines: myRoutinesDel.rowCount || 0,
+          deletedOwnedRoutines: ownedRoutinesDel.rowCount || 0,
+          deletedBodyMeasurements: measurementsDel.rowCount || 0,
+          deletedSpotifyTokens: spotifyDel.rowCount || 0,
+          deletedSubscriptions: subsDel.rowCount || 0,
+          deletedPhotoFiles: 0,
+          resetSubscriptions,
+        },
+      };
+    });
+
+    let deletedPhotoFiles = 0;
+    for (const url of txResult.photoUrls) {
+      if (removeProgressPhotoIfExists(url)) deletedPhotoFiles += 1;
+    }
+    txResult.summary.deletedPhotoFiles = deletedPhotoFiles;
+
+    invalidateEntitlementsCache(id);
+    syncManager.bumpUsers();
+    try {
+      TvService.broadcastActiveSessionChange(id, null, true);
+    } catch (_e) {}
+
+    await recordAuditLog({
+      adminId,
+      adminEmail,
+      action: 'DELETE',
+      entityType: 'users',
+      entityId: id,
+      oldValues: {
+        full_name: existing.full_name,
+        email: existing.email,
+        onboarding_completed: existing.onboarding_completed,
+      },
+      newValues: {
+        resetUserData: true,
+        ...txResult.summary,
+      },
+    });
+
+    return {
+      message: `Datos de "${existing.full_name}" restablecidos como cuenta nueva.`,
+      ...txResult.summary,
+    };
   }
 }

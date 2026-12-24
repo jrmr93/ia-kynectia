@@ -29,12 +29,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kynectia.tv.bluetooth.TvOkokScaleBleManager
+import com.kynectia.tv.bluetooth.TvScaleLiveReading
 import com.kynectia.tv.data.TvApiClient
 import com.kynectia.tv.data.TvBodyMeasurementEntry
 import com.kynectia.tv.data.TvBodyProgressSummary
@@ -52,9 +57,33 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
+
+private fun parseTvEntryLocalDate(iso: String): LocalDate? {
+    val raw = iso.trim()
+    if (raw.isEmpty()) return null
+    return try {
+        Instant.parse(raw).atZone(ZoneId.systemDefault()).toLocalDate()
+    } catch (_: Exception) {
+        try {
+            LocalDate.parse(raw.take(10))
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+private fun formatTvShortDate(date: LocalDate): String {
+    val month = date.month.getDisplayName(JavaTextStyle.SHORT, Locale("es", "ES"))
+    return "${date.dayOfMonth} $month ${date.year}"
+}
 
 private fun fmtKg(v: Double): String = String.format(Locale.US, "%.2f", v)
 private fun fmtCm(v: Double): String = String.format(Locale.US, "%.1f", v)
@@ -92,6 +121,11 @@ fun TvBodyProgressDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val syncRefreshTrigger by TvTrainingRepository.bodyProgressRefreshTrigger.collectAsState()
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val isLocalOnly by TvTrainingRepository.isLocalOnlyMode.collectAsState()
+    val allowBleScale = isLocalOnly || subscription.features.allowBleScale
+    val allowProgressPhotos = isLocalOnly || subscription.features.allowProgressPhotos
+    val allowBodyMeasurements = isLocalOnly || subscription.features.allowBodyMeasurements
     val userId = remember(syncRefreshTrigger) { TvSessionStorage.getAthleteId() ?: 0 }
 
     LaunchedEffect(Unit) {
@@ -118,6 +152,17 @@ fun TvBodyProgressDialog(
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TvBodyMeasurementEntry?>(null) }
+    var photoViewerItems by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var photoViewerIndex by remember { mutableIntStateOf(0) }
+    var photoViewerSubtitle by remember { mutableStateOf("") }
+
+    // Flujo guiado "Pesarme" -> "Guardar peso" / "Repetir"
+    var weighSessionActive by remember { mutableStateOf(false) }
+    var weighPromptReading by remember { mutableStateOf<TvScaleLiveReading?>(null) }
+
+    // Filtro por calendario dentro de la pestaña Historial
+    var displayedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
 
     // Controles numéricos amigables para control remoto D-Pad
     var weightKg by remember { mutableDoubleStateOf(70.0) }
@@ -170,7 +215,7 @@ fun TvBodyProgressDialog(
             isLoading = true
             try {
                 val res = withContext(Dispatchers.IO) {
-                    TvApiClient.getService().getBodyProgress(userId = activeUserId, limit = 80)
+                    TvApiClient.getService().getBodyProgress(userId = activeUserId, limit = 100)
                 }
                 if (res.success && res.data != null) {
                     entries = res.data.items
@@ -217,15 +262,32 @@ fun TvBodyProgressDialog(
         }
     }
 
-    LaunchedEffect(liveReading?.weightKg, liveReading?.isStable) {
-        val r = liveReading
-        if (r != null && r.isStable && r.weightKg >= 0.5) {
+    LaunchedEffect(liveReading?.weightKg, liveReading?.isStable, liveReading?.timestampMs, weighSessionActive) {
+        val r = liveReading ?: return@LaunchedEffect
+        if (r.weightKg < 0.5) return@LaunchedEffect
+        if (r.isStable) {
             weightKg = round2(r.weightKg)
             weightSource = "ble_scale"
+            if (weighSessionActive) {
+                TvOkokScaleBleManager.stopScan(context)
+                weighSessionActive = false
+                weighPromptReading = r
+            }
+        } else if (weighSessionActive && r.stableSamples >= 3) {
+            val snapshotTs = r.timestampMs
+            delay(2000L)
+            val latest = TvOkokScaleBleManager.liveReading.value
+            if (weighSessionActive && latest != null && latest.timestampMs == snapshotTs && latest.weightKg >= 0.5) {
+                weightKg = round2(latest.weightKg)
+                weightSource = "ble_scale"
+                TvOkokScaleBleManager.stopScan(context)
+                weighSessionActive = false
+                weighPromptReading = latest.copy(isStable = true, stabilityProgress = 1f)
+            }
         }
     }
 
-    fun saveEntry(includeWeight: Boolean) {
+    fun saveEntry(includeWeight: Boolean, overrideReading: TvScaleLiveReading? = null) {
         val activeUserId = resolveActiveUserId()
         if (activeUserId <= 0) {
             statusMsg = "Vincula tu cuenta desde el móvil para guardar pesajes."
@@ -233,13 +295,24 @@ fun TvBodyProgressDialog(
             return
         }
         if (isSaving) return
+        if (!allowBodyMeasurements) {
+            statusMsg = "Tu plan \"${subscription.planName}\" no incluye registro de peso y medidas corporales."
+            isError = true
+            return
+        }
+        val effectiveWeight = overrideReading?.let { round2(it.weightKg) } ?: round2(weightKg)
+        val effectiveSource = when {
+            overrideReading != null -> "ble_scale"
+            includeWeight && weightSource == "ble_scale" -> "ble_scale"
+            else -> "manual"
+        }
         scope.launch {
             isSaving = true
             statusMsg = null
             try {
                 val req = TvCreateBodyMeasurementRequest(
                     user_id = activeUserId,
-                    weight_kg = if (includeWeight) round2(weightKg) else null,
+                    weight_kg = if (includeWeight || overrideReading != null) effectiveWeight else null,
                     body_fat_pct = bodyFatPct?.let { round1(it) },
                     muscle_mass_kg = muscleKg?.let { round1(it) },
                     neck_cm = neckCm?.let { round1(it) },
@@ -254,9 +327,9 @@ fun TvBodyProgressDialog(
                     right_thigh_cm = rightThighCm?.let { round1(it) },
                     left_calf_cm = leftCalfCm?.let { round1(it) },
                     right_calf_cm = rightCalfCm?.let { round1(it) },
-                    source = if (includeWeight && weightSource == "ble_scale") "ble_scale" else "manual",
-                    scale_name = if (weightSource == "ble_scale") (liveReading?.scaleName ?: pairedScale?.name) else null,
-                    scale_mac = if (weightSource == "ble_scale") (liveReading?.macAddress ?: pairedScale?.macAddress) else null
+                    source = effectiveSource,
+                    scale_name = if (effectiveSource == "ble_scale") (overrideReading?.scaleName ?: liveReading?.scaleName ?: pairedScale?.name) else null,
+                    scale_mac = if (effectiveSource == "ble_scale") (overrideReading?.macAddress ?: liveReading?.macAddress ?: pairedScale?.macAddress) else null
                 )
                 val res = withContext(Dispatchers.IO) {
                     TvApiClient.getService().createBodyMeasurement(req)
@@ -295,6 +368,8 @@ fun TvBodyProgressDialog(
     val closeBtnFocus = remember { FocusRequester() }
     val pairingCloseFocus = remember { FocusRequester() }
     val deleteCancelFocus = remember { FocusRequester() }
+    val weighSaveFocus = remember { FocusRequester() }
+    val weighRepeatFocus = remember { FocusRequester() }
 
     TvOrientedDialog(
         onDismissRequest = {
@@ -476,7 +551,7 @@ fun TvBodyProgressDialog(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                                 Text(
                                                     text = liveReading?.let { "${fmtKg(it.weightKg)} kg" } ?: "${fmtKg(weightKg)} kg",
                                                     color = if (liveReading?.isStable == true) SuccessGreen else TextPrimary,
@@ -487,7 +562,7 @@ fun TvBodyProgressDialog(
                                                     text = when {
                                                         !bleError.isNullOrBlank() -> bleError!!
                                                         liveReading?.isStable == true -> "Estable (báscula BLE)"
-                                                        liveReading != null -> "Estabilizando lectura..."
+                                                        liveReading != null -> "Pesando... mantente quieto (${(liveReading!!.stabilityProgress * 100).toInt()}%)"
                                                         isScanning -> "Esperando señal... súbete a la báscula"
                                                         weightSource == "ble_scale" -> "Origen: Báscula BLE"
                                                         else -> "Origen: Manual"
@@ -495,6 +570,17 @@ fun TvBodyProgressDialog(
                                                     color = if (!bleError.isNullOrBlank()) Color(0xFFFF8A80) else TextSecondary,
                                                     fontSize = 11.sp
                                                 )
+                                                if (isScanning && liveReading != null && !liveReading!!.isStable) {
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    LinearProgressIndicator(
+                                                        progress = { liveReading!!.stabilityProgress },
+                                                        color = SuccessGreen,
+                                                        trackColor = Color(0x2864748B),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(4.dp)
+                                                    )
+                                                }
                                             }
                                             if (isScanning) {
                                                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = KynectiaLime)
@@ -505,11 +591,25 @@ fun TvBodyProgressDialog(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             TvFocusablePillButton(
-                                                label = if (isScanning) "Detener escaneo" else "Leer báscula",
-                                                selected = !isScanning,
+                                                label = when {
+                                                    !allowBleScale -> "Báscula bloqueada"
+                                                    isScanning -> "Detener escaneo"
+                                                    else -> "Pesarme"
+                                                },
+                                                selected = allowBleScale && !isScanning,
                                                 onClick = {
-                                                    if (isScanning) TvOkokScaleBleManager.stopScan(context)
-                                                    else requestBle(forPairing = false)
+                                                    if (!allowBleScale) {
+                                                        statusMsg = "Tu plan \"${subscription.planName}\" no incluye báscula Bluetooth. Registra tu peso manualmente o actualiza tu plan."
+                                                        isError = true
+                                                    } else if (isScanning) {
+                                                        weighSessionActive = false
+                                                        TvOkokScaleBleManager.stopScan(context)
+                                                    } else {
+                                                        weighPromptReading = null
+                                                        TvOkokScaleBleManager.clearLiveReading()
+                                                        weighSessionActive = true
+                                                        requestBle(forPairing = false)
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -521,10 +621,19 @@ fun TvBodyProgressDialog(
                                                     )
                                             )
                                             TvFocusablePillButton(
-                                                label = if (pairedScale == null) "Emparejar" else "Cambiar báscula",
+                                                label = when {
+                                                    !allowBleScale -> "Plan superior"
+                                                    pairedScale == null -> "Emparejar"
+                                                    else -> "Cambiar báscula"
+                                                },
                                                 onClick = {
-                                                    showPairingModal = true
-                                                    requestBle(forPairing = true)
+                                                    if (!allowBleScale) {
+                                                        statusMsg = "Tu plan \"${subscription.planName}\" no incluye emparejamiento de báscula Bluetooth."
+                                                        isError = true
+                                                    } else {
+                                                        showPairingModal = true
+                                                        requestBle(forPairing = true)
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -634,11 +743,37 @@ fun TvBodyProgressDialog(
                     }
 
                     TvProgressSection.HISTORY -> {
-                        val pts = entries.filter { it.weight_kg != null }.take(15).reversed()
+                        val entriesByDate = remember(entries) {
+                            entries.groupBy { parseTvEntryLocalDate(it.measured_at) }
+                                .filterKeys { it != null }
+                                .mapKeys { it.key!! }
+                        }
+                        val filteredEntries = remember(entries, selectedDate) {
+                            val d = selectedDate
+                            if (d == null) entries
+                            else entries.filter { parseTvEntryLocalDate(it.measured_at) == d }
+                        }
+                        val pts = filteredEntries.filter { it.weight_kg != null }.take(15).reversed()
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            item {
+                                TvBodyProgressCalendarCard(
+                                    displayedMonth = displayedMonth,
+                                    selectedDate = selectedDate,
+                                    entriesByDate = entriesByDate,
+                                    onPreviousMonth = { displayedMonth = displayedMonth.minusMonths(1) },
+                                    onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
+                                    onToday = {
+                                        val today = LocalDate.now()
+                                        displayedMonth = YearMonth.from(today)
+                                        selectedDate = today
+                                    },
+                                    onClear = { selectedDate = null },
+                                    onSelectDate = { d -> selectedDate = if (selectedDate == d) null else d }
+                                )
+                            }
                             if (pts.size >= 2) {
                                 item {
                                     TvWeightChart(pts)
@@ -650,53 +785,149 @@ fun TvBodyProgressDialog(
                                         CircularProgressIndicator(color = KynectiaLime)
                                     }
                                 }
-                            } else if (entries.isEmpty()) {
+                            } else if (filteredEntries.isEmpty()) {
                                 item {
-                                    Text("No hay registros todavía.", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+                                    Text(
+                                        selectedDate?.let { "Sin registros el ${formatTvShortDate(it)}." }
+                                            ?: "No hay registros todavía.",
+                                        color = TextSecondary,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
                                 }
                             } else {
-                                items(entries, key = { it.id }) { e ->
+                                items(filteredEntries, key = { it.id }) { e ->
                                     Surface(
                                         color = DarkSurface,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Row(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    e.weight_kg?.let { "${fmtKg(it)} kg" } ?: "Medidas corporales",
-                                                    color = TextPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 15.sp
-                                                )
-                                                Text(
-                                                    "${fmtIsoDateTv(e.measured_at)} • ${if (e.source == "ble_scale") "Báscula BLE" else "Manual"}",
-                                                    color = TextSecondary,
-                                                    fontSize = 11.sp
-                                                )
-                                                val details = buildList {
-                                                    e.body_fat_pct?.let { add("Grasa ${fmtCm(it)}%") }
-                                                    e.muscle_mass_kg?.let { add("Músculo ${fmtCm(it)}kg") }
-                                                    e.chest_cm?.let { add("Pecho ${fmtCm(it)}cm") }
-                                                    e.waist_cm?.let { add("Cintura ${fmtCm(it)}cm") }
-                                                    e.hips_cm?.let { add("Cadera ${fmtCm(it)}cm") }
-                                                    e.left_arm_cm?.let { add("B.Izq ${fmtCm(it)}cm") }
-                                                    e.right_arm_cm?.let { add("B.Der ${fmtCm(it)}cm") }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        e.weight_kg?.let { "${fmtKg(it)} kg" } ?: "Medidas corporales",
+                                                        color = TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp
+                                                    )
+                                                    Text(
+                                                        "${fmtIsoDateTv(e.measured_at)} • ${if (e.source == "ble_scale") "Báscula BLE" else "Manual"}",
+                                                        color = TextSecondary,
+                                                        fontSize = 11.sp
+                                                    )
+                                                    val details = buildList {
+                                                        e.body_fat_pct?.let { add("Grasa ${fmtCm(it)}%") }
+                                                        e.muscle_mass_kg?.let { add("Músculo ${fmtCm(it)}kg") }
+                                                        e.chest_cm?.let { add("Pecho ${fmtCm(it)}cm") }
+                                                        e.waist_cm?.let { add("Cintura ${fmtCm(it)}cm") }
+                                                        e.hips_cm?.let { add("Cadera ${fmtCm(it)}cm") }
+                                                        e.left_arm_cm?.let { add("B.Izq ${fmtCm(it)}cm") }
+                                                        e.right_arm_cm?.let { add("B.Der ${fmtCm(it)}cm") }
+                                                    }
+                                                    if (details.isNotEmpty()) {
+                                                        Text(details.joinToString(" • "), color = CianTech, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    }
                                                 }
-                                                if (details.isNotEmpty()) {
-                                                    Text(details.joinToString(" • "), color = CianTech, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                TvFocusablePillButton(
+                                                    label = "Eliminar",
+                                                    onClick = { pendingDelete = e }
+                                                )
+                                            }
+                                            val entryPhotos = buildList {
+                                                e.photo_front_url?.takeIf { it.isNotBlank() }?.let { raw ->
+                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Frontal" to url) }
+                                                }
+                                                e.photo_side_url?.takeIf { it.isNotBlank() }?.let { raw ->
+                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Lateral" to url) }
+                                                }
+                                                e.photo_back_url?.takeIf { it.isNotBlank() }?.let { raw ->
+                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Espalda" to url) }
                                                 }
                                             }
-                                            TvFocusablePillButton(
-                                                label = "Eliminar",
-                                                onClick = { pendingDelete = e }
-                                            )
+                                            if (entryPhotos.isNotEmpty()) {
+                                                if (allowProgressPhotos) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        entryPhotos.forEachIndexed { idx, (label, url) ->
+                                                            var thumbFocused by remember { mutableStateOf(false) }
+                                                            Surface(
+                                                                onClick = {
+                                                                    photoViewerItems = entryPhotos
+                                                                    photoViewerIndex = idx
+                                                                    photoViewerSubtitle = "${fmtIsoDateTv(e.measured_at)}${e.weight_kg?.let { " • ${fmtKg(it)} kg" } ?: ""}"
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                color = DarkBackground,
+                                                                border = BorderStroke(
+                                                                    if (thumbFocused) 2.5.dp else 1.dp,
+                                                                    if (thumbFocused) Color.White else CianTech.copy(alpha = 0.45f)
+                                                                ),
+                                                                modifier = Modifier
+                                                                    .width(88.dp)
+                                                                    .height(104.dp)
+                                                                    .onFocusChanged { thumbFocused = it.isFocused }
+                                                            ) {
+                                                                Box(modifier = Modifier.fillMaxSize()) {
+                                                                    AsyncImage(
+                                                                        model = url,
+                                                                        contentDescription = label,
+                                                                        contentScale = ContentScale.Crop,
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth()
+                                                                            .align(Alignment.BottomCenter)
+                                                                            .background(Color(0xB8000000))
+                                                                            .padding(vertical = 3.dp),
+                                                                        contentAlignment = Alignment.Center
+                                                                    ) {
+                                                                        Text(
+                                                                            text = label,
+                                                                            color = Color.White,
+                                                                            fontSize = 10.sp,
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            maxLines = 1
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    Surface(
+                                                        color = Color(0x28F59E0B),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        border = BorderStroke(1.dp, Color(0x55F59E0B))
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(14.dp))
+                                                            Text(
+                                                                "${entryPhotos.size} foto(s) de progreso • Incluido en planes superiores",
+                                                                color = KynectiaOrange,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -764,6 +995,171 @@ fun TvBodyProgressDialog(
                             },
                             modifier = Modifier.weight(1f).focusRequester(pairingCloseFocus)
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    weighPromptReading?.let { reading ->
+        TvOrientedDialog(
+            onDismissRequest = { weighPromptReading = null },
+            dismissOnClickOutside = false
+        ) {
+            LaunchedEffect(reading.timestampMs) {
+                for (attempt in 1..8) {
+                    delay(if (attempt == 1) 80L else 100L)
+                    if (weighSaveFocus.safeRequestFocus()) break
+                }
+            }
+            Surface(
+                color = DarkSurface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, KynectiaLime.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.MonitorWeight, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(32.dp))
+                    Text("Pesaje completado", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${fmtKg(reading.weightKg)} kg", color = SuccessGreen, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "Lectura estable desde ${reading.scaleName}. ¿Deseas guardar este peso o repetir?",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvFocusablePillButton(
+                            label = "Repetir",
+                            onClick = {
+                                weighPromptReading = null
+                                TvOkokScaleBleManager.clearLiveReading()
+                                weighSessionActive = true
+                                requestBle(forPairing = false)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(weighRepeatFocus)
+                                .tvDirFocus(right = weighSaveFocus)
+                                .tvDirKeyJump(onRight = { weighSaveFocus.safeRequestFocus() })
+                        )
+                        TvFocusablePillButton(
+                            label = "Guardar peso",
+                            selected = true,
+                            onClick = {
+                                val target = reading
+                                weighPromptReading = null
+                                saveEntry(includeWeight = true, overrideReading = target)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(weighSaveFocus)
+                                .tvDirFocus(left = weighRepeatFocus)
+                                .tvDirKeyJump(onLeft = { weighRepeatFocus.safeRequestFocus() })
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (photoViewerItems.isNotEmpty()) {
+        val safeIdx = photoViewerIndex.coerceIn(0, photoViewerItems.lastIndex)
+        val (photoLabel, photoUrl) = photoViewerItems[safeIdx]
+        val viewerCloseFocus = remember { FocusRequester() }
+        TvOrientedDialog(
+            onDismissRequest = { photoViewerItems = emptyList() },
+            dismissOnClickOutside = true
+        ) {
+            LaunchedEffect(Unit) {
+                for (attempt in 1..6) {
+                    delay(if (attempt == 1) 80L else 100L)
+                    if (viewerCloseFocus.safeRequestFocus()) break
+                }
+            }
+            Surface(
+                color = DarkSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.9f)
+                    .padding(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Foto $photoLabel (${safeIdx + 1}/${photoViewerItems.size})",
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            if (photoViewerSubtitle.isNotBlank()) {
+                                Text(
+                                    text = photoViewerSubtitle,
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        TvFocusablePillButton(
+                            label = "Cerrar",
+                            selected = true,
+                            onClick = { photoViewerItems = emptyList() },
+                            modifier = Modifier.focusRequester(viewerCloseFocus)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF060B16)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = photoUrl,
+                            contentDescription = photoLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    if (photoViewerItems.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        ) {
+                            TvFocusablePillButton(
+                                label = "← Anterior",
+                                onClick = {
+                                    photoViewerIndex = if (safeIdx > 0) safeIdx - 1 else photoViewerItems.lastIndex
+                                }
+                            )
+                            TvFocusablePillButton(
+                                label = "Siguiente →",
+                                onClick = {
+                                    photoViewerIndex = (safeIdx + 1) % photoViewerItems.size
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -894,6 +1290,199 @@ private fun TvWeightChart(points: List<TvBodyMeasurementEntry>) {
                     val x = stepX * i
                     val y = size.height - (((w - minW) / range).toFloat() * size.height)
                     drawCircle(color = KynectiaLime, radius = 6f, center = Offset(x, y))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvBodyProgressCalendarCard(
+    displayedMonth: YearMonth,
+    selectedDate: LocalDate?,
+    entriesByDate: Map<LocalDate, List<TvBodyMeasurementEntry>>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onToday: () -> Unit,
+    onClear: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val today = remember { LocalDate.now() }
+    val monthTitle = remember(displayedMonth) {
+        val name = displayedMonth.month.getDisplayName(JavaTextStyle.FULL, Locale("es", "ES"))
+        name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "ES")) else it.toString() } +
+            " ${displayedMonth.year}"
+    }
+    val dayLabels = remember { listOf("L", "M", "X", "J", "V", "S", "D") }
+    val firstDayOffset = remember(displayedMonth) {
+        displayedMonth.atDay(1).dayOfWeek.value - 1
+    }
+    val daysInMonth = displayedMonth.lengthOfMonth()
+    val totalCells = ((firstDayOffset + daysInMonth + 6) / 7) * 7
+    val monthRecordDays = remember(entriesByDate, displayedMonth) {
+        entriesByDate.keys.count { YearMonth.from(it) == displayedMonth }
+    }
+
+    Surface(
+        color = DarkSurface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0x3300E5FF)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvFocusablePillButton(label = "◄", onClick = onPreviousMonth)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(monthTitle, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        text = buildString {
+                            append(if (monthRecordDays == 1) "1 día con datos" else "$monthRecordDays días con datos")
+                            selectedDate?.let { append(" • Filtro: ${formatTvShortDate(it)}") }
+                        },
+                        color = if (selectedDate != null) CianTech else TextSecondary,
+                        fontSize = 10.sp
+                    )
+                }
+                TvFocusablePillButton(label = "►", onClick = onNextMonth)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvFocusablePillButton(label = "Hoy", onClick = onToday, modifier = Modifier.weight(1f))
+                TvFocusablePillButton(
+                    label = if (selectedDate == null) "Mostrando todos" else "Ver todos",
+                    selected = selectedDate == null,
+                    onClick = onClear,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(6.dp).background(SuccessGreen, RoundedCornerShape(50)))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Datos", color = TextSecondary, fontSize = 9.sp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(modifier = Modifier.size(6.dp).background(CianTech, RoundedCornerShape(50)))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Fotos", color = TextSecondary, fontSize = 9.sp)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                dayLabels.forEach { label ->
+                    Text(
+                        text = label,
+                        color = TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in 0 until totalCells / 7) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (col in 0 until 7) {
+                            val cellIndex = row * 7 + col
+                            val dayNum = cellIndex - firstDayOffset + 1
+                            if (dayNum < 1 || dayNum > daysInMonth) {
+                                Spacer(modifier = Modifier.weight(1f).height(34.dp))
+                            } else {
+                                val date = displayedMonth.atDay(dayNum)
+                                val dayEntries = entriesByDate[date].orEmpty()
+                                val hasEntries = dayEntries.isNotEmpty()
+                                val hasPhotos = dayEntries.any {
+                                    !it.photo_front_url.isNullOrBlank() ||
+                                        !it.photo_side_url.isNullOrBlank() ||
+                                        !it.photo_back_url.isNullOrBlank()
+                                }
+                                var focused by remember(date) { mutableStateOf(false) }
+                                val isSelected = selectedDate == date
+                                val isToday = date == today
+
+                                val bg = when {
+                                    isSelected -> KynectiaLime
+                                    focused -> Color(0xFF284259)
+                                    hasEntries -> Color(0x2800E676)
+                                    else -> DarkBackground
+                                }
+                                val borderColor = when {
+                                    focused -> Color(0xFF0F172A)
+                                    isSelected -> KynectiaLime
+                                    isToday -> CianTech
+                                    hasEntries -> Color(0xAA00C853)
+                                    else -> Color(0x3364748B)
+                                }
+
+                                Surface(
+                                    onClick = { onSelectDate(date) },
+                                    color = bg,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(if (focused) 2.5.dp else 1.dp, borderColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .onFocusChanged { focused = it.isFocused }
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            color = when {
+                                                isSelected || focused -> Color.White
+                                                hasEntries || isToday -> TextPrimary
+                                                else -> TextSecondary
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected || focused || hasEntries || isToday) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                        if (hasEntries) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(4.dp)
+                                                        .background(
+                                                            if (isSelected || focused) Color.White else SuccessGreen,
+                                                            RoundedCornerShape(50)
+                                                        )
+                                                )
+                                                if (hasPhotos) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(4.dp)
+                                                            .background(
+                                                                if (isSelected || focused) Color.White else CianTech,
+                                                                RoundedCornerShape(50)
+                                                            )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

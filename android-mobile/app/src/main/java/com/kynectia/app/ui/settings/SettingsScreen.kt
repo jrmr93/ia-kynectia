@@ -50,9 +50,30 @@ fun SettingsScreen(
     val userProfile = remember { sessionManager.getUserProfile() }
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
     val isDeveloper by TrainingRepository.isDeveloperAccount.collectAsState()
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+    val allowCustomThemes = subscription.features.allowCustomThemes
+    val allowCyclicRoutines = subscription.features.allowCyclicRoutines
+    var settingsPlanNotice by remember { mutableStateOf<String?>(null) }
     val myRoutinesState by TrainingRepository.myRoutinesState.collectAsState()
     val context = LocalContext.current
     val repository = remember { TrainingRepository(context.applicationContext) }
+
+    if (!settingsPlanNotice.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { settingsPlanNotice = null },
+            containerColor = DarkSurface,
+            title = { Text("Función no incluida", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = { Text(settingsPlanNotice!!, color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = { settingsPlanNotice = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco)
+                ) {
+                    Text("Entendido", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -346,11 +367,16 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppVisualTheme.entries.forEach { theme ->
                             val isSelected = selectedTheme == theme
+                            val isLocked = !theme.isDefault && !allowCustomThemes
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        ThemeManager.setVisualTheme(context, theme)
+                                        if (isLocked) {
+                                            settingsPlanNotice = "Tu plan \"${subscription.planName}\" no incluye temas visuales personalizados."
+                                        } else {
+                                            ThemeManager.setVisualTheme(context, theme)
+                                        }
                                     },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (isSelected) AzulElectrico.copy(alpha = 0.14f) else DarkSurfaceVariant,
@@ -420,9 +446,17 @@ fun SettingsScreen(
                                     }
 
                                     Icon(
-                                        imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                        imageVector = when {
+                                            isLocked -> Icons.Default.Lock
+                                            isSelected -> Icons.Default.CheckCircle
+                                            else -> Icons.Default.RadioButtonUnchecked
+                                        },
                                         contentDescription = null,
-                                        tint = if (isSelected) CianTech else TextMuted,
+                                        tint = when {
+                                            isLocked -> CalorieOrange
+                                            isSelected -> CianTech
+                                            else -> TextMuted
+                                        },
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -483,8 +517,12 @@ fun SettingsScreen(
                     Switch(
                         checked = myRoutinesState.cyclicRoutinesEnabled,
                         onCheckedChange = { enabled ->
-                            coroutineScope.launch {
-                                repository.setCyclicRoutinesEnabled(enabled)
+                            if (enabled && !allowCyclicRoutines) {
+                                settingsPlanNotice = "Tu plan \"${subscription.planName}\" no incluye rutinas cíclicas automáticas."
+                            } else {
+                                coroutineScope.launch {
+                                    repository.setCyclicRoutinesEnabled(enabled)
+                                }
                             }
                         },
                         colors = SwitchDefaults.colors(

@@ -40,6 +40,8 @@ import com.kynectia.app.music.ActiveWorkoutPipState
 import com.kynectia.app.music.MusicControlManager
 import com.kynectia.app.music.WorkoutKeepAliveService
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.GlobalAdOverlayHost
+import com.kynectia.app.ui.common.GlobalCatalogInfoHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
 
@@ -68,6 +70,8 @@ class MainActivity : ComponentActivity() {
                         KynectiaPipMiniView(state = pipState)
                     } else {
                         MainNavigation()
+                        GlobalCatalogInfoHost()
+                        GlobalAdOverlayHost()
                     }
                 }
             }

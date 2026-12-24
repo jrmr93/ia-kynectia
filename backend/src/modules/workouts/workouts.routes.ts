@@ -53,6 +53,7 @@ router.put('/user/my-routines/:routineId/exercises', WorkoutsController.updateMy
 router.delete('/user/my-routines/:routineId', WorkoutsController.removeMyRoutine);
 router.post('/user/cyclic-setting', WorkoutsController.setCyclicRoutinesSetting);
 router.get('/admin/sessions', WorkoutsController.getAllSessionsAdmin);
+router.post('/admin/sessions/bulk-delete', requireAuth, WorkoutsController.bulkDeleteSessionsAdmin);
 
 router.post('/autofill', requireAuth, requirePermission('routines:manage'), WorkoutsController.autofill);
 router.post('/suggest', requireAuth, requirePermission('routines:manage'), WorkoutsController.suggest);

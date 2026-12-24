@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +45,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.kynectia.app.bluetooth.OkokScaleBleManager
+import com.kynectia.app.bluetooth.ScaleLiveReading
 import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.model.BodyMeasurementEntry
 import com.kynectia.app.data.model.BodyProgressSummary
@@ -53,6 +55,7 @@ import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.theme.*
 import com.kynectia.app.ui.common.KynectiaBrandLogo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -60,6 +63,11 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.TextStyle as JavaTextStyle
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -122,6 +130,9 @@ fun BodyProgressScreen(
     val liveReading by OkokScaleBleManager.liveReading.collectAsState()
     val bleError by OkokScaleBleManager.errorMessage.collectAsState()
     val syncRefreshTrigger by TrainingRepository.bodyProgressRefreshTrigger.collectAsState()
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+    val allowBleScale = subscription.features.allowBleScale
+    val allowProgressPhotos = subscription.features.allowProgressPhotos
 
     var entries by remember { mutableStateOf<List<BodyMeasurementEntry>>(emptyList()) }
     var summary by remember { mutableStateOf(BodyProgressSummary()) }
@@ -134,6 +145,15 @@ fun BodyProgressScreen(
     var showMeasurementsForm by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BodyMeasurementEntry?>(null) }
     var previewPhotoUrl by remember { mutableStateOf<String?>(null) }
+
+    // Flujo guiado de pesaje ("Pesarme" -> "Guardar peso" / "Repetir")
+    var weighSessionActive by remember { mutableStateOf(false) }
+    var weighPromptReading by remember { mutableStateOf<ScaleLiveReading?>(null) }
+
+    // Filtro por calendario de registros (peso, medidas, fotos)
+    var displayedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showCalendar by remember { mutableStateOf(true) }
 
     // Formulario
     var weightInput by remember { mutableStateOf("") }
@@ -213,6 +233,11 @@ fun BodyProgressScreen(
     }
 
     fun requestCameraFor(slot: PhotoSlot) {
+        if (!allowProgressPhotos) {
+            feedbackMsg = "Tu plan \"${subscription.planName}\" no incluye fotografías de progreso. Actualiza tu plan para subir fotos."
+            isErrorFeedback = true
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             launchCamera(slot)
@@ -281,12 +306,30 @@ fun BodyProgressScreen(
         }
     }
 
-    // Autocompletar peso al estabilizarse la lectura de la báscula
-    LaunchedEffect(liveReading?.weightKg, liveReading?.isStable) {
-        val reading = liveReading
-        if (reading != null && reading.isStable && reading.weightKg >= 0.5) {
+    // Autocompletar peso y preguntar automáticamente Guardar peso / Repetir
+    // solo cuando la báscula termine de pesar (estable >= 3.2 s o deje de transmitir tras estabilizar)
+    LaunchedEffect(liveReading?.weightKg, liveReading?.isStable, liveReading?.timestampMs, weighSessionActive) {
+        val reading = liveReading ?: return@LaunchedEffect
+        if (reading.weightKg < 0.5) return@LaunchedEffect
+        if (reading.isStable) {
             weightInput = formatKg(reading.weightKg)
             weightSource = "ble_scale"
+            if (weighSessionActive) {
+                OkokScaleBleManager.stopScan(context)
+                weighSessionActive = false
+                weighPromptReading = reading
+            }
+        } else if (weighSessionActive && reading.stableSamples >= 3) {
+            val snapshotTs = reading.timestampMs
+            delay(2000L)
+            val latest = OkokScaleBleManager.liveReading.value
+            if (weighSessionActive && latest != null && latest.timestampMs == snapshotTs && latest.weightKg >= 0.5) {
+                weightInput = formatKg(latest.weightKg)
+                weightSource = "ble_scale"
+                OkokScaleBleManager.stopScan(context)
+                weighSessionActive = false
+                weighPromptReading = latest.copy(isStable = true, stabilityProgress = 1f)
+            }
         }
     }
 
@@ -307,9 +350,14 @@ fun BodyProgressScreen(
         }
     }
 
-    fun saveEntry() {
+    fun saveEntry(overrideReading: ScaleLiveReading? = null) {
         if (userId <= 0 || isSaving) return
-        val w = parseDoubleOrNull(weightInput)
+        val w = overrideReading?.weightKg?.let { Math.round(it * 100.0) / 100.0 } ?: parseDoubleOrNull(weightInput)
+        val effectiveSource = when {
+            overrideReading != null -> "ble_scale"
+            weightSource == "ble_scale" && w != null -> "ble_scale"
+            else -> "manual"
+        }
         val reqBody = CreateBodyMeasurementRequest(
             user_id = userId,
             weight_kg = w,
@@ -327,9 +375,9 @@ fun BodyProgressScreen(
             right_thigh_cm = parseDoubleOrNull(rightThighInput),
             left_calf_cm = parseDoubleOrNull(leftCalfInput),
             right_calf_cm = parseDoubleOrNull(rightCalfInput),
-            source = if (weightSource == "ble_scale" && w != null) "ble_scale" else "manual",
-            scale_name = if (weightSource == "ble_scale") (liveReading?.scaleName ?: pairedScale?.name) else null,
-            scale_mac = if (weightSource == "ble_scale") (liveReading?.macAddress ?: pairedScale?.macAddress) else null,
+            source = effectiveSource,
+            scale_name = if (effectiveSource == "ble_scale") (overrideReading?.scaleName ?: liveReading?.scaleName ?: pairedScale?.name) else null,
+            scale_mac = if (effectiveSource == "ble_scale") (overrideReading?.macAddress ?: liveReading?.macAddress ?: pairedScale?.macAddress) else null,
             notes = notesInput.trim().takeIf { it.isNotBlank() }
         )
 
@@ -403,6 +451,18 @@ fun BodyProgressScreen(
                 isSaving = false
             }
         }
+    }
+
+    // Datos agrupados por fecha para el calendario de progreso
+    val entriesByDate = remember(entries) {
+        entries.groupBy { parseEntryLocalDate(it.measured_at) }
+            .filterKeys { it != null }
+            .mapKeys { it.key!! }
+    }
+    val filteredEntries = remember(entries, selectedDate) {
+        val date = selectedDate
+        if (date == null) entries
+        else entries.filter { parseEntryLocalDate(it.measured_at) == date }
     }
 
     LazyColumn(
@@ -558,7 +618,7 @@ fun BodyProgressScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = liveReading?.let { "${formatKg(it.weightKg)} kg" } ?: "--.-- kg",
                                     color = if (liveReading?.isStable == true) SuccessGreen else TextPrimary,
@@ -569,13 +629,25 @@ fun BodyProgressScreen(
                                     text = when {
                                         !bleError.isNullOrBlank() -> bleError!!
                                         liveReading?.isStable == true -> "Peso estable detectado (${liveReading!!.scaleName})"
-                                        liveReading != null -> "Estabilizando lectura..."
+                                        liveReading != null -> "Pesando... mantente quieto en la báscula (${(liveReading!!.stabilityProgress * 100).toInt()}%)"
                                         isScanning -> "Esperando señal... súbete a la báscula"
-                                        else -> "Pulsa Leer báscula y súbete"
+                                        else -> "Pulsa Pesarme y súbete"
                                     },
                                     color = if (!bleError.isNullOrBlank()) Color(0xFFFF8A80) else TextSecondary,
                                     style = MaterialTheme.typography.labelSmall
                                 )
+                                if (isScanning && liveReading != null && !liveReading!!.isStable) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    LinearProgressIndicator(
+                                        progress = { liveReading!!.stabilityProgress },
+                                        color = SuccessGreen,
+                                        trackColor = Color(0x28FFFFFF),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                    )
+                                }
                             }
                             if (liveReading != null) {
                                 TextButton(onClick = {
@@ -594,32 +666,59 @@ fun BodyProgressScreen(
                     ) {
                         Button(
                             onClick = {
-                                if (isScanning) {
+                                if (!allowBleScale) {
+                                    feedbackMsg = "Tu plan \"${subscription.planName}\" no incluye báscula Bluetooth. Registra tu peso manualmente o actualiza tu plan."
+                                    isErrorFeedback = true
+                                } else if (isScanning) {
+                                    weighSessionActive = false
                                     OkokScaleBleManager.stopScan(context)
                                 } else {
+                                    weighPromptReading = null
+                                    OkokScaleBleManager.clearLiveReading()
+                                    weighSessionActive = true
                                     requestBleScan(forPairing = false)
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isScanning) Color(0xFF455A64) else KynectiaLime,
+                                containerColor = when {
+                                    !allowBleScale -> Color(0xFF374151)
+                                    isScanning -> Color(0xFF455A64)
+                                    else -> KynectiaLime
+                                },
                                 contentColor = Blanco
                             ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                if (isScanning) Icons.Default.Stop else Icons.Default.BluetoothSearching,
+                                when {
+                                    !allowBleScale -> Icons.Default.Lock
+                                    isScanning -> Icons.Default.Stop
+                                    else -> Icons.Default.BluetoothSearching
+                                },
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isScanning) "Detener" else "Leer báscula", maxLines = 1)
+                            Text(
+                                when {
+                                    !allowBleScale -> "Bloqueado"
+                                    isScanning -> "Detener"
+                                    else -> "Pesarme"
+                                },
+                                maxLines = 1
+                            )
                         }
 
                         OutlinedButton(
                             onClick = {
-                                showPairingDialog = true
-                                requestBleScan(forPairing = true)
+                                if (!allowBleScale) {
+                                    feedbackMsg = "Tu plan \"${subscription.planName}\" no incluye emparejamiento de báscula Bluetooth."
+                                    isErrorFeedback = true
+                                } else {
+                                    showPairingDialog = true
+                                    requestBleScan(forPairing = true)
+                                }
                             },
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, Color(0x6600E5FF)),
@@ -799,23 +898,74 @@ fun BodyProgressScreen(
             }
         }
 
-        // Gráfica simple de evolución de peso
-        val weightPoints = entries.filter { it.weight_kg != null }.take(15).reversed()
+        // Gráfica simple de evolución de peso (según filtro activo)
+        val weightPoints = filteredEntries.filter { it.weight_kg != null }.take(15).reversed()
         if (weightPoints.size >= 2) {
             item {
                 WeightEvolutionChartCard(weightPoints)
             }
         }
 
-        // Título historial
+        // Título historial + botón mostrar/ocultar calendario
         item {
-            Text(
-                text = "HISTORIAL (${entries.size})",
-                color = TextSecondary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selectedDate?.let {
+                        "HISTORIAL • ${formatShortLocalDate(it).uppercase()} (${filteredEntries.size})"
+                    } ?: "HISTORIAL (${entries.size})",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedDate != null) {
+                        TextButton(
+                            onClick = { selectedDate = null },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Ver todos", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showCalendar = !showCalendar },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0x4400E5FF)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(Icons.Default.DateRange, contentDescription = null, tint = CianTech, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (showCalendar) "Ocultar" else "Calendario", color = CianTech, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        if (showCalendar) {
+            item {
+                BodyProgressCalendarCard(
+                    displayedMonth = displayedMonth,
+                    selectedDate = selectedDate,
+                    entriesByDate = entriesByDate,
+                    onPreviousMonth = { displayedMonth = displayedMonth.minusMonths(1) },
+                    onNextMonth = { displayedMonth = displayedMonth.plusMonths(1) },
+                    onTodayClick = {
+                        val today = LocalDate.now()
+                        displayedMonth = YearMonth.from(today)
+                        selectedDate = today
+                    },
+                    onClearFilter = { selectedDate = null },
+                    onSelectDate = { d ->
+                        selectedDate = if (selectedDate == d) null else d
+                    }
+                )
+            }
         }
 
         if (isLoading) {
@@ -824,7 +974,7 @@ fun BodyProgressScreen(
                     CircularProgressIndicator(color = KynectiaLime)
                 }
             }
-        } else if (entries.isEmpty()) {
+        } else if (filteredEntries.isEmpty()) {
             item {
                 Surface(
                     color = DarkSurface,
@@ -832,7 +982,9 @@ fun BodyProgressScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Aún no tienes registros de peso o medidas. Usa tu báscula Bluetooth o regístralo manualmente arriba.",
+                        text = selectedDate?.let {
+                            "Sin registros de peso, medidas ni fotos el ${formatShortLocalDate(it)}."
+                        } ?: "Aún no tienes registros de peso o medidas. Usa tu báscula Bluetooth o regístralo manualmente arriba.",
                         color = TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(16.dp)
@@ -840,7 +992,7 @@ fun BodyProgressScreen(
                 }
             }
         } else {
-            items(entries, key = { it.id }) { entry ->
+            items(filteredEntries, key = { it.id }) { entry ->
                 BodyMeasurementHistoryCard(
                     entry = entry,
                     context = context,
@@ -959,6 +1111,83 @@ fun BodyProgressScreen(
                             OkokScaleBleManager.stopScan(context)
                         }) {
                             Text("Cerrar", color = TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Diálogo automático al finalizar el pesaje: Guardar peso o Repetir
+    weighPromptReading?.let { reading ->
+        Dialog(onDismissRequest = { weighPromptReading = null }) {
+            Surface(
+                color = DarkSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.5.dp, KynectiaLime.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MonitorWeight,
+                        contentDescription = null,
+                        tint = KynectiaLime,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Text(
+                        text = "Pesaje completado",
+                        color = TextPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "${formatKg(reading.weightKg)} kg",
+                        color = SuccessGreen,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Lectura estable desde ${reading.scaleName}. ¿Deseas guardar este peso o repetir el pesaje?",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                weighPromptReading = null
+                                OkokScaleBleManager.clearLiveReading()
+                                weighSessionActive = true
+                                requestBleScan(forPairing = false)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0x6600E5FF)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Repetir", color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = {
+                                val target = reading
+                                weighPromptReading = null
+                                saveEntry(overrideReading = target)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime, contentColor = Blanco),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Guardar peso", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -1300,6 +1529,224 @@ private fun BodyMeasurementHistoryCard(
                                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             ) {
                                 Text(label, color = Color.White, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 3.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun parseEntryLocalDate(iso: String): LocalDate? {
+    val raw = iso.trim()
+    if (raw.isEmpty()) return null
+    return try {
+        Instant.parse(raw).atZone(ZoneId.systemDefault()).toLocalDate()
+    } catch (_: Exception) {
+        try {
+            LocalDate.parse(raw.take(10))
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+private fun formatShortLocalDate(date: LocalDate): String {
+    val month = date.month.getDisplayName(JavaTextStyle.SHORT, Locale("es", "ES"))
+    return "${date.dayOfMonth} $month ${date.year}"
+}
+
+@Composable
+private fun BodyProgressCalendarCard(
+    displayedMonth: YearMonth,
+    selectedDate: LocalDate?,
+    entriesByDate: Map<LocalDate, List<BodyMeasurementEntry>>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onTodayClick: () -> Unit,
+    onClearFilter: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val today = remember { LocalDate.now() }
+    val monthTitle = remember(displayedMonth) {
+        val name = displayedMonth.month.getDisplayName(JavaTextStyle.FULL, Locale("es", "ES"))
+        name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "ES")) else it.toString() } +
+            " ${displayedMonth.year}"
+    }
+    val dayLabels = remember { listOf("L", "M", "X", "J", "V", "S", "D") }
+    val firstDayOffset = remember(displayedMonth) {
+        displayedMonth.atDay(1).dayOfWeek.value - 1
+    }
+    val daysInMonth = displayedMonth.lengthOfMonth()
+    val totalCells = ((firstDayOffset + daysInMonth + 6) / 7) * 7
+    val monthRecordDays = remember(entriesByDate, displayedMonth) {
+        entriesByDate.keys.count { YearMonth.from(it) == displayedMonth }
+    }
+
+    Surface(
+        color = DarkSurface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color(0x3300E5FF)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onPreviousMonth, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Mes anterior", tint = KynectiaLime)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = monthTitle,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (monthRecordDays == 1) "1 día con registros" else "$monthRecordDays días con registros",
+                        color = TextSecondary,
+                        fontSize = 10.sp
+                    )
+                }
+                IconButton(onClick = onNextMonth, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Mes siguiente", tint = KynectiaLime)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onTodayClick,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0x4400E5FF)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("Hoy", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (selectedDate != null) {
+                    OutlinedButton(
+                        onClick = onClearFilter,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("Ver todos", color = KynectiaLime, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(6.dp).background(SuccessGreen, CircleShape))
+                    Text("Datos", color = TextSecondary, fontSize = 9.sp)
+                    Box(modifier = Modifier.size(6.dp).background(CianTech, CircleShape))
+                    Text("Fotos", color = TextSecondary, fontSize = 9.sp)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                dayLabels.forEach { label ->
+                    Text(
+                        text = label,
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in 0 until totalCells / 7) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (col in 0 until 7) {
+                            val cellIndex = row * 7 + col
+                            val dayNum = cellIndex - firstDayOffset + 1
+                            if (dayNum < 1 || dayNum > daysInMonth) {
+                                Spacer(modifier = Modifier.weight(1f).height(38.dp))
+                            } else {
+                                val date = displayedMonth.atDay(dayNum)
+                                val dayEntries = entriesByDate[date].orEmpty()
+                                val hasEntries = dayEntries.isNotEmpty()
+                                val hasPhotos = dayEntries.any {
+                                    !it.photo_front_url.isNullOrBlank() ||
+                                        !it.photo_side_url.isNullOrBlank() ||
+                                        !it.photo_back_url.isNullOrBlank()
+                                }
+                                val isSelected = selectedDate == date
+                                val isToday = date == today
+
+                                val bg = when {
+                                    isSelected -> KynectiaLime
+                                    hasEntries -> Color(0x2200E676)
+                                    else -> DarkBackground
+                                }
+                                val border = when {
+                                    isSelected -> KynectiaLime
+                                    isToday -> CianTech
+                                    hasEntries -> Color(0x5500E676)
+                                    else -> Color(0x18FFFFFF)
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bg)
+                                        .border(if (isToday || isSelected) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
+                                        .clickable { onSelectDate(date) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = "$dayNum",
+                                            color = when {
+                                                isSelected -> Blanco
+                                                hasEntries -> TextPrimary
+                                                else -> TextSecondary
+                                            },
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected || hasEntries || isToday) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                        if (hasEntries) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier.padding(top = 1.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(4.dp)
+                                                        .background(if (isSelected) Color.White else SuccessGreen, CircleShape)
+                                                )
+                                                if (hasPhotos) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(4.dp)
+                                                            .background(if (isSelected) Color.White else CianTech, CircleShape)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

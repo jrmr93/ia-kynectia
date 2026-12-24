@@ -37,6 +37,8 @@ const toggleActiveSchema = z.object({
 router.use(requireAuth);
 
 router.get('/', UsersController.list);
+router.get('/:id/reset-preview', requirePermission('users:manage'), UsersController.getResetPreview);
+router.post('/:id/reset', requirePermission('users:manage'), UsersController.resetUserData);
 router.get('/:id', UsersController.getById);
 router.post('/', requirePermission('users:manage'), validateRequest({ body: createUserSchema }), UsersController.create);
 router.put('/:id', requirePermission('users:manage'), validateRequest({ body: updateUserSchema }), UsersController.update);

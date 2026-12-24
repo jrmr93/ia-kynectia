@@ -1919,10 +1919,19 @@ fun SwapExerciseDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(ex.name, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    val muscleLabel = ex.primary_muscle_name
                                     Text(
-                                        ex.primary_muscle_name ?: ex.exercise_type,
-                                        color = TextSecondary,
-                                        fontSize = 12.sp
+                                        muscleLabel ?: ex.exercise_type,
+                                        color = if (!muscleLabel.isNullOrBlank()) KynectiaLime else TextSecondary,
+                                        fontSize = 12.sp,
+                                        modifier = if (!muscleLabel.isNullOrBlank()) {
+                                            Modifier.clickable {
+                                                com.kynectia.app.ui.common.CatalogInfoController.openMuscle(
+                                                    muscleLabel,
+                                                    ex.primary_muscle_group_id
+                                                )
+                                            }
+                                        } else Modifier
                                     )
                                 }
                                 Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = KynectiaBlueLight)

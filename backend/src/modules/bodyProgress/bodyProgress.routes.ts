@@ -8,6 +8,7 @@ import { sendError, sendSuccess } from '../../utils/response';
 import { syncManager } from '../../utils/syncManager';
 import { optimizeUploadedFileToWebp } from '../../utils/imageOptimizer';
 import { TvService } from '../tv/tv.routes';
+import { PlansService } from '../plans/plans.service';
 
 const router = Router();
 
@@ -297,6 +298,18 @@ router.put('/scale', async (req: Request, res: Response) => {
     const mac = macRaw ? macRaw.toUpperCase() : null;
     const name = mac ? (parsed.data.name?.trim() || 'Báscula OKOK') : null;
 
+    if (mac) {
+      const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+      if (!entitlements.features.allowBleScale) {
+        sendError(
+          res,
+          `Tu plan "${entitlements.planName}" no incluye vinculación de báscula Bluetooth. Actualiza tu plan para usarla.`,
+          403
+        );
+        return;
+      }
+    }
+
     await pool.query(
       `UPDATE users SET paired_scale_mac = $1, paired_scale_name = $2, updated_at = NOW()
        WHERE id = $3 AND deleted_at IS NULL;`,
@@ -329,6 +342,43 @@ router.post('/upload-photo', uploadPhoto.single('photo'), async (req: Request, r
     if (!req.file) {
       sendError(res, 'No se adjuntó ninguna fotografía.', 400);
       return;
+    }
+    const userId = resolveUserId(req, req.body?.user_id ?? req.body?.userId ?? req.query?.userId);
+    if (userId) {
+      const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+      if (!entitlements.features.allowProgressPhotos) {
+        try { fs.unlinkSync(req.file.path); } catch {}
+        sendError(
+          res,
+          `Tu plan "${entitlements.planName}" no incluye fotografías de progreso. Actualiza tu plan para subir fotos.`,
+          403
+        );
+        return;
+      }
+      const maxPhotos = entitlements.features.maxProgressPhotosPerMonth;
+      if (maxPhotos !== null) {
+        const photoCountRes = await pool.query(
+          `SELECT COALESCE(SUM(
+              (CASE WHEN photo_front_url IS NOT NULL AND photo_front_url <> '' THEN 1 ELSE 0 END) +
+              (CASE WHEN photo_side_url IS NOT NULL AND photo_side_url <> '' THEN 1 ELSE 0 END) +
+              (CASE WHEN photo_back_url IS NOT NULL AND photo_back_url <> '' THEN 1 ELSE 0 END)
+            ), 0)::int AS total
+           FROM body_measurements
+           WHERE user_id = $1
+             AND (measured_at AT TIME ZONE 'America/Guayaquil') >= date_trunc('month', NOW() AT TIME ZONE 'America/Guayaquil');`,
+          [userId]
+        );
+        const usedPhotos = photoCountRes.rows[0]?.total || 0;
+        if (usedPhotos >= maxPhotos) {
+          try { fs.unlinkSync(req.file.path); } catch {}
+          sendError(
+            res,
+            `Alcanzaste el límite de ${maxPhotos} foto(s) de progreso este mes en tu plan "${entitlements.planName}".`,
+            403
+          );
+          return;
+        }
+      }
     }
     const processed = await optimizeUploadedFileToWebp(req.file, 1280, 82);
     const relPath = `/uploads/progress/${processed.filename}`;
@@ -389,6 +439,75 @@ router.post('/', async (req: Request, res: Response) => {
     if (!hasAnyMetric) {
       sendError(res, 'Debes ingresar al menos un peso, medida o fotografía.', 400);
       return;
+    }
+
+    const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+    const f = entitlements.features;
+    const incomingPhotosCount = [d.photo_front_url, d.photo_side_url, d.photo_back_url].filter((u) => Boolean(u && u.trim())).length;
+
+    if (!f.allowBodyMeasurements) {
+      sendError(
+        res,
+        `Tu plan "${entitlements.planName}" no incluye registro de peso y medidas corporales. Actualiza tu plan para continuar.`,
+        403
+      );
+      return;
+    }
+    if (d.source === 'ble_scale' && !f.allowBleScale) {
+      sendError(
+        res,
+        `Tu plan "${entitlements.planName}" no incluye pesaje con báscula Bluetooth. Puedes registrar tu peso manualmente o actualizar tu plan.`,
+        403
+      );
+      return;
+    }
+    if (incomingPhotosCount > 0 && !f.allowProgressPhotos) {
+      sendError(
+        res,
+        `Tu plan "${entitlements.planName}" no incluye fotografías de progreso. Actualiza tu plan para guardar fotos.`,
+        403
+      );
+      return;
+    }
+    if (f.maxBodyMeasurementsPerMonth !== null) {
+      const mCountRes = await pool.query(
+        `SELECT COUNT(*)::int AS total
+         FROM body_measurements
+         WHERE user_id = $1
+           AND (measured_at AT TIME ZONE 'America/Guayaquil') >= date_trunc('month', NOW() AT TIME ZONE 'America/Guayaquil');`,
+        [userId]
+      );
+      const usedMeasurements = mCountRes.rows[0]?.total || 0;
+      if (usedMeasurements >= f.maxBodyMeasurementsPerMonth) {
+        sendError(
+          res,
+          `Alcanzaste el límite de ${f.maxBodyMeasurementsPerMonth} registro(s) de peso y medidas este mes en tu plan "${entitlements.planName}".`,
+          403
+        );
+        return;
+      }
+    }
+    if (incomingPhotosCount > 0 && f.maxProgressPhotosPerMonth !== null) {
+      const photoCountRes = await pool.query(
+        `SELECT COALESCE(SUM(
+            (CASE WHEN photo_front_url IS NOT NULL AND photo_front_url <> '' THEN 1 ELSE 0 END) +
+            (CASE WHEN photo_side_url IS NOT NULL AND photo_side_url <> '' THEN 1 ELSE 0 END) +
+            (CASE WHEN photo_back_url IS NOT NULL AND photo_back_url <> '' THEN 1 ELSE 0 END)
+          ), 0)::int AS total
+         FROM body_measurements
+         WHERE user_id = $1
+           AND (measured_at AT TIME ZONE 'America/Guayaquil') >= date_trunc('month', NOW() AT TIME ZONE 'America/Guayaquil');`,
+        [userId]
+      );
+      const usedPhotos = photoCountRes.rows[0]?.total || 0;
+      if (usedPhotos + incomingPhotosCount > f.maxProgressPhotosPerMonth) {
+        sendError(
+          res,
+          `Este registro supera tu límite mensual de ${f.maxProgressPhotosPerMonth} foto(s) de progreso en tu plan "${entitlements.planName}".`,
+          403
+        );
+        return;
+      }
     }
 
     let measuredAt: Date = new Date();

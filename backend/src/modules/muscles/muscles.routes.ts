@@ -17,14 +17,15 @@ const toggleActiveSchema = z.object({
   isActive: z.boolean(),
 });
 
+router.get('/', MusclesController.list);
+router.get('/:id', MusclesController.getById);
+
 router.use(requireAuth);
 
-router.get('/', MusclesController.list);
 router.post('/autofill', requirePermission('muscles:manage'), MusclesController.autofill);
 router.post('/suggest', requirePermission('muscles:manage'), MusclesController.suggest);
 router.post('/bulk-create', requirePermission('muscles:manage'), MusclesController.bulkCreate);
 router.post('/generate-cover', requirePermission('muscles:manage'), MusclesController.generateCover);
-router.get('/:id', MusclesController.getById);
 router.post('/', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema }), MusclesController.create);
 router.put('/:id', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema.partial() }), MusclesController.update);
 router.patch('/:id/toggle-active', requirePermission('muscles:manage'), validateRequest({ body: toggleActiveSchema }), MusclesController.toggleActive);

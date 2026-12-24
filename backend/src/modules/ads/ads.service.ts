@@ -13,7 +13,129 @@ export interface AdDto {
   isActive?: boolean;
 }
 
+export interface AdsSettings {
+  enabled: boolean;
+  intervalSeconds: number;
+  minDisplaySeconds: number;
+  showOnMobile: boolean;
+  showOnTv: boolean;
+}
+
+export const DEFAULT_ADS_SETTINGS: AdsSettings = {
+  enabled: true,
+  intervalSeconds: 300,
+  minDisplaySeconds: 5,
+  showOnMobile: true,
+  showOnTv: true,
+};
+
+function normalizeAdsSettings(raw: any): AdsSettings {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const intervalRaw = Number(obj.intervalSeconds);
+  const minDisplayRaw = Number(obj.minDisplaySeconds);
+  return {
+    enabled: obj.enabled !== undefined ? Boolean(obj.enabled) : DEFAULT_ADS_SETTINGS.enabled,
+    intervalSeconds: Number.isFinite(intervalRaw)
+      ? Math.max(15, Math.min(86400, Math.round(intervalRaw)))
+      : DEFAULT_ADS_SETTINGS.intervalSeconds,
+    minDisplaySeconds: Number.isFinite(minDisplayRaw)
+      ? Math.max(0, Math.min(60, Math.round(minDisplayRaw)))
+      : DEFAULT_ADS_SETTINGS.minDisplaySeconds,
+    showOnMobile: obj.showOnMobile !== undefined ? Boolean(obj.showOnMobile) : DEFAULT_ADS_SETTINGS.showOnMobile,
+    showOnTv: obj.showOnTv !== undefined ? Boolean(obj.showOnTv) : DEFAULT_ADS_SETTINGS.showOnTv,
+  };
+}
+
 export class AdsService {
+  static async getSettings(): Promise<AdsSettings> {
+    const { rows } = await pool.query(
+      `SELECT setting_value FROM app_settings WHERE setting_key = 'ads_settings' LIMIT 1;`
+    );
+    if (rows.length === 0) return { ...DEFAULT_ADS_SETTINGS };
+    try {
+      return normalizeAdsSettings(JSON.parse(rows[0].setting_value));
+    } catch {
+      return { ...DEFAULT_ADS_SETTINGS };
+    }
+  }
+
+  static async updateSettings(dto: Partial<AdsSettings>, adminId?: number, adminEmail?: string): Promise<AdsSettings> {
+    const current = await this.getSettings();
+    const next = normalizeAdsSettings({ ...current, ...dto });
+    await pool.query(
+      `INSERT INTO app_settings (setting_key, setting_value, updated_at)
+       VALUES ('ads_settings', $1, NOW())
+       ON CONFLICT (setting_key)
+       DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW();`,
+      [JSON.stringify(next)]
+    );
+    await recordAuditLog({
+      adminId,
+      adminEmail,
+      action: 'UPDATE',
+      entityType: 'app_settings',
+      entityId: 'ads_settings',
+      oldValues: current,
+      newValues: next,
+    });
+    return next;
+  }
+
+  static async listActive(placement?: string) {
+    const settings = await this.getSettings();
+    const conditions: string[] = [
+      'deleted_at IS NULL',
+      'is_active = TRUE',
+      'starts_at <= NOW()',
+      'ends_at >= NOW()',
+    ];
+    const params: any[] = [];
+    if (placement) {
+      params.push(placement);
+      conditions.push(`placement = $${params.length}`);
+    }
+    const { rows } = await pool.query(
+      `SELECT id, title, description, media_url, destination_url, placement,
+              priority, starts_at, ends_at, is_active, impressions_count, clicks_count
+       FROM ads
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY priority DESC, created_at DESC;`,
+      params
+    );
+    return {
+      settings,
+      ads: settings.enabled ? rows : [],
+    };
+  }
+
+  static async recordImpression(id: number) {
+    const { rows } = await pool.query(
+      `UPDATE ads
+       SET impressions_count = impressions_count + 1
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING id, impressions_count;`,
+      [id]
+    );
+    if (rows.length === 0) {
+      throw { statusCode: 404, message: 'Anuncio no encontrado.' };
+    }
+    return rows[0];
+  }
+
+  static async recordClick(id: number) {
+    const { rows } = await pool.query(
+      `UPDATE ads
+       SET clicks_count = clicks_count + 1
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING id, clicks_count, destination_url;`,
+      [id]
+    );
+    if (rows.length === 0) {
+      throw { statusCode: 404, message: 'Anuncio no encontrado.' };
+    }
+    return rows[0];
+  }
+
   static async list(placement?: string, isActive?: boolean) {
     const conditions: string[] = ['deleted_at IS NULL'];
     const params: any[] = [];

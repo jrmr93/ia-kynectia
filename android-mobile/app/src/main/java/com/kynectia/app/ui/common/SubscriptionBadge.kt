@@ -128,7 +128,16 @@ fun SubscriptionPlanBadge(
                     PlanFeatureRow("Instrucciones paso a paso", f.allowInstructions)
                     PlanFeatureRow("Recomendaciones de seguridad", f.allowSafetyRecommendations)
                     PlanFeatureRow("Historial y calendario", f.allowWorkoutHistory)
+                    PlanFeatureRow("Peso y medidas corporales", f.allowBodyMeasurements)
+                    PlanFeatureRow("Báscula Bluetooth (OKOK)", f.allowBleScale)
+                    PlanFeatureRow("Fotografías de progreso", f.allowProgressPhotos)
+                    PlanFeatureRow("Módulo de alimentación", f.allowNutritionModule)
+                    PlanFeatureRow("Rutinas cíclicas automáticas", f.allowCyclicRoutines)
+                    PlanFeatureRow("Reproductor de música", f.allowMusicPlayer)
+                    PlanFeatureRow("Temas visuales personalizados", f.allowCustomThemes)
+                    PlanFeatureRow("Sin publicidad", f.allowAdFreeExperience)
                     PlanFeatureRow("Modo Monitor Android TV", f.allowTvMonitor)
+                    PlanFeatureRow("Mapeo de control remoto TV", f.allowTvRemoteMapping)
                     HorizontalDivider(color = DarkBorder, modifier = Modifier.padding(vertical = 4.dp))
                     Text(
                         text = "Entrenamientos semanales: $weeklyText",

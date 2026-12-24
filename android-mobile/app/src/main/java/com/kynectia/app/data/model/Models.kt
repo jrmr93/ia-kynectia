@@ -89,14 +89,18 @@ data class MuscleGroup(
     val id: Int,
     val name: String,
     val description: String? = null,
-    val image_url: String? = null
+    val image_url: String? = null,
+    val exercises_count: Int? = null
 )
 
 @Serializable
 data class EquipmentItem(
     val id: Int,
     val name: String,
-    val category: String? = null
+    val description: String? = null,
+    val category: String? = null,
+    val image_url: String? = null,
+    val exercises_count: Int? = null
 )
 
 @Serializable
@@ -342,13 +346,33 @@ data class TvMediaNowPlayingPayload(
 @Serializable
 data class PlanFeaturesConfig(
     val allowVideoPlayback: Boolean = true,
+    val allowHdOfflineMedia: Boolean = true,
     val allowInstructions: Boolean = true,
     val allowSafetyRecommendations: Boolean = true,
-    val allowWorkoutHistory: Boolean = true,
-    val allowTvMonitor: Boolean = true,
+    val allowExerciseCatalogFilter: Boolean = true,
     val allowCustomRoutines: Boolean = true,
+    val allowCyclicRoutines: Boolean = true,
+    val allowProgressiveOverload: Boolean = true,
+    val allowRestTimerCustomization: Boolean = true,
+    val allowAiRoutineSuggestions: Boolean = false,
+    val allowWorkoutHistory: Boolean = true,
+    val allowBodyMeasurements: Boolean = true,
+    val allowBleScale: Boolean = true,
+    val allowProgressPhotos: Boolean = true,
+    val allowBodyProgressCharts: Boolean = true,
+    val allowNutritionModule: Boolean = true,
+    val allowTvMonitor: Boolean = true,
+    val allowTvRemoteMapping: Boolean = true,
+    val allowMusicPlayer: Boolean = true,
+    val allowSpotifyIntegration: Boolean = false,
+    val allowCustomThemes: Boolean = true,
+    val allowAdFreeExperience: Boolean = true,
+    val allowPrioritySupport: Boolean = false,
     val maxCustomRoutines: Int? = null,
-    val maxWeeklyWorkouts: Int? = null
+    val maxWeeklyWorkouts: Int? = null,
+    val maxBodyMeasurementsPerMonth: Int? = null,
+    val maxProgressPhotosPerMonth: Int? = null,
+    val maxTvDevices: Int? = null
 )
 
 @Serializable
@@ -665,6 +689,37 @@ data class WorkoutHistoryItem(
     val created_at: String? = null,
     val exercises: List<WorkoutHistoryExerciseGroup> = emptyList(),
     val sets: List<WorkoutSessionSetDetail> = emptyList()
+)
+
+@Serializable
+data class AdsSettingsDto(
+    val enabled: Boolean = true,
+    val intervalSeconds: Int = 300,
+    val minDisplaySeconds: Int = 5,
+    val showOnMobile: Boolean = true,
+    val showOnTv: Boolean = true
+)
+
+@Serializable
+data class AdItem(
+    val id: Int,
+    val title: String,
+    val description: String? = null,
+    val media_url: String,
+    val destination_url: String? = null,
+    val placement: String = "interstitial_workout",
+    val priority: Int = 1,
+    val starts_at: String? = null,
+    val ends_at: String? = null,
+    val is_active: Boolean = true,
+    val impressions_count: Int = 0,
+    val clicks_count: Int = 0
+)
+
+@Serializable
+data class ActiveAdsResponse(
+    val settings: AdsSettingsDto = AdsSettingsDto(),
+    val ads: List<AdItem> = emptyList()
 )
 
 

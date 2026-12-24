@@ -112,6 +112,7 @@ fun TvRoutinesCatalogScreen(
     onDismissSignOut: () -> Unit = {}
 ) {
     val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val isLocalOnly by TvTrainingRepository.isLocalOnlyMode.collectAsState()
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
     val homeSuggestionTrigger by TvTrainingRepository.homeSuggestionTrigger.collectAsState()
 
@@ -209,6 +210,7 @@ fun TvRoutinesCatalogScreen(
     var showExercisesCatalog by remember { mutableStateOf(false) }
     var showBodyProgress by remember { mutableStateOf(false) }
     var showNutrition by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
     var routineToInspectExercises by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineLongPressMenu by remember { mutableStateOf<WorkoutRoutine?>(null) }
     var routineToEditInMyRoutines by remember { mutableStateOf<WorkoutRoutine?>(null) }
@@ -270,9 +272,28 @@ fun TvRoutinesCatalogScreen(
                 onLongPressOutsideMyRoutines = { routineLongPressMenu = it },
                 onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
-                onOpenHistory = onOpenHistory,
-                onOpenBodyProgress = { showBodyProgress = true },
-                onOpenNutrition = { showNutrition = true },
+                onOpenHistory = {
+                    if (isLocalOnly || subscription.features.allowWorkoutHistory) {
+                        onOpenHistory()
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye historial de entrenamientos."
+                    }
+                },
+                onOpenBodyProgress = {
+                    if (isLocalOnly || subscription.features.allowBodyMeasurements) {
+                        showBodyProgress = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de peso y medidas corporales."
+                    }
+                },
+                onOpenNutrition = {
+                    if (isLocalOnly || subscription.features.allowNutritionModule) {
+                        showNutrition = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de alimentación."
+                    }
+                },
+                onOpenReminders = { showReminders = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -311,9 +332,28 @@ fun TvRoutinesCatalogScreen(
                 onLongPressOutsideMyRoutines = { routineLongPressMenu = it },
                 onEditMyRoutine = { routineToEditInMyRoutines = it },
                 onResumeActiveSession = onResumeActiveSession,
-                onOpenHistory = onOpenHistory,
-                onOpenBodyProgress = { showBodyProgress = true },
-                onOpenNutrition = { showNutrition = true },
+                onOpenHistory = {
+                    if (isLocalOnly || subscription.features.allowWorkoutHistory) {
+                        onOpenHistory()
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye historial de entrenamientos."
+                    }
+                },
+                onOpenBodyProgress = {
+                    if (isLocalOnly || subscription.features.allowBodyMeasurements) {
+                        showBodyProgress = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de peso y medidas corporales."
+                    }
+                },
+                onOpenNutrition = {
+                    if (isLocalOnly || subscription.features.allowNutritionModule) {
+                        showNutrition = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de alimentación."
+                    }
+                },
+                onOpenReminders = { showReminders = true },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -635,6 +675,12 @@ fun TvRoutinesCatalogScreen(
             )
         }
 
+        if (showReminders) {
+            TvRemindersDialog(
+                onDismiss = { showReminders = false }
+            )
+        }
+
         if (showHistory) {
             TvWorkoutHistoryDialog(
                 historyItems = historyItems,
@@ -748,6 +794,7 @@ private fun TvRoutinesCatalogVerticalContent(
     onOpenHistory: () -> Unit = {},
     onOpenBodyProgress: () -> Unit = {},
     onOpenNutrition: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -849,6 +896,16 @@ private fun TvRoutinesCatalogVerticalContent(
                 label = "Alimentación",
                 compact = true,
                 onClick = onOpenNutrition,
+                modifier = Modifier
+                    .weight(1.2f)
+                    .height(44.dp)
+                    .tvDirFocus(down = firstUtilityFocus)
+            )
+            TvRemoteActionButton(
+                icon = Icons.Default.NotificationsActive,
+                label = "Recordatorios",
+                compact = true,
+                onClick = onOpenReminders,
                 modifier = Modifier
                     .weight(1.25f)
                     .height(44.dp)
@@ -993,6 +1050,7 @@ private fun TvRoutinesCatalogHorizontalContent(
     onOpenHistory: () -> Unit = {},
     onOpenBodyProgress: () -> Unit = {},
     onOpenNutrition: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
     onOpenRoutines: () -> Unit = {},
     onOpenExercises: () -> Unit = {},
     onOpenPairing: () -> Unit,
@@ -1086,6 +1144,15 @@ private fun TvRoutinesCatalogHorizontalContent(
                 icon = Icons.Default.Restaurant,
                 label = "Alimentación",
                 onClick = onOpenNutrition,
+                modifier = Modifier
+                    .height(44.dp)
+                    .tvDirFocus(down = downFromTopBar)
+            )
+
+            TvRemoteActionButton(
+                icon = Icons.Default.NotificationsActive,
+                label = "Recordatorios",
+                onClick = onOpenReminders,
                 modifier = Modifier
                     .height(44.dp)
                     .tvDirFocus(down = downFromTopBar)
@@ -3865,6 +3932,12 @@ private fun TvVisualThemePickerDialog(
     val activeVolumeModeLabel = TvMusicControlManager.getCurrentPlaybackVolumeModeLabel()
     val isInternetMode by TvApiClient.isInternetMode.collectAsState()
     val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val isLocalOnly by TvTrainingRepository.isLocalOnlyMode.collectAsState()
+    val allowTvRemoteMapping = isLocalOnly || subscription.features.allowTvRemoteMapping
+    val allowCyclicRoutines = isLocalOnly || subscription.features.allowCyclicRoutines
+    val allowCustomThemes = isLocalOnly || subscription.features.allowCustomThemes
+    var planBlockedMsg by remember { mutableStateOf<String?>(null) }
     val myRoutinesState by TvTrainingRepository.myRoutinesState.collectAsState()
     val autoResumeMusicEnabled by TvMusicControlManager.autoResumeEnabled.collectAsState()
     val lastMusicSummary by TvMusicControlManager.lastSavedPlaybackSummary.collectAsState()
@@ -4170,11 +4243,17 @@ private fun TvVisualThemePickerDialog(
                             )
                         }
                         TvRemoteActionButton(
-                            icon = Icons.Default.TouchApp,
-                            label = if (mouseToggleKey.isAssigned) "Cambiar" else "Asignar",
+                            icon = if (allowTvRemoteMapping) Icons.Default.TouchApp else Icons.Default.Lock,
+                            label = if (!allowTvRemoteMapping) "Plan superior" else if (mouseToggleKey.isAssigned) "Cambiar" else "Asignar",
                             compact = true,
-                            isPrimary = !mouseToggleKey.isAssigned,
-                            onClick = { TvMouseModeManager.startKeyCapture() }
+                            isPrimary = allowTvRemoteMapping && !mouseToggleKey.isAssigned,
+                            onClick = {
+                                if (allowTvRemoteMapping) {
+                                    TvMouseModeManager.startKeyCapture()
+                                } else {
+                                    planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye mapeo de teclas del control remoto."
+                                }
+                            }
                         )
                         if (mouseToggleKey.isAssigned) {
                             TvRemoteActionButton(
@@ -4226,11 +4305,17 @@ private fun TvVisualThemePickerDialog(
                             )
                         }
                         TvRemoteActionButton(
-                            icon = Icons.Default.TouchApp,
-                            label = if (panelsToggleKey.isAssigned) "Cambiar" else "Asignar",
+                            icon = if (allowTvRemoteMapping) Icons.Default.TouchApp else Icons.Default.Lock,
+                            label = if (!allowTvRemoteMapping) "Plan superior" else if (panelsToggleKey.isAssigned) "Cambiar" else "Asignar",
                             compact = true,
-                            isPrimary = !panelsToggleKey.isAssigned,
-                            onClick = { TvWorkoutPanelsManager.startKeyCapture() }
+                            isPrimary = allowTvRemoteMapping && !panelsToggleKey.isAssigned,
+                            onClick = {
+                                if (allowTvRemoteMapping) {
+                                    TvWorkoutPanelsManager.startKeyCapture()
+                                } else {
+                                    planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye mapeo de teclas del control remoto."
+                                }
+                            }
                         )
                         if (panelsToggleKey.isAssigned) {
                             TvRemoteActionButton(
@@ -4282,11 +4367,17 @@ private fun TvVisualThemePickerDialog(
                             )
                         }
                         TvRemoteActionButton(
-                            icon = Icons.Default.TouchApp,
-                            label = if (volumeUpKey.isAssigned) "Cambiar" else "Asignar",
+                            icon = if (allowTvRemoteMapping) Icons.Default.TouchApp else Icons.Default.Lock,
+                            label = if (!allowTvRemoteMapping) "Plan superior" else if (volumeUpKey.isAssigned) "Cambiar" else "Asignar",
                             compact = true,
-                            isPrimary = !volumeUpKey.isAssigned,
-                            onClick = { TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.UP) }
+                            isPrimary = allowTvRemoteMapping && !volumeUpKey.isAssigned,
+                            onClick = {
+                                if (allowTvRemoteMapping) {
+                                    TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.UP)
+                                } else {
+                                    planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye mapeo de teclas del control remoto."
+                                }
+                            }
                         )
                         if (volumeUpKey.isAssigned) {
                             TvRemoteActionButton(
@@ -4338,11 +4429,17 @@ private fun TvVisualThemePickerDialog(
                             )
                         }
                         TvRemoteActionButton(
-                            icon = Icons.Default.TouchApp,
-                            label = if (volumeDownKey.isAssigned) "Cambiar" else "Asignar",
+                            icon = if (allowTvRemoteMapping) Icons.Default.TouchApp else Icons.Default.Lock,
+                            label = if (!allowTvRemoteMapping) "Plan superior" else if (volumeDownKey.isAssigned) "Cambiar" else "Asignar",
                             compact = true,
-                            isPrimary = !volumeDownKey.isAssigned,
-                            onClick = { TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.DOWN) }
+                            isPrimary = allowTvRemoteMapping && !volumeDownKey.isAssigned,
+                            onClick = {
+                                if (allowTvRemoteMapping) {
+                                    TvVolumeKeysManager.startKeyCapture(TvVolumeKeyAction.DOWN)
+                                } else {
+                                    planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye mapeo de teclas del control remoto."
+                                }
+                            }
                         )
                         if (volumeDownKey.isAssigned) {
                             TvRemoteActionButton(
@@ -4458,7 +4555,14 @@ private fun TvVisualThemePickerDialog(
                 )
                 var isCyclicFocused by remember { mutableStateOf(false) }
                 Surface(
-                    onClick = { onToggleCyclicRoutines(!myRoutinesState.cyclicRoutinesEnabled) },
+                    onClick = {
+                        val nextEnabled = !myRoutinesState.cyclicRoutinesEnabled
+                        if (nextEnabled && !allowCyclicRoutines) {
+                            planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye rutinas cíclicas automáticas."
+                        } else {
+                            onToggleCyclicRoutines(nextEnabled)
+                        }
+                    },
                     shape = RoundedCornerShape(14.dp),
                     color = when {
                         isCyclicFocused -> KynectiaBlue
@@ -4668,11 +4772,36 @@ private fun TvVisualThemePickerDialog(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!planBlockedMsg.isNullOrBlank()) {
+                        Surface(
+                            color = Color(0x28F59E0B),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, KynectiaOrange.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = KynectiaOrange, modifier = Modifier.size(16.dp))
+                                Text(planBlockedMsg!!, color = KynectiaOrange, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                     TvVisualTheme.entries.forEach { theme ->
                         val isSelected = selectedTheme == theme
+                        val isLocked = !theme.isDefault && !allowCustomThemes
                         var isFocused by remember { mutableStateOf(false) }
                         Surface(
-                            onClick = { TvThemeManager.setVisualTheme(context, theme, syncToAccount = true) },
+                            onClick = {
+                                if (isLocked) {
+                                    planBlockedMsg = "Tu plan \"${subscription.planName}\" no incluye temas visuales personalizados."
+                                } else {
+                                    planBlockedMsg = null
+                                    TvThemeManager.setVisualTheme(context, theme, syncToAccount = true)
+                                }
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = when {
                                 isFocused -> KynectiaBlue

@@ -126,14 +126,39 @@ export interface WorkoutRoutine {
 }
 
 export interface PlanFeaturesConfig {
+  // Contenido y guía de ejercicios
   allowVideoPlayback: boolean;
+  allowHdOfflineMedia: boolean;
   allowInstructions: boolean;
   allowSafetyRecommendations: boolean;
-  allowWorkoutHistory: boolean;
-  allowTvMonitor: boolean;
+  allowExerciseCatalogFilter: boolean;
+  // Rutinas y entrenamiento
   allowCustomRoutines: boolean;
+  allowCyclicRoutines: boolean;
+  allowProgressiveOverload: boolean;
+  allowRestTimerCustomization: boolean;
+  allowAiRoutineSuggestions: boolean;
+  // Progreso corporal y salud
+  allowWorkoutHistory: boolean;
+  allowBodyMeasurements: boolean;
+  allowBleScale: boolean;
+  allowProgressPhotos: boolean;
+  allowBodyProgressCharts: boolean;
+  allowNutritionModule: boolean;
+  // TV, música y experiencia
+  allowTvMonitor: boolean;
+  allowTvRemoteMapping: boolean;
+  allowMusicPlayer: boolean;
+  allowSpotifyIntegration: boolean;
+  allowCustomThemes: boolean;
+  allowAdFreeExperience: boolean;
+  allowPrioritySupport: boolean;
+  // Límites numéricos (null = ilimitado)
   maxCustomRoutines: number | null;
   maxWeeklyWorkouts: number | null;
+  maxBodyMeasurementsPerMonth: number | null;
+  maxProgressPhotosPerMonth: number | null;
+  maxTvDevices: number | null;
 }
 
 export interface Plan {

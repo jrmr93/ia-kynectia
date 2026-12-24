@@ -23,6 +23,8 @@ import {
   AlertTriangle,
   Calendar,
   X,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 
 const MONTH_NAMES_ES = [
@@ -67,10 +69,14 @@ export const WorkoutSessionsView: React.FC = () => {
   const [monthDayCounts, setMonthDayCounts] = useState<Record<string, number>>({});
   const [showCalendar, setShowCalendar] = useState(true);
 
-  // Modal de Detalle y Modal de Eliminación
+  // Modal de Detalle y Modal de Eliminación (individual y masiva)
   const [detailSession, setDetailSession] = useState<WorkoutSession | null>(null);
   const [sessionToDelete, setSessionToDelete] = useState<WorkoutSession | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectAllFiltered, setSelectAllFiltered] = useState(false);
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const fetchMonthSummary = useCallback(async () => {
     try {
@@ -112,17 +118,15 @@ export const WorkoutSessionsView: React.FC = () => {
       };
       if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
+      if (sourceFilter !== 'all') params.source = sourceFilter;
       if (selectedDate) params.date = selectedDate;
 
       const response = await apiRequest<any>('/workouts/admin/sessions', { params });
 
       if (response?.success && response.data) {
-        let items: WorkoutSession[] = Array.isArray(response.data)
+        const items: WorkoutSession[] = Array.isArray(response.data)
           ? response.data
           : response.data.sessions || [];
-        if (sourceFilter !== 'all') {
-          items = items.filter((s) => s.source === sourceFilter);
-        }
         const pag = response.pagination || response.data.pagination;
         setSessions(items);
         setTotalPages(pag?.totalPages || 1);
@@ -138,6 +142,11 @@ export const WorkoutSessionsView: React.FC = () => {
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setSelectAllFiltered(false);
+  }, [page, search, statusFilter, sourceFilter, selectedDate]);
 
   useEffect(() => {
     fetchMonthSummary();
@@ -196,6 +205,7 @@ export const WorkoutSessionsView: React.FC = () => {
         if (detailSession?.id === sessionToDelete.id) {
           setDetailSession(null);
         }
+        setSelectedIds((prev) => prev.filter((id) => id !== sessionToDelete.id));
         setSessionToDelete(null);
         fetchSessions();
         fetchMonthSummary();
@@ -206,6 +216,50 @@ export const WorkoutSessionsView: React.FC = () => {
       showToast('error', err.message || 'Error al eliminar la sesión');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    try {
+      setBulkDeleting(true);
+      const body = selectAllFiltered
+        ? {
+            deleteAllFiltered: true,
+            filters: {
+              status: statusFilter !== 'all' ? statusFilter : undefined,
+              source: sourceFilter !== 'all' ? sourceFilter : undefined,
+              search: search.trim() || undefined,
+              date: selectedDate || undefined,
+            },
+          }
+        : { ids: selectedIds };
+
+      const res = await apiRequest<{ deletedCount: number }>('/workouts/admin/sessions/bulk-delete', {
+        method: 'POST',
+        body,
+      });
+      if (res?.success) {
+        const count = res.data?.deletedCount ?? 0;
+        showToast(
+          'success',
+          res.message || (count === 1 ? 'Se eliminó 1 sesión.' : `Se eliminaron ${count} sesiones.`)
+        );
+        if (detailSession && (selectAllFiltered || selectedIds.includes(detailSession.id))) {
+          setDetailSession(null);
+        }
+        setSelectedIds([]);
+        setSelectAllFiltered(false);
+        setBulkDeleteModalOpen(false);
+        setPage(1);
+        fetchSessions();
+        fetchMonthSummary();
+      } else {
+        showToast('error', res?.message || 'No se pudieron eliminar las sesiones seleccionadas');
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al eliminar sesiones seleccionadas');
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -249,6 +303,27 @@ export const WorkoutSessionsView: React.FC = () => {
   const totalVolumeSum = sortedSessions.reduce((sum, s) => sum + (Number(s.total_volume_kg) || 0), 0);
   const completedCount = sortedSessions.filter((s) => s.status === 'completed').length;
   const uniqueAthletes = new Set(sortedSessions.map((s) => s.user_id)).size;
+
+  const pageIds = sortedSessions.map((s) => s.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+  const selectedEffectiveCount = selectAllFiltered ? totalCount : selectedIds.length;
+
+  const toggleSelectPage = () => {
+    if (allPageSelected || selectAllFiltered) {
+      setSelectedIds([]);
+      setSelectAllFiltered(false);
+    } else {
+      setSelectedIds(pageIds);
+      setSelectAllFiltered(false);
+    }
+  };
+
+  const toggleSelectRow = (id: number) => {
+    setSelectAllFiltered(false);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   return (
     <div className="view-container">
@@ -378,6 +453,31 @@ export const WorkoutSessionsView: React.FC = () => {
               <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
               Actualizar
             </button>
+
+            {totalCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  if (selectAllFiltered) {
+                    setSelectAllFiltered(false);
+                    setSelectedIds([]);
+                  } else {
+                    setSelectAllFiltered(true);
+                    setSelectedIds(pageIds);
+                  }
+                }}
+                style={{
+                  height: '40px',
+                  gap: '8px',
+                  borderColor: selectAllFiltered ? 'rgba(239, 68, 68, 0.55)' : undefined,
+                  color: selectAllFiltered ? '#f87171' : undefined,
+                }}
+              >
+                {selectAllFiltered ? <CheckSquare size={16} /> : <Square size={16} />}
+                {selectAllFiltered ? `Todos (${totalCount})` : 'Seleccionar todos'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -597,12 +697,87 @@ export const WorkoutSessionsView: React.FC = () => {
         </div>
       )}
 
+      {/* Barra contextual de eliminación masiva */}
+      {selectedEffectiveCount > 0 && (
+        <div
+          className="card"
+          style={{
+            marginBottom: '16px',
+            padding: '12px 18px',
+            background: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid rgba(239, 68, 68, 0.38)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 700, color: '#fca5a5', fontSize: '0.9rem' }}>
+              {selectAllFiltered
+                ? `Seleccionados TODOS los ${totalCount} entrenamientos que coinciden con el filtro actual`
+                : `${selectedIds.length} ${selectedIds.length === 1 ? 'sesión seleccionada' : 'sesiones seleccionadas'}`}
+            </span>
+            {!selectAllFiltered && allPageSelected && totalCount > pageIds.length && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectAllFiltered(true)}
+                style={{ fontSize: '0.78rem', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }}
+              >
+                Seleccionar los {totalCount} registros totales
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setSelectedIds([]);
+                setSelectAllFiltered(false);
+              }}
+            >
+              Limpiar selección
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => setBulkDeleteModalOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: '#EF4444',
+                color: '#ffffff',
+                border: 'none',
+                fontWeight: 700,
+              }}
+            >
+              <Trash2 size={14} />
+              Eliminar ({selectedEffectiveCount})
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tabla de Sesiones */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-responsive">
           <table className="data-table">
             <thead>
               <tr>
+                <th style={{ width: '42px', textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected || (selectAllFiltered && pageIds.length > 0)}
+                    onChange={toggleSelectPage}
+                    disabled={pageIds.length === 0}
+                    title="Seleccionar o deseleccionar esta página"
+                    style={{ width: '16px', height: '16px', accentColor: '#EF4444', cursor: 'pointer' }}
+                  />
+                </th>
                 <th style={{ width: '76px' }}>N° Día</th>
                 <th>Fecha / Hora</th>
                 <th>Atleta</th>
@@ -618,22 +793,36 @@ export const WorkoutSessionsView: React.FC = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '40px' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '40px' }}>
                     <RefreshCw size={24} className="spin-animation" style={{ color: 'var(--accent-cyan)', margin: '0 auto 8px' }} />
                     <p style={{ color: 'var(--text-muted)' }}>Cargando sesiones de entrenamiento...</p>
                   </td>
                 </tr>
               ) : sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                     No se encontraron sesiones registradas con los filtros aplicados.
                   </td>
                 </tr>
               ) : (
                 sortedSessions.map((session) => {
                   const dayOrder = dailyOrderById[session.id];
+                  const isRowSelected = selectAllFiltered || selectedIds.includes(session.id);
                   return (
-                  <tr key={session.id}>
+                  <tr
+                    key={session.id}
+                    style={{
+                      background: isRowSelected ? 'rgba(239, 68, 68, 0.08)' : undefined,
+                    }}
+                  >
+                    <td style={{ textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={isRowSelected}
+                        onChange={() => toggleSelectRow(session.id)}
+                        style={{ width: '16px', height: '16px', accentColor: '#EF4444', cursor: 'pointer' }}
+                      />
+                    </td>
                     <td>
                       <span
                         style={{
@@ -1150,6 +1339,58 @@ export const WorkoutSessionsView: React.FC = () => {
                 style={{ background: '#EF4444', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}
               >
                 {deleting ? 'Eliminando...' : 'Eliminar sesión'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {/* Modal de Confirmación de Eliminación Masiva */}
+      {bulkDeleteModalOpen && (
+        <Modal
+          title="Confirmar eliminación masiva"
+          isOpen={true}
+          onClose={() => !bulkDeleting && setBulkDeleteModalOpen(false)}
+          size="normal"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'center', padding: '10px 0' }}>
+            <div style={{ color: '#EF4444', display: 'flex', justifyContent: 'center' }}>
+              <AlertTriangle size={48} />
+            </div>
+            <div>
+              <h4 style={{ margin: '0 0 8px', color: 'var(--text-primary)' }}>
+                ¿Eliminar {selectedEffectiveCount}{' '}
+                {selectedEffectiveCount === 1 ? 'sesión de entrenamiento' : 'sesiones de entrenamiento'}?
+              </h4>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                {selectAllFiltered ? (
+                  <>
+                    Se eliminarán <strong>TODOS</strong> los entrenamientos que coinciden con los filtros activos
+                    {selectedDate ? ` (fecha ${formatDateKeyReadable(selectedDate)})` : ''}
+                    {search.trim() ? ` (búsqueda "${search.trim()}")` : ''}
+                    {statusFilter !== 'all' ? ` (estado ${statusFilter})` : ''}
+                    {sourceFilter !== 'all' ? ` (dispositivo ${sourceFilter})` : ''}.
+                  </>
+                ) : (
+                  <>Se eliminarán permanentemente las sesiones seleccionadas junto con todas sus series, repeticiones y cargas.</>
+                )}{' '}
+                Esta acción no se puede deshacer.
+              </p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setBulkDeleteModalOpen(false)}
+                disabled={bulkDeleting}
+              >
+                Cancelar
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleting}
+                style={{ background: '#EF4444', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {bulkDeleting ? 'Eliminando...' : `Eliminar ${selectedEffectiveCount}`}
               </button>
             </div>
           </div>

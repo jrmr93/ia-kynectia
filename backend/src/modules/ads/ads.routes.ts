@@ -22,8 +22,23 @@ const toggleActiveSchema = z.object({
   isActive: z.boolean(),
 });
 
+const adsSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  intervalSeconds: z.coerce.number().int().min(15).max(86400).optional(),
+  minDisplaySeconds: z.coerce.number().int().min(0).max(60).optional(),
+  showOnMobile: z.boolean().optional(),
+  showOnTv: z.boolean().optional(),
+});
+
+// Rutas públicas para apps móvil y TV (solo lectura de activos + contadores)
+router.get('/active', AdsController.listActive);
+router.post('/:id/impression', AdsController.recordImpression);
+router.post('/:id/click', AdsController.recordClick);
+
 router.use(requireAuth);
 
+router.get('/settings', AdsController.getSettings);
+router.put('/settings', requirePermission('ads:manage'), validateRequest({ body: adsSettingsSchema }), AdsController.updateSettings);
 router.get('/', AdsController.list);
 router.post('/generate-cover', requirePermission('ads:manage'), AdsController.generateCover);
 router.get('/:id', AdsController.getById);

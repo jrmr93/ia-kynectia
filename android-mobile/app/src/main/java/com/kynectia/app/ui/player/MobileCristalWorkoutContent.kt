@@ -5,10 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -952,35 +954,73 @@ internal fun MobileEquipmentBadge(
     modifier: Modifier = Modifier,
     glassStyle: Boolean = true
 ) {
-    val hasEquipment = equipmentNames.isNotEmpty()
-    val label = if (hasEquipment) equipmentNames.joinToString(" • ") else "Peso corporal"
+    val cleanNames = equipmentNames.filter { it.isNotBlank() }
+    val hasEquipment = cleanNames.isNotEmpty()
     val accent = if (glassStyle) CristalCyan else CianTech
 
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    if (!hasEquipment) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
+            modifier = modifier
         ) {
-            Icon(
-                imageVector = if (hasEquipment) Icons.Default.FitnessCenter else Icons.Default.AccessibilityNew,
-                contentDescription = "Implemento",
-                tint = accent,
-                modifier = Modifier.size(12.dp)
-            )
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (glassStyle) CristalTextPrimary else TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AccessibilityNew,
+                    contentDescription = "Peso corporal",
+                    tint = accent,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "Peso corporal",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (glassStyle) CristalTextPrimary else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            cleanNames.forEach { eqName ->
+                Surface(
+                    onClick = { com.kynectia.app.ui.common.CatalogInfoController.openEquipment(eqName) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.65f else 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FitnessCenter,
+                            contentDescription = eqName,
+                            tint = accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = eqName,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (glassStyle) CristalTextPrimary else TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

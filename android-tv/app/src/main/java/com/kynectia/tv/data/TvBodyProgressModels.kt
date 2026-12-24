@@ -25,6 +25,9 @@ data class TvBodyMeasurementEntry(
     val scale_name: String? = null,
     val scale_mac: String? = null,
     val notes: String? = null,
+    val photo_front_url: String? = null,
+    val photo_side_url: String? = null,
+    val photo_back_url: String? = null,
     val measured_at: String = "",
     val created_at: String = ""
 )

@@ -153,17 +153,43 @@ export class WorkoutsController {
 
   static async getAllSessionsAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { page, limit, userId, status, search, date, month } = req.query;
+      const { page, limit, userId, status, source, search, date, month } = req.query;
       const result = await WorkoutsService.getAllSessionsAdmin({
         page: page ? parseInt(page as string, 10) : 1,
         limit: limit ? parseInt(limit as string, 10) : 20,
         userId: userId ? parseInt(userId as string, 10) : undefined,
         status: status as string,
+        source: source as string | undefined,
         search: search as string,
         date: date as string | undefined,
         month: month as string | undefined,
       });
       sendSuccess(res, result.data, 'Listado administrativo de sesiones de entrenamiento.', 200, result.pagination);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async bulkDeleteSessionsAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { ids, deleteAllFiltered, filters } = req.body || {};
+      const result = await WorkoutsService.bulkDeleteSessionsAdmin(
+        {
+          ids: Array.isArray(ids) ? ids : undefined,
+          deleteAllFiltered: Boolean(deleteAllFiltered),
+          filters: filters && typeof filters === 'object' ? filters : undefined,
+        },
+        req.admin?.id,
+        req.admin?.email
+      );
+      sendSuccess(
+        res,
+        result,
+        result.deletedCount === 1
+          ? 'Se eliminó 1 sesión del historial.'
+          : `Se eliminaron ${result.deletedCount} sesiones del historial.`,
+        200
+      );
     } catch (error) {
       next(error);
     }

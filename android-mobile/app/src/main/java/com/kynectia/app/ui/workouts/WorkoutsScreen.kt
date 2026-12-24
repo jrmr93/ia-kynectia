@@ -40,6 +40,7 @@ import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.common.UserAvatar
 import com.kynectia.app.ui.tv.TvCastDialog
 import com.kynectia.app.utils.VideoThumbnailManager
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1171,8 +1172,10 @@ private fun RoutineExercisesPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var detailedRoutine by remember(routine.id) { mutableStateOf(routine) }
     var isLoadingDetail by remember(routine.id) { mutableStateOf(routine.exercises.isEmpty()) }
+    var selectedExerciseDetail by remember { mutableStateOf<com.kynectia.app.data.model.Exercise?>(null) }
 
     LaunchedEffect(routine.id) {
         try {
@@ -1404,6 +1407,33 @@ private fun RoutineExercisesPreviewDialog(
                                         } ?: "Autocarga"
 
                                     Surface(
+                                        onClick = {
+                                            scope.launch {
+                                                val fallback = com.kynectia.app.data.model.Exercise(
+                                                    id = ex.exercise_id,
+                                                    name = ex.exercise_name ?: "Ejercicio",
+                                                    name_en = ex.exercise_name_en,
+                                                    description = ex.specific_instructions,
+                                                    execution_instructions = ex.execution_instructions,
+                                                    difficulty_level = ex.difficulty_level ?: "intermediate",
+                                                    exercise_type = ex.exercise_type ?: "strength",
+                                                    demo_image_url = ex.demo_image_url,
+                                                    demo_video_url = ex.demo_video_url,
+                                                    safety_recommendations = ex.safety_recommendations,
+                                                    equipment_names = ex.equipment_names
+                                                )
+                                                val fullMatch = try {
+                                                    val catalog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                        repository.getExercises()
+                                                    }
+                                                    catalog.find { it.id == ex.exercise_id }
+                                                        ?: catalog.find { it.name.equals(ex.exercise_name ?: "", ignoreCase = true) }
+                                                } catch (_: Exception) {
+                                                    null
+                                                }
+                                                selectedExerciseDetail = fullMatch ?: fallback
+                                            }
+                                        },
                                         shape = RoundedCornerShape(14.dp),
                                         color = DarkSurfaceVariant,
                                         border = BorderStroke(1.dp, DarkBorder),
@@ -1500,15 +1530,16 @@ private fun RoutineExercisesPreviewDialog(
                                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                         items(ex.equipment_names) { eq ->
                                                             Surface(
+                                                                onClick = { com.kynectia.app.ui.common.CatalogInfoController.openEquipment(eq) },
                                                                 shape = RoundedCornerShape(6.dp),
-                                                                color = DarkBackground.copy(alpha = 0.7f),
-                                                                border = BorderStroke(1.dp, DarkBorder)
+                                                                color = CianTech.copy(alpha = 0.12f),
+                                                                border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
                                                             ) {
                                                                 Text(
                                                                     text = eq,
                                                                     fontSize = 9.5.sp,
                                                                     fontWeight = FontWeight.SemiBold,
-                                                                    color = TextSecondary,
+                                                                    color = TextPrimary,
                                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                                     maxLines = 1,
                                                                     softWrap = false
@@ -1580,6 +1611,13 @@ private fun RoutineExercisesPreviewDialog(
                 }
             }
         }
+    }
+
+    selectedExerciseDetail?.let { exDetail ->
+        com.kynectia.app.ui.exercises.ExerciseDetailDialog(
+            exercise = exDetail,
+            onDismiss = { selectedExerciseDetail = null }
+        )
     }
 }
 

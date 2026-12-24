@@ -34,6 +34,8 @@ data class DiscoveredBleScale(
 data class ScaleLiveReading(
     val weightKg: Double,
     val isStable: Boolean,
+    val stabilityProgress: Float = 0f,
+    val stableSamples: Int = 0,
     val macAddress: String,
     val scaleName: String,
     val rawHex: String,
@@ -77,8 +79,14 @@ object OkokScaleBleManager {
     private var scanForPairingOnly: Boolean = false
     private val discoveredMap = linkedMapOf<String, DiscoveredBleScale>()
     private var lastDiscoveredEmitMs: Long = 0L
-    private var lastSampleWeight: Double? = null
+    private var stableAnchorWeight: Double? = null
+    private var stableSinceMs: Long = 0L
     private var stableCount: Int = 0
+    private var lastLoggedHex: String? = null
+
+    private const val STABLE_TOLERANCE_KG = 0.05
+    private const val STABLE_HOLD_MS = 3200L
+    private const val MIN_STABLE_SAMPLES = 4
 
     fun initialize(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -100,8 +108,7 @@ object OkokScaleBleManager {
             .putString(KEY_SCALE_NAME, displayName)
             .apply()
         _pairedScale.value = PairedBleScale(macAddress = normalizedMac, name = displayName)
-        lastSampleWeight = null
-        stableCount = 0
+        resetStability()
         _liveReading.value = null
         _errorMessage.value = null
     }
@@ -110,8 +117,7 @@ object OkokScaleBleManager {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().remove(KEY_SCALE_MAC).remove(KEY_SCALE_NAME).apply()
         _pairedScale.value = null
-        lastSampleWeight = null
-        stableCount = 0
+        resetStability()
         _liveReading.value = null
     }
 
@@ -131,9 +137,15 @@ object OkokScaleBleManager {
         pairScale(context, normalizedMac, normalizedName)
     }
 
-    fun clearLiveReading() {
-        lastSampleWeight = null
+    private fun resetStability() {
+        stableAnchorWeight = null
+        stableSinceMs = 0L
         stableCount = 0
+        lastLoggedHex = null
+    }
+
+    fun clearLiveReading() {
+        resetStability()
         _liveReading.value = null
     }
 
@@ -188,8 +200,7 @@ object OkokScaleBleManager {
             discoveredMap.clear()
             _discoveredScales.value = emptyList()
         }
-        lastSampleWeight = null
-        stableCount = 0
+        resetStability()
 
         val settings = ScanSettings.Builder()
             .setScanMode(if (forPairing) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
@@ -258,21 +269,32 @@ object OkokScaleBleManager {
                 (parsed.embeddedMac != null && paired.macAddress.equals(parsed.embeddedMac, ignoreCase = true))
 
             if (!scanForPairingOnly && matchesPaired) {
-                val prev = lastSampleWeight
-                if (prev != null && abs(parsed.weightKg - prev) <= 0.05) {
+                if (parsed.rawHex != lastLoggedHex) {
+                    lastLoggedHex = parsed.rawHex
+                    Log.d(TAG, "Trama OKOK: ${parsed.weightKg} kg status=${parsed.statusByte} hex=${parsed.rawHex}")
+                }
+                val anchor = stableAnchorWeight
+                if (anchor != null && abs(parsed.weightKg - anchor) <= STABLE_TOLERANCE_KG) {
                     stableCount += 1
                 } else {
+                    stableAnchorWeight = parsed.weightKg
+                    stableSinceMs = nowMs
                     stableCount = 1
                 }
-                lastSampleWeight = parsed.weightKg
-                val isStable = parsed.weightKg >= 0.5 && (stableCount >= 3 || parsed.statusByte == 0x01 && stableCount >= 2)
+                val elapsedStableMs = (nowMs - stableSinceMs).coerceAtLeast(0L)
+                val progress = (elapsedStableMs.toFloat() / STABLE_HOLD_MS.toFloat()).coerceIn(0f, 1f)
+                val isStable = parsed.weightKg >= 0.5 &&
+                    stableCount >= MIN_STABLE_SAMPLES &&
+                    elapsedStableMs >= STABLE_HOLD_MS
                 _liveReading.value = ScaleLiveReading(
                     weightKg = parsed.weightKg,
                     isStable = isStable,
+                    stabilityProgress = if (isStable) 1f else progress,
+                    stableSamples = stableCount,
                     macAddress = deviceMac,
                     scaleName = paired?.name ?: effectiveName,
                     rawHex = parsed.rawHex,
-                    timestampMs = System.currentTimeMillis()
+                    timestampMs = nowMs
                 )
             }
         }

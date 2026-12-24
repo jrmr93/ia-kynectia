@@ -218,5 +218,16 @@ interface KynectiaApiService {
     suspend fun savePairedScale(
         @Body body: SavePairedBleScaleRequest
     ): ApiResponse<PairedBleScaleDto?>
+
+    @GET("ads/active")
+    suspend fun getActiveAds(
+        @Query("placement") placement: String? = null
+    ): ApiResponse<ActiveAdsResponse>
+
+    @POST("ads/{id}/impression")
+    suspend fun recordAdImpression(@Path("id") id: Int): ApiResponse<JsonElement?>
+
+    @POST("ads/{id}/click")
+    suspend fun recordAdClick(@Path("id") id: Int): ApiResponse<JsonElement?>
 }
 

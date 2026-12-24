@@ -65,13 +65,27 @@ export class PlansController {
 
   static async listSubscriptions(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { status, page, limit } = req.query;
-      const result = await PlansService.listSubscriptions(
-        status as string,
-        page ? parseInt(page as string, 10) : 1,
-        limit ? parseInt(limit as string, 10) : 10
-      );
+      const { status, search, dateField, dateFrom, dateTo, page, limit } = req.query;
+      const result = await PlansService.listSubscriptions({
+        status: status as string | undefined,
+        search: search as string | undefined,
+        dateField: (dateField as 'start_date' | 'end_date' | 'created_at') || 'end_date',
+        dateFrom: dateFrom as string | undefined,
+        dateTo: dateTo as string | undefined,
+        page: page ? parseInt(page as string, 10) : 1,
+        limit: limit ? parseInt(limit as string, 10) : 20,
+      });
       sendSuccess(res, result.subscriptions, 'Suscripciones obtenidas.', 200, result.pagination);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateSubscription(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const result = await PlansService.updateSubscription(id, req.body, req.admin?.id, req.admin?.email);
+      sendSuccess(res, result, `Suscripción #${id} actualizada correctamente.`);
     } catch (error) {
       next(error);
     }

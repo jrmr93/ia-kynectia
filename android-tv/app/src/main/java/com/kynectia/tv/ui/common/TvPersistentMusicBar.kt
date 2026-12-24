@@ -65,12 +65,18 @@ fun TvPersistentMusicBar(
     val controlTarget by TvMusicControlManager.controlTarget.collectAsState()
     val btState by TvBluetoothAudioManager.state.collectAsState()
     val isDeveloper by TvTrainingRepository.isDeveloperAccount.collectAsState()
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val isLocalOnly by TvTrainingRepository.isLocalOnlyMode.collectAsState()
+    if (!isLocalOnly && !subscription.features.allowMusicPlayer) {
+        return
+    }
     var showFullMusicDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
 
-    val isUsingSpotifyApi = isDeveloper && (musicState.isSpotifyConnectActive ||
+    val allowSpotifyApi = isDeveloper && (isLocalOnly || subscription.features.allowSpotifyIntegration)
+    val isUsingSpotifyApi = allowSpotifyApi && (musicState.isSpotifyConnectActive ||
         (controlTarget == TvMusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
     val btPermissionLauncher = rememberLauncherForActivityResult(

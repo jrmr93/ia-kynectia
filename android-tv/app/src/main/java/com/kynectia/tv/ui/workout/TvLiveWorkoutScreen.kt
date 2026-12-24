@@ -33,6 +33,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvExpandedMusicDialog
 import com.kynectia.tv.ui.common.TvOrientedDialog
+import com.kynectia.tv.ui.common.safeRequestFocus
+import com.kynectia.tv.ui.common.tvDirKeyJump
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -3028,7 +3030,11 @@ internal fun TvEquipmentBadge(
     equipmentNames: List<String>,
     modifier: Modifier = Modifier,
     glassStyle: Boolean = true,
-    compact: Boolean = false
+    compact: Boolean = false,
+    firstFocusRequester: FocusRequester? = null,
+    onUp: (() -> Unit)? = null,
+    onDown: (() -> Unit)? = null,
+    onFocusStateChange: ((Boolean) -> Unit)? = null
 ) {
     val resolvedNames = remember(exerciseName, equipmentNames) {
         if (equipmentNames.isNotEmpty()) {
@@ -3042,37 +3048,107 @@ internal fun TvEquipmentBadge(
         }
     }
     val hasEquipment = resolvedNames.isNotEmpty()
-    val label = if (hasEquipment) resolvedNames.joinToString(" • ") else "Peso corporal"
     val accent = if (glassStyle) CristalCyan else CianTech
 
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = if (compact) 7.dp else 9.dp,
-                vertical = if (compact) 2.5.dp else 3.5.dp
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    if (!hasEquipment) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (glassStyle) Color(0x2816D6DF) else accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = if (glassStyle) 0.55f else 0.45f)),
+            modifier = modifier
         ) {
-            Icon(
-                imageVector = if (hasEquipment) Icons.Default.FitnessCenter else Icons.Default.AccessibilityNew,
-                contentDescription = "Implemento",
-                tint = accent,
-                modifier = Modifier.size(if (compact) 11.dp else 13.dp)
-            )
-            Text(
-                text = label,
-                fontSize = if (compact) 9.5.sp else 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (glassStyle) CristalTextPrimary else TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 7.dp else 9.dp,
+                    vertical = if (compact) 2.5.dp else 3.5.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AccessibilityNew,
+                    contentDescription = "Peso corporal",
+                    tint = accent,
+                    modifier = Modifier.size(if (compact) 11.dp else 13.dp)
+                )
+                Text(
+                    text = "Peso corporal",
+                    fontSize = if (compact) 9.5.sp else 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (glassStyle) CristalTextPrimary else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    } else {
+        val requesters = remember(resolvedNames) { resolvedNames.map { FocusRequester() } }
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            resolvedNames.forEachIndexed { idx, eqName ->
+                var eqFocused by remember(eqName) { mutableStateOf(false) }
+                val req = if (idx == 0 && firstFocusRequester != null) firstFocusRequester else requesters[idx]
+                Surface(
+                    onClick = { com.kynectia.tv.ui.common.TvCatalogInfoController.openEquipment(eqName) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = when {
+                        eqFocused -> Color(0xFF0F172A)
+                        glassStyle -> Color(0x2816D6DF)
+                        else -> accent.copy(alpha = 0.14f)
+                    },
+                    border = BorderStroke(
+                        if (eqFocused) 2.5.dp else 1.dp,
+                        if (eqFocused) Color.White else accent.copy(alpha = if (glassStyle) 0.65f else 0.55f)
+                    ),
+                    modifier = Modifier
+                        .focusRequester(req)
+                        .onFocusChanged {
+                            eqFocused = it.isFocused
+                            onFocusStateChange?.invoke(it.isFocused)
+                        }
+                        .tvDirKeyJump(
+                            onUp = onUp,
+                            onDown = onDown,
+                            onLeft = if (idx > 0) {
+                                { requesters[idx - 1].safeRequestFocus() }
+                            } else null,
+                            onRight = if (idx < resolvedNames.lastIndex) {
+                                { requesters[idx + 1].safeRequestFocus() }
+                            } else null
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = if (compact) 7.dp else 9.dp,
+                            vertical = if (compact) 2.5.dp else 3.5.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FitnessCenter,
+                            contentDescription = eqName,
+                            tint = if (eqFocused) Color.White else accent,
+                            modifier = Modifier.size(if (compact) 11.dp else 13.dp)
+                        )
+                        Text(
+                            text = eqName,
+                            fontSize = if (compact) 9.5.sp else 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                eqFocused -> Color.White
+                                glassStyle -> CristalTextPrimary
+                                else -> TextPrimary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

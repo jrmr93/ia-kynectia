@@ -43,6 +43,8 @@ import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.TvExerciseVideoPlayer
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvOrientedDialog
+import com.kynectia.tv.ui.common.safeRequestFocus
+import com.kynectia.tv.ui.common.tvDirKeyJump
 import com.kynectia.tv.ui.workout.TvEquipmentBadge
 import com.kynectia.tv.ui.workout.TvRemoteActionButton
 import com.kynectia.tv.utils.TvVideoThumbnailManager
@@ -480,13 +482,28 @@ private fun TvExerciseListRow(
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     exercise.primary_muscle_name?.takeIf { it.isNotBlank() }?.let { muscle ->
-                        Text(
-                            text = muscle,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SuccessGreen,
-                            maxLines = 1
-                        )
+                        var mFocused by remember(muscle) { mutableStateOf(false) }
+                        Surface(
+                            onClick = {
+                                com.kynectia.tv.ui.common.TvCatalogInfoController.openMuscle(
+                                    muscle,
+                                    exercise.primary_muscle_group_id
+                                )
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (mFocused) Color(0xFF0F172A) else SuccessGreen.copy(alpha = 0.14f),
+                            border = BorderStroke(if (mFocused) 2.dp else 1.dp, if (mFocused) Color.White else SuccessGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier.onFocusChanged { mFocused = it.isFocused }
+                        ) {
+                            Text(
+                                text = muscle,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (mFocused) Color.White else SuccessGreen,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            )
+                        }
                     }
                     Text(
                         text = "• ${formatTvDifficultyLabel(exercise.difficulty_level)}",
@@ -508,7 +525,7 @@ private fun TvExerciseListRow(
 }
 
 @Composable
-private fun TvExerciseFullDetailPane(
+internal fun TvExerciseFullDetailPane(
     exercise: Exercise,
     allowVideo: Boolean,
     allowInstructions: Boolean,
@@ -521,21 +538,50 @@ private fun TvExerciseFullDetailPane(
         TvVideoThumbnailManager.resolvePersistedImageUrl(exercise.id, exercise.demo_image_url)
     )
     val equipmentNames = remember(exercise) { exercise.resolvedEquipmentNames() }
+    val hasMuscleChip = !exercise.primary_muscle_name.isNullOrBlank()
+    val hasEquipmentChip = equipmentNames.any { it.isNotBlank() }
+
     val backBtnFocus = remember { FocusRequester() }
+    val muscleFocus = remember { FocusRequester() }
+    val firstEquipFocus = remember { FocusRequester() }
+    val scrollAreaFocus = remember { FocusRequester() }
     val scrollState = rememberScrollState()
     val scrollScope = rememberCoroutineScope()
     var scrollAreaFocused by remember { mutableStateOf(false) }
+    var backFocused by remember { mutableStateOf(false) }
+    var muscleFocused by remember { mutableStateOf(false) }
+    var equipmentFocused by remember { mutableStateOf(false) }
+
+    val focusFirstInteractiveBelowBack: () -> Unit = {
+        when {
+            hasMuscleChip -> muscleFocus.safeRequestFocus()
+            hasEquipmentChip -> firstEquipFocus.safeRequestFocus()
+            else -> scrollAreaFocus.safeRequestFocus()
+        }
+    }
 
     LaunchedEffect(exercise.id) {
         scrollState.scrollTo(0)
     }
 
-    // Interceptar teclas FÍSICAS Arriba/Abajo del control (sin inversión por rotación)
-    // cuando la ficha de ejercicio vertical está abierta o el panel de detalle está enfocado.
-    DisposableEffect(isVertical, scrollAreaFocused, exercise.id) {
-        val shouldCaptureRaw = isVertical || scrollAreaFocused
+    // Interceptar teclas FÍSICAS Arriba/Abajo SOLO cuando el foco está en el área de lectura
+    // de instrucciones (NUNCA cuando el foco está en Volver/Músculo/Implemento ni en el modal encima).
+    val infoModalOpen by com.kynectia.tv.ui.common.TvCatalogInfoController.target.collectAsState()
+    DisposableEffect(isVertical, scrollAreaFocused, backFocused, muscleFocused, equipmentFocused, infoModalOpen, exercise.id) {
+        val controlsFocused = backFocused || muscleFocused || equipmentFocused
+        val shouldCaptureRaw = infoModalOpen == null && !controlsFocused && scrollAreaFocused
         val rawHandler: (Int) -> Boolean = { deltaPx ->
-            if (!shouldCaptureRaw || scrollState.maxValue <= 0) {
+            if (!shouldCaptureRaw || infoModalOpen != null || controlsFocused) {
+                false
+            } else if (deltaPx < 0 && scrollState.value <= 0) {
+                // Al llegar arriba del todo, devolver el foco a Implementos / Músculo / Volver
+                when {
+                    hasEquipmentChip -> firstEquipFocus.safeRequestFocus()
+                    hasMuscleChip -> muscleFocus.safeRequestFocus()
+                    onBack != null -> backBtnFocus.safeRequestFocus()
+                    else -> false
+                }
+            } else if (scrollState.maxValue <= 0) {
                 false
             } else {
                 val target = (scrollState.value + deltaPx).coerceIn(0, scrollState.maxValue)
@@ -552,15 +598,25 @@ private fun TvExerciseFullDetailPane(
     }
 
     val handleDPadScroll: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { _ ->
-        // El desplazamiento se gestiona con teclas físicas Arriba/Abajo vía TvExerciseScrollController
-        // para que nunca dependa de Izquierda/Derecha en orientaciones rotadas.
         false
     }
 
-    LaunchedEffect(onBack) {
+    LaunchedEffect(exercise.id, onBack) {
         if (onBack != null) {
-            delay(100)
-            try { backBtnFocus.requestFocus() } catch (_: Exception) {}
+            for (attempt in 1..8) {
+                delay(if (attempt == 1) 80L else 100L)
+                if (backBtnFocus.safeRequestFocus()) break
+            }
+        } else {
+            for (attempt in 1..8) {
+                delay(if (attempt == 1) 80L else 100L)
+                val ok = when {
+                    hasMuscleChip -> muscleFocus.safeRequestFocus()
+                    hasEquipmentChip -> firstEquipFocus.safeRequestFocus()
+                    else -> scrollAreaFocus.safeRequestFocus()
+                }
+                if (ok) break
+            }
         }
     }
 
@@ -569,8 +625,6 @@ private fun TvExerciseFullDetailPane(
             modifier = Modifier
                 .fillMaxSize()
                 .onPreviewKeyEvent(handleDPadScroll)
-                .onFocusChanged { scrollAreaFocused = it.isFocused }
-                .focusable()
                 .verticalScroll(scrollState)
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -581,11 +635,11 @@ private fun TvExerciseFullDetailPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (scrollState.maxValue > 0) "DETALLE DEL EJERCICIO • ↑/↓ Desplazar" else "DETALLE DEL EJERCICIO",
-                    fontSize = 12.sp,
+                    text = "DETALLE DEL EJERCICIO • ↑/↓ Navegar",
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Black,
                     color = CianTech,
-                    letterSpacing = 0.6.sp
+                    letterSpacing = 0.5.sp
                 )
                 if (onBack != null) {
                     TvRemoteActionButton(
@@ -593,7 +647,10 @@ private fun TvExerciseFullDetailPane(
                         label = "Volver a lista",
                         compact = true,
                         onClick = onBack,
-                        modifier = Modifier.focusRequester(backBtnFocus)
+                        modifier = Modifier
+                            .focusRequester(backBtnFocus)
+                            .onFocusChanged { backFocused = it.isFocused }
+                            .tvDirKeyJump(onDown = { focusFirstInteractiveBelowBack() })
                     )
                 }
             }
@@ -619,7 +676,19 @@ private fun TvExerciseFullDetailPane(
                 exercise = exercise,
                 equipmentNames = equipmentNames,
                 allowInstructions = allowInstructions,
-                allowSafety = allowSafety
+                allowSafety = allowSafety,
+                muscleFocusRequester = muscleFocus,
+                firstEquipFocusRequester = firstEquipFocus,
+                scrollAreaFocusRequester = scrollAreaFocus,
+                scrollAreaFocused = scrollAreaFocused,
+                onScrollAreaFocusChange = { scrollAreaFocused = it },
+                onMuscleFocusChange = { muscleFocused = it },
+                onEquipmentFocusChange = { equipmentFocused = it },
+                onBackFocus = if (onBack != null) { { backBtnFocus.safeRequestFocus() } } else null,
+                onScrollJump = { deltaPx ->
+                    val target = (scrollState.value + deltaPx).coerceIn(0, scrollState.maxValue)
+                    scrollScope.launch { scrollState.animateScrollTo(target) }
+                }
             )
         }
     } else {
@@ -651,31 +720,40 @@ private fun TvExerciseFullDetailPane(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
-                    .then(
-                        if (scrollAreaFocused) {
-                            Modifier.border(1.5.dp, CianTech.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                        } else Modifier
-                    )
                     .onPreviewKeyEvent(handleDPadScroll)
-                    .onFocusChanged { scrollAreaFocused = it.isFocused }
-                    .focusable()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (scrollState.maxValue > 0) {
-                    Text(
-                        text = if (scrollAreaFocused) "↑/↓ Desplazar instrucciones" else "→ Enfoca aquí y usa ↑/↓ para desplazar",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (scrollAreaFocused) CianTech else TextMuted
+                if (onBack != null) {
+                    TvRemoteActionButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        label = "Volver a lista",
+                        compact = true,
+                        onClick = onBack,
+                        modifier = Modifier
+                            .focusRequester(backBtnFocus)
+                            .onFocusChanged { backFocused = it.isFocused }
+                            .tvDirKeyJump(onDown = { focusFirstInteractiveBelowBack() })
                     )
                 }
                 TvExerciseInfoSection(
                     exercise = exercise,
                     equipmentNames = equipmentNames,
                     allowInstructions = allowInstructions,
-                    allowSafety = allowSafety
+                    allowSafety = allowSafety,
+                    muscleFocusRequester = muscleFocus,
+                    firstEquipFocusRequester = firstEquipFocus,
+                    scrollAreaFocusRequester = scrollAreaFocus,
+                    scrollAreaFocused = scrollAreaFocused,
+                    onScrollAreaFocusChange = { scrollAreaFocused = it },
+                    onMuscleFocusChange = { muscleFocused = it },
+                    onEquipmentFocusChange = { equipmentFocused = it },
+                    onBackFocus = if (onBack != null) { { backBtnFocus.safeRequestFocus() } } else null,
+                    onScrollJump = { deltaPx ->
+                        val target = (scrollState.value + deltaPx).coerceIn(0, scrollState.maxValue)
+                        scrollScope.launch { scrollState.animateScrollTo(target) }
+                    }
                 )
             }
         }
@@ -729,8 +807,20 @@ private fun TvExerciseInfoSection(
     exercise: Exercise,
     equipmentNames: List<String>,
     allowInstructions: Boolean,
-    allowSafety: Boolean
+    allowSafety: Boolean,
+    muscleFocusRequester: FocusRequester,
+    firstEquipFocusRequester: FocusRequester,
+    scrollAreaFocusRequester: FocusRequester,
+    scrollAreaFocused: Boolean,
+    onScrollAreaFocusChange: (Boolean) -> Unit,
+    onMuscleFocusChange: (Boolean) -> Unit,
+    onEquipmentFocusChange: (Boolean) -> Unit,
+    onBackFocus: (() -> Unit)?,
+    onScrollJump: (Int) -> Unit
 ) {
+    val hasMuscle = !exercise.primary_muscle_name.isNullOrBlank()
+    val hasEquip = equipmentNames.any { it.isNotBlank() }
+
     Text(
         text = exercise.name,
         fontSize = 19.sp,
@@ -756,16 +846,39 @@ private fun TvExerciseInfoSection(
         modifier = Modifier.padding(vertical = 2.dp)
     ) {
         exercise.primary_muscle_name?.takeIf { it.isNotBlank() }?.let { muscle ->
+            var muscleFocused by remember(muscle) { mutableStateOf(false) }
             Surface(
+                onClick = {
+                    com.kynectia.tv.ui.common.TvCatalogInfoController.openMuscle(
+                        muscle,
+                        exercise.primary_muscle_group_id
+                    )
+                },
                 shape = RoundedCornerShape(999.dp),
-                color = SuccessGreen.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.45f))
+                color = if (muscleFocused) Color(0xFF0F172A) else SuccessGreen.copy(alpha = 0.16f),
+                border = BorderStroke(
+                    if (muscleFocused) 2.5.dp else 1.dp,
+                    if (muscleFocused) Color.White else SuccessGreen.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier
+                    .focusRequester(muscleFocusRequester)
+                    .onFocusChanged {
+                        muscleFocused = it.isFocused
+                        onMuscleFocusChange(it.isFocused)
+                    }
+                    .tvDirKeyJump(
+                        onUp = onBackFocus,
+                        onDown = {
+                            if (hasEquip) firstEquipFocusRequester.safeRequestFocus()
+                            else scrollAreaFocusRequester.safeRequestFocus()
+                        }
+                    )
             ) {
                 Text(
                     text = muscle,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SuccessGreen,
+                    color = if (muscleFocused) Color.White else SuccessGreen,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
@@ -789,8 +902,34 @@ private fun TvExerciseInfoSection(
         exerciseName = exercise.name,
         equipmentNames = equipmentNames,
         glassStyle = false,
-        compact = true
+        compact = true,
+        firstFocusRequester = if (hasEquip) firstEquipFocusRequester else null,
+        onUp = {
+            if (hasMuscle) muscleFocusRequester.safeRequestFocus()
+            else onBackFocus?.invoke()
+        },
+        onDown = {
+            scrollAreaFocusRequester.safeRequestFocus()
+            onScrollJump(220)
+        },
+        onFocusStateChange = onEquipmentFocusChange
     )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (scrollAreaFocused) {
+                    Modifier.border(1.5.dp, CianTech.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                } else Modifier
+            )
+            .focusRequester(scrollAreaFocusRequester)
+            .onFocusChanged { onScrollAreaFocusChange(it.isFocused) }
+            .focusable()
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
 
     if (!exercise.description.isNullOrBlank()) {
         Text(
@@ -855,6 +994,7 @@ private fun TvExerciseInfoSection(
                 )
             }
         }
+    }
     }
 }
 

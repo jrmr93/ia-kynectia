@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import com.kynectia.tv.ui.TvDisplayOrientation
 import java.util.UUID
 
@@ -128,6 +129,12 @@ fun TvModalOverlayHost(
     modifier: Modifier = Modifier
 ) {
     val lastIndex = controller.entries.lastIndex
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(lastIndex) {
+        if (lastIndex >= 0) {
+            focusManager.clearFocus(force = true)
+        }
+    }
     controller.entries.forEachIndexed { index, entry ->
         val isTopModal = index == lastIndex
         key(entry.id) {
@@ -150,7 +157,6 @@ fun TvModalOverlayHost(
                         .focusProperties {
                             if (!isTopModal) {
                                 canFocus = false
-                                onEnter = { cancelFocusChange() }
                             }
                         }
                         .pointerInput(entry.id) {

@@ -269,8 +269,27 @@ fun TvEditMyRoutineDialog(
                                             ex.name_en?.takeIf { it.isNotBlank() }?.let {
                                                 Text(it, color = CianTech.copy(alpha = 0.85f), fontSize = 11.sp, fontStyle = FontStyle.Italic, maxLines = 1)
                                             }
-                                            ex.primary_muscle_name?.takeIf { it.isNotBlank() }?.let {
-                                                Text(it, color = SuccessGreen, fontSize = 10.5.sp)
+                                            ex.primary_muscle_name?.takeIf { it.isNotBlank() }?.let { muscle ->
+                                                Surface(
+                                                    onClick = {
+                                                        com.kynectia.tv.ui.common.TvCatalogInfoController.openMuscle(
+                                                            muscle,
+                                                            ex.primary_muscle_group_id
+                                                        )
+                                                    },
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = SuccessGreen.copy(alpha = 0.12f),
+                                                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.4f)),
+                                                    modifier = Modifier.padding(top = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        muscle,
+                                                        color = SuccessGreen,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                         Text(

@@ -124,6 +124,12 @@ interface TvApiService {
         @Query("limit") limit: Int = 200
     ): ApiResponse<List<Exercise>>
 
+    @GET("muscles")
+    suspend fun getMuscles(): ApiResponse<List<MuscleGroup>>
+
+    @GET("equipment")
+    suspend fun getEquipment(): ApiResponse<List<EquipmentItem>>
+
     @POST("exercises/{id}/thumbnail")
     suspend fun saveExerciseThumbnail(
         @Path("id") id: Int,
@@ -185,6 +191,17 @@ interface TvApiService {
     suspend fun savePairedScale(
         @Body body: TvSavePairedBleScaleRequest
     ): ApiResponse<TvPairedBleScaleDto?>
+
+    @GET("ads/active")
+    suspend fun getActiveAds(
+        @Query("placement") placement: String? = null
+    ): ApiResponse<TvActiveAdsResponse>
+
+    @POST("ads/{id}/impression")
+    suspend fun recordAdImpression(@Path("id") id: Int): ApiResponse<JsonElement?>
+
+    @POST("ads/{id}/click")
+    suspend fun recordAdClick(@Path("id") id: Int): ApiResponse<JsonElement?>
 }
 
 object TvApiClient {

@@ -22,17 +22,224 @@ import {
   Tv,
   Calendar,
   Layers,
+  Download,
+  Search,
+  Repeat,
+  TrendingUp,
+  Timer,
+  Sparkles,
+  Scale,
+  Bluetooth,
+  Camera,
+  BarChart3,
+  Utensils,
+  Gamepad2,
+  Music,
+  Headphones,
+  Palette,
+  Ban,
+  LifeBuoy,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+
+type BooleanFeatureKey = {
+  [K in keyof PlanFeaturesConfig]: PlanFeaturesConfig[K] extends boolean ? K : never;
+}[keyof PlanFeaturesConfig];
+
+interface FeatureMeta {
+  key: BooleanFeatureKey;
+  label: string;
+  desc: string;
+  icon: React.ReactNode;
+}
+
+interface FeatureCategory {
+  id: string;
+  title: string;
+  subtitle: string;
+  features: FeatureMeta[];
+}
+
+const FEATURE_CATEGORIES: FeatureCategory[] = [
+  {
+    id: 'content',
+    title: 'Contenido y Guía de Ejercicios',
+    subtitle: 'Controla qué información educativa y visual puede consultar el atleta.',
+    features: [
+      { key: 'allowVideoPlayback', label: 'Videos demostrativos', desc: 'Reproducción de videos en ejercicios y sesiones', icon: <Film size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowHdOfflineMedia', label: 'Caché / descarga offline', desc: 'Guardar videos e imágenes para entrenar sin internet', icon: <Download size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowInstructions', label: 'Instrucciones paso a paso', desc: 'Guía detallada de ejecución técnica por ejercicio', icon: <BookOpen size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowSafetyRecommendations', label: 'Recomendaciones y seguridad', desc: 'Tips posturales, respiración y prevención de lesiones', icon: <ShieldCheck size={15} color="var(--accent-orange)" /> },
+      { key: 'allowExerciseCatalogFilter', label: 'Filtros avanzados de catálogo', desc: 'Buscar por músculo, implemento y coincidencia ES/EN', icon: <Search size={15} color="var(--accent-cyan)" /> },
+    ],
+  },
+  {
+    id: 'training',
+    title: 'Rutinas y Entrenamiento',
+    subtitle: 'Herramientas de planificación, sobrecarga progresiva e inteligencia artificial.',
+    features: [
+      { key: 'allowCustomRoutines', label: 'Crear rutinas propias', desc: 'Armar, editar y reordenar Mis Rutinas', icon: <Layers size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowCyclicRoutines', label: 'Rutinas cíclicas automáticas', desc: 'Sugerencia automática de la siguiente rutina al terminar', icon: <Repeat size={15} color="var(--accent-green)" /> },
+      { key: 'allowProgressiveOverload', label: 'Sobrecarga progresiva', desc: 'Ver cargas/reps anteriores para superar marcas', icon: <TrendingUp size={15} color="var(--accent-orange)" /> },
+      { key: 'allowRestTimerCustomization', label: 'Temporizador personalizable', desc: 'Ajustar descansos y saltar descanso al entrenar', icon: <Timer size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowAiRoutineSuggestions', label: 'Sugerencias con IA (Gemini)', desc: 'Generación inteligente de rutinas según objetivo', icon: <Sparkles size={15} color="#c084fc" /> },
+    ],
+  },
+  {
+    id: 'progress',
+    title: 'Progreso Corporal y Salud',
+    subtitle: 'Seguimiento físico, báscula Bluetooth, fotografías y nutrición.',
+    features: [
+      { key: 'allowWorkoutHistory', label: 'Historial y calendario', desc: 'Consulta y filtrado por fecha de sesiones pasadas', icon: <Calendar size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowBodyMeasurements', label: 'Registro de peso y medidas', desc: 'Guardar peso manual, % grasa y perímetros corporales', icon: <Scale size={15} color="var(--accent-green)" /> },
+      { key: 'allowBleScale', label: 'Báscula Bluetooth (OKOK)', desc: 'Emparejamiento y pesaje automático por BLE', icon: <Bluetooth size={15} color="#60a5fa" /> },
+      { key: 'allowProgressPhotos', label: 'Fotos de progreso', desc: 'Captura con cámara (frontal/lateral/espalda) en móvil', icon: <Camera size={15} color="var(--accent-orange)" /> },
+      { key: 'allowBodyProgressCharts', label: 'Gráficas de evolución', desc: 'Tendencias visuales de peso y estadísticas avanzadas', icon: <BarChart3 size={15} color="var(--accent-green)" /> },
+      { key: 'allowNutritionModule', label: 'Módulo de Alimentación', desc: 'Acceso al apartado de nutrición y planes alimenticios', icon: <Utensils size={15} color="#fbbf24" /> },
+    ],
+  },
+  {
+    id: 'experience',
+    title: 'TV, Música y Experiencia',
+    subtitle: 'Conectividad multipantalla, multimedia, personalización y soporte.',
+    features: [
+      { key: 'allowTvMonitor', label: 'Modo Monitor Android TV', desc: 'Vincular y sincronizar entrenamiento en tiempo real', icon: <Tv size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowTvRemoteMapping', label: 'Mapeo de control remoto TV', desc: 'Asignar teclas personalizadas de volumen y modales', icon: <Gamepad2 size={15} color="var(--accent-cyan)" /> },
+      { key: 'allowMusicPlayer', label: 'Reproductor multimedia', desc: 'Controles básicos de música y volumen durante la sesión', icon: <Music size={15} color="var(--accent-green)" /> },
+      { key: 'allowSpotifyIntegration', label: 'API de Spotify', desc: 'Control avanzado con carátula y pista en vivo desde Spotify', icon: <Headphones size={15} color="#1db954" /> },
+      { key: 'allowCustomThemes', label: 'Temas y apariencia', desc: 'Modo claro/oscuro y temas visuales personalizados', icon: <Palette size={15} color="#f472b6" /> },
+      { key: 'allowAdFreeExperience', label: 'Sin publicidad', desc: 'Oculta banners y anuncios promocionales en las apps', icon: <Ban size={15} color="var(--accent-green)" /> },
+      { key: 'allowPrioritySupport', label: 'Soporte prioritario', desc: 'Atención directa y preferencial para el atleta', icon: <LifeBuoy size={15} color="#38bdf8" /> },
+    ],
+  },
+];
+
+const ALL_FEATURE_ITEMS: FeatureMeta[] = FEATURE_CATEGORIES.flatMap((c) => c.features);
+const TOTAL_BOOLEAN_FEATURES = ALL_FEATURE_ITEMS.length;
 
 const DEFAULT_FEATURES: PlanFeaturesConfig = {
   allowVideoPlayback: true,
+  allowHdOfflineMedia: true,
   allowInstructions: true,
   allowSafetyRecommendations: true,
-  allowWorkoutHistory: true,
-  allowTvMonitor: true,
+  allowExerciseCatalogFilter: true,
   allowCustomRoutines: true,
+  allowCyclicRoutines: true,
+  allowProgressiveOverload: true,
+  allowRestTimerCustomization: true,
+  allowAiRoutineSuggestions: false,
+  allowWorkoutHistory: true,
+  allowBodyMeasurements: true,
+  allowBleScale: true,
+  allowProgressPhotos: true,
+  allowBodyProgressCharts: true,
+  allowNutritionModule: true,
+  allowTvMonitor: true,
+  allowTvRemoteMapping: true,
+  allowMusicPlayer: true,
+  allowSpotifyIntegration: false,
+  allowCustomThemes: true,
+  allowAdFreeExperience: true,
+  allowPrioritySupport: false,
   maxCustomRoutines: null,
   maxWeeklyWorkouts: null,
+  maxBodyMeasurementsPerMonth: null,
+  maxProgressPhotosPerMonth: null,
+  maxTvDevices: null,
+};
+
+const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
+  free: {
+    allowVideoPlayback: false,
+    allowHdOfflineMedia: false,
+    allowInstructions: true,
+    allowSafetyRecommendations: false,
+    allowExerciseCatalogFilter: true,
+    allowCustomRoutines: true,
+    allowCyclicRoutines: false,
+    allowProgressiveOverload: false,
+    allowRestTimerCustomization: true,
+    allowAiRoutineSuggestions: false,
+    allowWorkoutHistory: true,
+    allowBodyMeasurements: true,
+    allowBleScale: false,
+    allowProgressPhotos: false,
+    allowBodyProgressCharts: false,
+    allowNutritionModule: false,
+    allowTvMonitor: true,
+    allowTvRemoteMapping: false,
+    allowMusicPlayer: true,
+    allowSpotifyIntegration: false,
+    allowCustomThemes: false,
+    allowAdFreeExperience: false,
+    allowPrioritySupport: false,
+    maxCustomRoutines: 2,
+    maxWeeklyWorkouts: 3,
+    maxBodyMeasurementsPerMonth: 4,
+    maxProgressPhotosPerMonth: 0,
+    maxTvDevices: 1,
+  },
+  pro: {
+    allowVideoPlayback: true,
+    allowHdOfflineMedia: true,
+    allowInstructions: true,
+    allowSafetyRecommendations: true,
+    allowExerciseCatalogFilter: true,
+    allowCustomRoutines: true,
+    allowCyclicRoutines: true,
+    allowProgressiveOverload: true,
+    allowRestTimerCustomization: true,
+    allowAiRoutineSuggestions: false,
+    allowWorkoutHistory: true,
+    allowBodyMeasurements: true,
+    allowBleScale: true,
+    allowProgressPhotos: true,
+    allowBodyProgressCharts: true,
+    allowNutritionModule: true,
+    allowTvMonitor: true,
+    allowTvRemoteMapping: true,
+    allowMusicPlayer: true,
+    allowSpotifyIntegration: false,
+    allowCustomThemes: true,
+    allowAdFreeExperience: true,
+    allowPrioritySupport: false,
+    maxCustomRoutines: 10,
+    maxWeeklyWorkouts: null,
+    maxBodyMeasurementsPerMonth: 30,
+    maxProgressPhotosPerMonth: 12,
+    maxTvDevices: 2,
+  },
+  vip: {
+    allowVideoPlayback: true,
+    allowHdOfflineMedia: true,
+    allowInstructions: true,
+    allowSafetyRecommendations: true,
+    allowExerciseCatalogFilter: true,
+    allowCustomRoutines: true,
+    allowCyclicRoutines: true,
+    allowProgressiveOverload: true,
+    allowRestTimerCustomization: true,
+    allowAiRoutineSuggestions: true,
+    allowWorkoutHistory: true,
+    allowBodyMeasurements: true,
+    allowBleScale: true,
+    allowProgressPhotos: true,
+    allowBodyProgressCharts: true,
+    allowNutritionModule: true,
+    allowTvMonitor: true,
+    allowTvRemoteMapping: true,
+    allowMusicPlayer: true,
+    allowSpotifyIntegration: true,
+    allowCustomThemes: true,
+    allowAdFreeExperience: true,
+    allowPrioritySupport: true,
+    maxCustomRoutines: null,
+    maxWeeklyWorkouts: null,
+    maxBodyMeasurementsPerMonth: null,
+    maxProgressPhotosPerMonth: null,
+    maxTvDevices: null,
+  },
 };
 
 export const PlansView: React.FC = () => {
@@ -62,6 +269,39 @@ export const PlansView: React.FC = () => {
     featuresConfig: { ...DEFAULT_FEATURES } as PlanFeaturesConfig,
   });
   const [assigningUserId, setAssigningUserId] = useState<number | null>(null);
+  const [expandedPlanIds, setExpandedPlanIds] = useState<number[]>([]);
+
+  // Filtros de Suscripciones de Atletas
+  const [subSearch, setSubSearch] = useState('');
+  const [subStatusFilter, setSubStatusFilter] = useState('all');
+  const [subDateField, setSubDateField] = useState<'end_date' | 'start_date' | 'created_at'>('end_date');
+  const [subDateFrom, setSubDateFrom] = useState('');
+  const [subDateTo, setSubDateTo] = useState('');
+
+  // Modal de Edición manual de Suscripción
+  const [editingSub, setEditingSub] = useState<any | null>(null);
+  const [subFormData, setSubFormData] = useState({
+    planId: 1,
+    startDate: '',
+    endDate: '',
+    status: 'active' as 'active' | 'expired' | 'canceled',
+    notes: '',
+  });
+  const [savingSub, setSavingSub] = useState(false);
+
+  const toggleExpandPlan = (id: number) => {
+    setExpandedPlanIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const applyCategoryToggle = (cat: FeatureCategory, value: boolean) => {
+    setFormData((prev) => {
+      const next = { ...prev.featuresConfig };
+      for (const f of cat.features) {
+        next[f.key] = value;
+      }
+      return { ...prev, featuresConfig: next };
+    });
+  };
 
   const fetchPlans = async () => {
     setLoading(true);
@@ -78,8 +318,19 @@ export const PlansView: React.FC = () => {
   const fetchSubscriptions = async () => {
     setLoading(true);
     try {
+      const params: Record<string, any> = { limit: 100 };
+      if (subSearch.trim()) params.search = subSearch.trim();
+      if (subStatusFilter !== 'all') params.status = subStatusFilter;
+      if (subDateFrom) {
+        params.dateField = subDateField;
+        params.dateFrom = subDateFrom;
+      }
+      if (subDateTo) {
+        params.dateField = subDateField;
+        params.dateTo = subDateTo;
+      }
       const [subsRes, plansRes] = await Promise.all([
-        apiRequest<any[]>('/plans/subscriptions', { params: { limit: 50 } }),
+        apiRequest<any[]>('/plans/subscriptions', { params }),
         apiRequest<Plan[]>('/plans'),
       ]);
       setSubscriptions(subsRes.data);
@@ -90,6 +341,73 @@ export const PlansView: React.FC = () => {
       setLoading(false);
     }
   };
+
+  const handleOpenEditSub = (sub: any) => {
+    const toDateInput = (iso?: string) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Guayaquil',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
+    };
+    setEditingSub(sub);
+    setSubFormData({
+      planId: Number(sub.plan_id),
+      startDate: toDateInput(sub.start_date),
+      endDate: toDateInput(sub.end_date),
+      status: sub.status === 'active' || sub.status === 'canceled' || sub.status === 'expired' ? sub.status : 'active',
+      notes: sub.notes || '',
+    });
+  };
+
+  const handleSaveSubscription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSub) return;
+    if (!subFormData.startDate || !subFormData.endDate) {
+      showToast('error', 'Debes indicar fecha de inicio y de vencimiento.');
+      return;
+    }
+    if (subFormData.endDate < subFormData.startDate) {
+      showToast('error', 'La fecha de vencimiento no puede ser anterior a la fecha de inicio.');
+      return;
+    }
+    const nowEc = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Guayaquil' }));
+    const todayStr = `${nowEc.getFullYear()}-${String(nowEc.getMonth() + 1).padStart(2, '0')}-${String(nowEc.getDate()).padStart(2, '0')}`;
+    if (subFormData.status === 'active' && subFormData.endDate < todayStr) {
+      showToast('error', 'No puedes dejar la suscripción como Activa con una fecha de vencimiento pasada. Actualiza la fecha o selecciona Expirada.');
+      return;
+    }
+    setSavingSub(true);
+    try {
+      const res = await apiRequest(`/plans/subscriptions/${editingSub.id}`, {
+        method: 'PUT',
+        body: {
+          planId: subFormData.planId,
+          startDate: `${subFormData.startDate}T00:00:00-05:00`,
+          endDate: `${subFormData.endDate}T23:59:59-05:00`,
+          status: subFormData.status,
+          notes: subFormData.notes.trim() || null,
+        },
+      });
+      showToast('success', res.message || 'Suscripción actualizada correctamente.');
+      setEditingSub(null);
+      fetchSubscriptions();
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al actualizar suscripción.');
+    } finally {
+      setSavingSub(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'subscriptions') {
+      fetchSubscriptions();
+    }
+  }, [subSearch, subStatusFilter, subDateField, subDateFrom, subDateTo]);
 
   const handleAssignUserPlan = async (userId: number, planId: number) => {
     setAssigningUserId(userId);
@@ -327,43 +645,72 @@ export const PlansView: React.FC = () => {
                     </div>
 
                     <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px', marginBottom: '16px' }}>
-                      <p style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Sliders size={13} /> Características y Límites Activos:
-                      </p>
                       {(() => {
                         const fc = { ...DEFAULT_FEATURES, ...(p.features_config || {}) };
-                        const flags = [
-                          { label: 'Videos demostrativos', on: fc.allowVideoPlayback },
-                          { label: 'Instrucciones paso a paso', on: fc.allowInstructions },
-                          { label: 'Recomendaciones y seguridad', on: fc.allowSafetyRecommendations },
-                          { label: 'Historial de sesiones', on: fc.allowWorkoutHistory },
-                          { label: 'Modo Monitor Android TV', on: fc.allowTvMonitor },
-                          {
-                            label: fc.allowCustomRoutines
-                              ? `Rutinas propias: ${fc.maxCustomRoutines ? `máx. ${fc.maxCustomRoutines}` : 'Ilimitadas'}`
-                              : 'Sin rutinas personalizadas',
-                            on: fc.allowCustomRoutines,
-                          },
-                          {
-                            label: `Entrenamientos/semana: ${fc.maxWeeklyWorkouts ? `máx. ${fc.maxWeeklyWorkouts}` : 'Ilimitados'}`,
-                            on: true,
-                          },
-                        ];
+                        const activeCount = ALL_FEATURE_ITEMS.filter((f) => fc[f.key]).length;
+                        const isExpanded = expandedPlanIds.includes(p.id);
+                        const previewItems = isExpanded ? ALL_FEATURE_ITEMS : ALL_FEATURE_ITEMS.slice(0, 8);
+                        const pct = Math.round((activeCount / TOTAL_BOOLEAN_FEATURES) * 100);
                         return (
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px', marginBottom: '12px' }}>
-                            {flags.map((item, idx) => (
-                              <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: item.on ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
-                                {item.on ? (
-                                  <CheckCircle size={14} color="var(--accent-green)" style={{ flexShrink: 0 }} />
-                                ) : (
-                                  <XCircle size={14} color="#ef4444" style={{ flexShrink: 0 }} />
-                                )}
-                                <span style={{ textDecoration: item.on ? 'none' : 'line-through', opacity: item.on ? 1 : 0.7 }}>
-                                  {item.label}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
+                          <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <p style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Sliders size={13} /> Características activas
+                              </p>
+                              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-green)' }}>
+                                {activeCount} / {TOTAL_BOOLEAN_FEATURES}
+                              </span>
+                            </div>
+                            <div style={{ width: '100%', height: '5px', borderRadius: '99px', background: 'rgba(255,255,255,0.08)', marginBottom: '10px', overflow: 'hidden' }}>
+                              <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, var(--accent-cyan), var(--accent-green))' }} />
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '5px', marginBottom: '8px' }}>
+                              {previewItems.map((item) => {
+                                const on = Boolean(fc[item.key]);
+                                return (
+                                  <div key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.79rem', color: on ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
+                                    {on ? (
+                                      <CheckCircle size={13} color="var(--accent-green)" style={{ flexShrink: 0 }} />
+                                    ) : (
+                                      <XCircle size={13} color="#ef4444" style={{ flexShrink: 0 }} />
+                                    )}
+                                    <span style={{ textDecoration: on ? 'none' : 'line-through', opacity: on ? 1 : 0.65 }}>
+                                      {item.label}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandPlan(p.id)}
+                              className="btn btn-secondary btn-sm"
+                              style={{ width: '100%', justifyContent: 'center', gap: '6px', fontSize: '0.74rem', marginBottom: '10px' }}
+                            >
+                              {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                              {isExpanded ? 'Mostrar resumen' : `Ver las ${TOTAL_BOOLEAN_FEATURES} características`}
+                            </button>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                              <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                                Entrenos/sem: {fc.maxWeeklyWorkouts ?? '∞'}
+                              </span>
+                              <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                                Rutinas: {fc.allowCustomRoutines ? (fc.maxCustomRoutines ?? '∞') : 'No'}
+                              </span>
+                              <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                                Medidas/mes: {fc.allowBodyMeasurements ? (fc.maxBodyMeasurementsPerMonth ?? '∞') : 'No'}
+                              </span>
+                              <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                                Fotos/mes: {fc.allowProgressPhotos ? (fc.maxProgressPhotosPerMonth ?? '∞') : 'No'}
+                              </span>
+                              <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>
+                                TVs: {fc.allowTvMonitor ? (fc.maxTvDevices ?? '∞') : 'No'}
+                              </span>
+                            </div>
+                          </>
                         );
                       })()}
 
@@ -443,73 +790,265 @@ export const PlansView: React.FC = () => {
           </div>
         )
       ) : (
-        /* Tabla de Suscripciones Activas */
-        <div className="table-container">
-          <table className="custom-table">
-            <thead>
-              <tr>
-                <th>Atleta</th>
-                <th>Plan Contratado</th>
-                <th>Ciclo</th>
-                <th>Monto</th>
-                <th>Vigencia</th>
-                <th>Estado</th>
-                <th>Cambiar Plan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {subscriptions.length === 0 ? (
+        /* Tabla y Filtros de Suscripciones de Atletas */
+        <div>
+          <div className="card" style={{ marginBottom: '16px', padding: '14px 16px' }}>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: '1 1 230px' }}>
+                <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Buscar por nombre o correo..."
+                  value={subSearch}
+                  onChange={(e) => setSubSearch(e.target.value)}
+                  style={{ paddingLeft: '34px' }}
+                />
+              </div>
+
+              <select
+                className="form-select"
+                value={subStatusFilter}
+                onChange={(e) => setSubStatusFilter(e.target.value)}
+                style={{ width: '155px' }}
+              >
+                <option value="all">Todos los estados</option>
+                <option value="active">Activa</option>
+                <option value="expired">Expirada</option>
+                <option value="canceled">Cancelada</option>
+              </select>
+
+              <select
+                className="form-select"
+                value={subDateField}
+                onChange={(e) => setSubDateField(e.target.value as any)}
+                style={{ width: '175px' }}
+              >
+                <option value="end_date">Fecha de vencimiento</option>
+                <option value="start_date">Fecha de inicio</option>
+                <option value="created_at">Fecha de registro</option>
+              </select>
+
+              <input
+                type="date"
+                className="form-input"
+                title="Desde"
+                value={subDateFrom}
+                onChange={(e) => setSubDateFrom(e.target.value)}
+                style={{ width: '150px' }}
+              />
+              <input
+                type="date"
+                className="form-input"
+                title="Hasta"
+                value={subDateTo}
+                onChange={(e) => setSubDateTo(e.target.value)}
+                style={{ width: '150px' }}
+              />
+
+              {(subSearch || subStatusFilter !== 'all' || subDateFrom || subDateTo) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setSubSearch('');
+                    setSubStatusFilter('all');
+                    setSubDateFrom('');
+                    setSubDateTo('');
+                  }}
+                >
+                  Limpiar
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={fetchSubscriptions}
+                title="Recargar suscripciones"
+              >
+                <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
+              </button>
+            </div>
+          </div>
+
+          <div className="table-container">
+            <table className="custom-table">
+              <thead>
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    No hay registros de suscripciones actualmente.
-                  </td>
+                  <th>Atleta</th>
+                  <th>Plan Contratado</th>
+                  <th>Ciclo</th>
+                  <th>Monto</th>
+                  <th>Vigencia</th>
+                  <th>Estado</th>
+                  <th>Cambiar Plan</th>
+                  <th style={{ textAlign: 'right' }}>Editar</th>
                 </tr>
-              ) : (
-                subscriptions.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <p style={{ fontWeight: 600, color: '#ffffff' }}>{s.user_name}</p>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.user_email}</span>
-                    </td>
-                    <td>
-                      <span className="badge badge-info">{s.plan_name}</span>
-                    </td>
-                    <td>
-                      {s.billing_cycle === 'monthly' ? 'Mensual' : s.billing_cycle === 'annual' ? 'Anual' : s.billing_cycle === 'lifetime' ? 'Vitalicio' : s.billing_cycle === 'free' ? 'Gratuito' : s.billing_cycle}
-                    </td>
-                    <td>
-                      <strong style={{ color: '#ffffff' }}>${parseFloat(s.price_paid).toFixed(2)}</strong> {s.currency}
-                    </td>
-                    <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      {new Date(s.start_date).toLocaleDateString()} — {new Date(s.end_date).toLocaleDateString()}
-                    </td>
-                    <td>
-                      <span className={`badge ${s.status === 'active' ? 'badge-success' : 'badge-warning'}`}>
-                        {s.status === 'active' ? 'Activa' : s.status === 'canceled' ? 'Cancelada' : s.status === 'expired' ? 'Expirada' : s.status}
-                      </span>
-                    </td>
-                    <td>
-                      <select
-                        className="form-select"
-                        style={{ minWidth: '175px', padding: '6px 10px', fontSize: '0.8rem' }}
-                        value={s.plan_id}
-                        disabled={assigningUserId === s.user_id}
-                        onChange={(e) => handleAssignUserPlan(s.user_id, parseInt(e.target.value, 10))}
-                      >
-                        {plans.map((pl) => (
-                          <option key={pl.id} value={pl.id}>
-                            {pl.name}
-                          </option>
-                        ))}
-                      </select>
+              </thead>
+              <tbody>
+                {subscriptions.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                      No hay registros de suscripciones con los filtros aplicados.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  subscriptions.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <p style={{ fontWeight: 600, color: '#ffffff', margin: 0 }}>{s.user_name}</p>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.user_email}</span>
+                      </td>
+                      <td>
+                        <span className="badge badge-info">{s.plan_name}</span>
+                      </td>
+                      <td>
+                        {s.billing_cycle === 'monthly' ? 'Mensual' : s.billing_cycle === 'annual' ? 'Anual' : s.billing_cycle === 'lifetime' ? 'Vitalicio' : s.billing_cycle === 'free' ? 'Gratuito' : s.billing_cycle}
+                      </td>
+                      <td>
+                        <strong style={{ color: '#ffffff' }}>${parseFloat(s.price_paid).toFixed(2)}</strong> {s.currency}
+                      </td>
+                      <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        <div>
+                          {new Date(s.start_date).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })} — {new Date(s.end_date).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' })}
+                        </div>
+                        {s.status === 'active' && typeof s.days_remaining === 'number' && (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              marginTop: '2px',
+                              color: s.days_remaining < 0 ? '#f87171' : s.days_remaining <= 7 ? '#fbbf24' : '#34d399',
+                            }}
+                          >
+                            {s.days_remaining < 0
+                              ? `Venció hace ${Math.abs(s.days_remaining)} día(s)`
+                              : s.days_remaining === 0
+                              ? 'Vence hoy'
+                              : `Vence en ${s.days_remaining} día(s)`}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`badge ${s.status === 'active' ? 'badge-success' : s.status === 'canceled' ? 'badge-danger' : 'badge-warning'}`}>
+                          {s.status === 'active' ? 'Activa' : s.status === 'canceled' ? 'Cancelada' : s.status === 'expired' ? 'Expirada' : s.status}
+                        </span>
+                      </td>
+                      <td>
+                        <select
+                          className="form-select"
+                          style={{ minWidth: '170px', padding: '6px 10px', fontSize: '0.8rem' }}
+                          value={s.plan_id}
+                          disabled={assigningUserId === s.user_id}
+                          onChange={(e) => handleAssignUserPlan(s.user_id, parseInt(e.target.value, 10))}
+                        >
+                          {plans.map((pl) => (
+                            <option key={pl.id} value={pl.id}>
+                              {pl.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditSub(s)}
+                          className="btn btn-secondary btn-sm"
+                          title="Editar vigencia, estado o notas"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
+      {/* Modal Editar Suscripción / Vigencia Manual */}
+      <Modal
+        isOpen={editingSub !== null}
+        onClose={() => !savingSub && setEditingSub(null)}
+        title={editingSub ? `Editar Suscripción #${editingSub.id} — ${editingSub.user_name}` : 'Editar Suscripción'}
+        size="normal"
+      >
+        {editingSub && (
+          <form onSubmit={handleSaveSubscription}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '14px' }}>
+              Cuenta: <strong style={{ color: '#fff' }}>{editingSub.user_email}</strong>. El sistema valida automáticamente que no existan dos planes activos al mismo tiempo en la misma cuenta.
+            </p>
+            <div className="form-group">
+              <label className="form-label">Plan</label>
+              <select
+                className="form-select"
+                value={subFormData.planId}
+                onChange={(e) => setSubFormData((prev) => ({ ...prev, planId: parseInt(e.target.value, 10) }))}
+              >
+                {plans.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group">
+                <label className="form-label">Fecha de inicio *</label>
+                <input
+                  type="date"
+                  required
+                  className="form-input"
+                  value={subFormData.startDate}
+                  onChange={(e) => setSubFormData((prev) => ({ ...prev, startDate: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Fecha de vencimiento *</label>
+                <input
+                  type="date"
+                  required
+                  className="form-input"
+                  value={subFormData.endDate}
+                  onChange={(e) => setSubFormData((prev) => ({ ...prev, endDate: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Estado</label>
+              <select
+                className="form-select"
+                value={subFormData.status}
+                onChange={(e) => setSubFormData((prev) => ({ ...prev, status: e.target.value as any }))}
+              >
+                <option value="active">Activa (máx. 1 por cuenta)</option>
+                <option value="expired">Expirada</option>
+                <option value="canceled">Cancelada</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Notas</label>
+              <textarea
+                className="form-textarea"
+                rows={2}
+                value={subFormData.notes}
+                onChange={(e) => setSubFormData((prev) => ({ ...prev, notes: e.target.value }))}
+                placeholder="Ej. Extensión cortesía, renovación manual..."
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setEditingSub(null)} disabled={savingSub}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={savingSub}>
+                {savingSub ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Modal Crear / Editar Plan */}
       <Modal
@@ -607,68 +1146,145 @@ export const PlansView: React.FC = () => {
               marginBottom: '18px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-              <Sliders size={16} color="var(--accent-cyan)" />
-              <h4 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#ffffff', margin: 0 }}>
-                Características y Límites del Plan (Aplicación en Tiempo Real)
-              </h4>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sliders size={16} color="var(--accent-cyan)" />
+                <div>
+                  <h4 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#ffffff', margin: 0 }}>
+                    Características y Límites del Plan
+                  </h4>
+                  <span style={{ fontSize: '0.73rem', color: 'var(--accent-green)', fontWeight: 600 }}>
+                    {ALL_FEATURE_ITEMS.filter((f) => formData.featuresConfig[f.key]).length} de {TOTAL_BOOLEAN_FEATURES} características habilitadas
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px' }}
+                  onClick={() => setFormData((prev) => ({ ...prev, featuresConfig: { ...PLAN_PRESETS.free } }))}
+                >
+                  Preset Gratuito
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', borderColor: 'rgba(0, 242, 254, 0.4)', color: 'var(--accent-cyan)' }}
+                  onClick={() => setFormData((prev) => ({ ...prev, featuresConfig: { ...PLAN_PRESETS.pro } }))}
+                >
+                  Preset Pro
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', borderColor: 'rgba(159, 232, 0, 0.45)', color: '#9FE800' }}
+                  onClick={() => setFormData((prev) => ({ ...prev, featuresConfig: { ...PLAN_PRESETS.vip } }))}
+                >
+                  Preset VIP Élite
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px', marginBottom: '14px' }}>
-              {[
-                { key: 'allowVideoPlayback' as const, label: 'Reproducción de videos', desc: 'Videos demostrativos en ejercicios y entrenamiento', icon: <Film size={15} color="var(--accent-cyan)" /> },
-                { key: 'allowInstructions' as const, label: 'Instrucciones paso a paso', desc: 'Guía detallada de ejecución en ficha y rutina', icon: <BookOpen size={15} color="var(--accent-cyan)" /> },
-                { key: 'allowSafetyRecommendations' as const, label: 'Recomendaciones y tips', desc: 'Consejos posturales y seguridad por ejercicio', icon: <ShieldCheck size={15} color="var(--accent-orange)" /> },
-                { key: 'allowWorkoutHistory' as const, label: 'Historial y calendario', desc: 'Consulta de sesiones pasadas y volumen total', icon: <Calendar size={15} color="var(--accent-cyan)" /> },
-                { key: 'allowTvMonitor' as const, label: 'Modo Monitor Android TV', desc: 'Vincular y controlar pantalla Android TV', icon: <Tv size={15} color="var(--accent-cyan)" /> },
-                { key: 'allowCustomRoutines' as const, label: 'Crear rutinas propias', desc: 'Permitir al usuario diseñar sus propias rutinas', icon: <Layers size={15} color="var(--accent-cyan)" /> },
-              ].map((item) => {
-                const checked = formData.featuresConfig[item.key];
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '16px' }}>
+              {FEATURE_CATEGORIES.map((category) => {
+                const enabledInCat = category.features.filter((f) => formData.featuresConfig[f.key]).length;
                 return (
-                  <label
-                    key={item.key}
+                  <div
+                    key={category.id}
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      padding: '10px 12px',
+                      padding: '12px',
                       borderRadius: '10px',
-                      cursor: 'pointer',
-                      background: checked ? 'rgba(37, 99, 235, 0.14)' : 'rgba(255, 255, 255, 0.03)',
-                      border: checked ? '1px solid rgba(96, 165, 250, 0.45)' : '1px solid var(--border-subtle)',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      {item.icon}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
                       <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#ffffff' }}>{item.label}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.desc}</div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                          {category.title}{' '}
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                            ({enabledInCat}/{category.features.length})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{category.subtitle}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: '0.68rem', padding: '3px 8px' }}
+                          onClick={() => applyCategoryToggle(category, true)}
+                        >
+                          Activar todas
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: '0.68rem', padding: '3px 8px' }}
+                          onClick={() => applyCategoryToggle(category, false)}
+                        >
+                          Desactivar todas
+                        </button>
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          featuresConfig: {
-                            ...formData.featuresConfig,
-                            [item.key]: e.target.checked,
-                          },
-                        })
-                      }
-                      style={{ width: '18px', height: '18px', accentColor: '#2563EB', cursor: 'pointer', flexShrink: 0 }}
-                    />
-                  </label>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
+                      {category.features.map((item) => {
+                        const checked = Boolean(formData.featuresConfig[item.key]);
+                        return (
+                          <label
+                            key={item.key}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              padding: '9px 11px',
+                              borderRadius: '9px',
+                              cursor: 'pointer',
+                              background: checked ? 'rgba(16, 185, 129, 0.12)' : 'rgba(255, 255, 255, 0.025)',
+                              border: checked ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border-subtle)',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                              {item.icon}
+                              <div>
+                                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#ffffff' }}>{item.label}</div>
+                                <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>{item.desc}</div>
+                              </div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  featuresConfig: {
+                                    ...formData.featuresConfig,
+                                    [item.key]: e.target.checked,
+                                  },
+                                })
+                              }
+                              style={{ width: '17px', height: '17px', accentColor: '#10b981', cursor: 'pointer', flexShrink: 0 }}
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '10px' }}>
+              Límites Cuantitativos (deja vacío para ilimitado)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>
-                  Límite semanal de entrenamientos (vacío = ilimitado)
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Entrenamientos / semana
                 </label>
                 <input
                   type="number"
@@ -690,8 +1306,8 @@ export const PlansView: React.FC = () => {
                 />
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.78rem' }}>
-                  Máximo de rutinas personalizadas (vacío = ilimitado)
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Rutinas personalizadas
                 </label>
                 <input
                   type="number"
@@ -708,6 +1324,78 @@ export const PlansView: React.FC = () => {
                       featuresConfig: {
                         ...formData.featuresConfig,
                         maxCustomRoutines: val === '' ? null : Math.max(1, parseInt(val, 10) || 1),
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Peso y medidas / mes
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="500"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  disabled={!formData.featuresConfig.allowBodyMeasurements}
+                  value={formData.featuresConfig.maxBodyMeasurementsPerMonth ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxBodyMeasurementsPerMonth: val === '' ? null : Math.max(0, parseInt(val, 10) || 0),
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Fotos progreso / mes
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="300"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  disabled={!formData.featuresConfig.allowProgressPhotos}
+                  value={formData.featuresConfig.maxProgressPhotosPerMonth ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxProgressPhotosPerMonth: val === '' ? null : Math.max(0, parseInt(val, 10) || 0),
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Pantallas TV vinculables
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  disabled={!formData.featuresConfig.allowTvMonitor}
+                  value={formData.featuresConfig.maxTvDevices ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxTvDevices: val === '' ? null : Math.max(1, parseInt(val, 10) || 1),
                       },
                     });
                   }}

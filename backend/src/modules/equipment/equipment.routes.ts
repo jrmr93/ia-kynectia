@@ -18,14 +18,15 @@ const toggleActiveSchema = z.object({
   isActive: z.boolean(),
 });
 
+router.get('/', EquipmentController.list);
+router.get('/:id', EquipmentController.getById);
+
 router.use(requireAuth);
 
-router.get('/', EquipmentController.list);
 router.post('/autofill', requirePermission('equipment:manage'), EquipmentController.autofill);
 router.post('/suggest', requirePermission('equipment:manage'), EquipmentController.suggest);
 router.post('/bulk-create', requirePermission('equipment:manage'), EquipmentController.bulkCreate);
 router.post('/generate-cover', requirePermission('equipment:manage'), EquipmentController.generateCover);
-router.get('/:id', EquipmentController.getById);
 router.post('/', requirePermission('equipment:manage'), validateRequest({ body: equipmentSchema }), EquipmentController.create);
 router.put('/:id', requirePermission('equipment:manage'), validateRequest({ body: equipmentSchema.partial() }), EquipmentController.update);
 router.patch('/:id/toggle-active', requirePermission('equipment:manage'), validateRequest({ body: toggleActiveSchema }), EquipmentController.toggleActive);

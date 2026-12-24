@@ -64,12 +64,17 @@ fun UniversalMusicBar(
     val btState by BluetoothAudioManager.state.collectAsState()
     val isTvConnected by TvCastManager.isTvConnected.collectAsState()
     val isDeveloper by TrainingRepository.isDeveloperAccount.collectAsState()
+    val subscription by TrainingRepository.userSubscription.collectAsState()
+    if (!subscription.features.allowMusicPlayer) {
+        return
+    }
     var showMusicSheet by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSpeakerPickerDialog by remember { mutableStateOf(false) }
     var showAlexaDialog by remember { mutableStateOf(false) }
 
-    val isUsingSpotifyApi = isDeveloper && (musicState.isSpotifyConnectActive ||
+    val allowSpotifyApi = isDeveloper && subscription.features.allowSpotifyIntegration
+    val isUsingSpotifyApi = allowSpotifyApi && (musicState.isSpotifyConnectActive ||
         (controlTarget == MusicControlTarget.SPOTIFY_API && musicState.isSpotifyApiConnected))
 
     val btPermissionLauncher = rememberLauncherForActivityResult(

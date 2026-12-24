@@ -267,6 +267,14 @@ private fun ExercisePickerItemCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
+                        onClick = {
+                            exercise.primary_muscle_name?.takeIf { it.isNotBlank() }?.let { muscle ->
+                                com.kynectia.app.ui.common.CatalogInfoController.openMuscle(
+                                    muscle,
+                                    exercise.primary_muscle_group_id
+                                )
+                            }
+                        },
                         color = DarkBackground,
                         shape = RoundedCornerShape(4.dp)
                     ) {

@@ -18,7 +18,19 @@ import {
   Calendar,
   Sparkles,
   ImagePlus,
+  Clock,
+  Save,
+  Smartphone,
+  Tv,
 } from 'lucide-react';
+
+interface AdsSettingsState {
+  enabled: boolean;
+  intervalSeconds: number;
+  minDisplaySeconds: number;
+  showOnMobile: boolean;
+  showOnTv: boolean;
+}
 
 export const AdsView: React.FC = () => {
   const { showToast } = useToast();
@@ -33,6 +45,14 @@ export const AdsView: React.FC = () => {
   const [generatingCover, setGeneratingCover] = useState(false);
   const [coverIncludeText, setCoverIncludeText] = useState(true);
   const [coverNotes, setCoverNotes] = useState('');
+  const [adsSettings, setAdsSettings] = useState<AdsSettingsState>({
+    enabled: true,
+    intervalSeconds: 300,
+    minDisplaySeconds: 5,
+    showOnMobile: true,
+    showOnTv: true,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -52,12 +72,43 @@ export const AdsView: React.FC = () => {
       const params: any = {};
       if (placementFilter !== 'all') params.placement = placementFilter;
 
-      const res = await apiRequest<Ad[]>('/ads', { params });
+      const [res, settingsRes] = await Promise.all([
+        apiRequest<Ad[]>('/ads', { params }),
+        apiRequest<AdsSettingsState>('/ads/settings'),
+      ]);
       setAds(res.data);
+      if (settingsRes?.data) {
+        setAdsSettings(settingsRes.data);
+      }
     } catch (err: any) {
       showToast('error', err.message || 'Error al obtener anuncios.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveAdsSettings = async () => {
+    setSavingSettings(true);
+    try {
+      const payload = {
+        enabled: adsSettings.enabled,
+        intervalSeconds: Math.max(15, Math.min(86400, Number(adsSettings.intervalSeconds) || 300)),
+        minDisplaySeconds: Math.max(0, Math.min(60, Number(adsSettings.minDisplaySeconds) || 0)),
+        showOnMobile: adsSettings.showOnMobile,
+        showOnTv: adsSettings.showOnTv,
+      };
+      const res = await apiRequest<AdsSettingsState>('/ads/settings', {
+        method: 'PUT',
+        body: payload,
+      });
+      if (res?.data) {
+        setAdsSettings(res.data);
+      }
+      showToast('success', 'Configuración de emisión y frecuencia de publicidad guardada.');
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo guardar la configuración de publicidad.');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -193,6 +244,139 @@ export const AdsView: React.FC = () => {
           <Plus size={18} />
           <span>Nuevo Anuncio</span>
         </button>
+      </div>
+
+      {/* Configuración global de emisión y frecuencia (solo planes con publicidad activa) */}
+      <div
+        className="card"
+        style={{
+          marginBottom: '20px',
+          padding: '18px 20px',
+          border: adsSettings.enabled ? '1px solid rgba(0, 242, 254, 0.35)' : '1px solid var(--border-subtle)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Clock size={18} color="var(--accent-cyan)" />
+            <div>
+              <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#ffffff' }}>
+                Emisión y Frecuencia en Apps (Planes con Publicidad)
+              </h4>
+              <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Se muestra únicamente en cuentas cuyo plan tenga desactivado <strong>"Sin publicidad"</strong>.
+              </p>
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 700, color: adsSettings.enabled ? 'var(--accent-green)' : 'var(--text-muted)' }}>
+            <input
+              type="checkbox"
+              checked={adsSettings.enabled}
+              onChange={(e) => setAdsSettings((prev) => ({ ...prev, enabled: e.target.checked }))}
+              style={{ width: '17px', height: '17px', accentColor: '#10b981', cursor: 'pointer' }}
+            />
+            {adsSettings.enabled ? 'Publicidad Activa' : 'Publicidad Pausada'}
+          </label>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', alignItems: 'end' }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontSize: '0.76rem' }}>
+              Mostrar cada (segundos)
+            </label>
+            <input
+              type="number"
+              min={15}
+              max={86400}
+              className="form-input"
+              value={adsSettings.intervalSeconds}
+              onChange={(e) =>
+                setAdsSettings((prev) => ({ ...prev, intervalSeconds: Math.max(15, parseInt(e.target.value, 10) || 15) }))
+              }
+            />
+            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '6px' }}>
+              {[
+                { label: '1 min', s: 60 },
+                { label: '3 min', s: 180 },
+                { label: '5 min', s: 300 },
+                { label: '10 min', s: 600 },
+                { label: '15 min', s: 900 },
+              ].map((preset) => (
+                <button
+                  key={preset.s}
+                  type="button"
+                  className={`btn btn-sm ${adsSettings.intervalSeconds === preset.s ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ fontSize: '0.68rem', padding: '2px 7px' }}
+                  onClick={() => setAdsSettings((prev) => ({ ...prev, intervalSeconds: preset.s }))}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" style={{ fontSize: '0.76rem' }}>
+              Tiempo obligatorio antes de cerrar (seg)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              className="form-input"
+              value={adsSettings.minDisplaySeconds}
+              onChange={(e) =>
+                setAdsSettings((prev) => ({ ...prev, minDisplaySeconds: Math.max(0, Math.min(60, parseInt(e.target.value, 10) || 0)) }))
+              }
+            />
+            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '6px' }}>
+              {[3, 5, 8, 10].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className={`btn btn-sm ${adsSettings.minDisplaySeconds === sec ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ fontSize: '0.68rem', padding: '2px 7px' }}
+                  onClick={() => setAdsSettings((prev) => ({ ...prev, minDisplaySeconds: sec }))}
+                >
+                  {sec} s
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+              <input
+                type="checkbox"
+                checked={adsSettings.showOnMobile}
+                onChange={(e) => setAdsSettings((prev) => ({ ...prev, showOnMobile: e.target.checked }))}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--accent-cyan)' }}
+              />
+              <Smartphone size={14} color="var(--accent-cyan)" /> Mostrar en App Móvil
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+              <input
+                type="checkbox"
+                checked={adsSettings.showOnTv}
+                onChange={(e) => setAdsSettings((prev) => ({ ...prev, showOnTv: e.target.checked }))}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--accent-cyan)' }}
+              />
+              <Tv size={14} color="var(--accent-cyan)" /> Mostrar en Android TV
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={handleSaveAdsSettings}
+              disabled={savingSettings}
+              className="btn btn-primary"
+              style={{ gap: '8px' }}
+            >
+              <Save size={15} />
+              {savingSettings ? 'Guardando...' : 'Guardar configuración'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Filtros */}

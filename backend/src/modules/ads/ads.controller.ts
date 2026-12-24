@@ -4,6 +4,54 @@ import { RoutineCoverAiService } from '../ai/routineCoverAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class AdsController {
+  static async listActive(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const placement = req.query.placement ? String(req.query.placement) : undefined;
+      const result = await AdsService.listActive(placement);
+      sendSuccess(res, result, 'Publicidad activa obtenida.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async recordImpression(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const result = await AdsService.recordImpression(id);
+      sendSuccess(res, result, 'Impresión registrada.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async recordClick(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = parseIdParam(req.params.id);
+      const result = await AdsService.recordClick(id);
+      sendSuccess(res, result, 'Clic registrado.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getSettings(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const settings = await AdsService.getSettings();
+      sendSuccess(res, settings, 'Configuración de publicidad obtenida.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const settings = await AdsService.updateSettings(req.body, req.admin?.id, req.admin?.email);
+      sendSuccess(res, settings, 'Configuración de publicidad guardada.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { placement, isActive } = req.query;

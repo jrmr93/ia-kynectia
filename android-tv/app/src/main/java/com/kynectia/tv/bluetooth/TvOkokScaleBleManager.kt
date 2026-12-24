@@ -33,6 +33,8 @@ data class TvDiscoveredBleScale(
 data class TvScaleLiveReading(
     val weightKg: Double,
     val isStable: Boolean,
+    val stabilityProgress: Float = 0f,
+    val stableSamples: Int = 0,
     val macAddress: String,
     val scaleName: String,
     val timestampMs: Long
@@ -72,8 +74,13 @@ object TvOkokScaleBleManager {
     private var scanner: BluetoothLeScanner? = null
     private var scanForPairingOnly: Boolean = false
     private val discoveredMap = linkedMapOf<String, TvDiscoveredBleScale>()
-    private var lastSampleWeight: Double? = null
+    private var stableAnchorWeight: Double? = null
+    private var stableSinceMs: Long = 0L
     private var stableCount: Int = 0
+
+    private const val STABLE_TOLERANCE_KG = 0.05
+    private const val STABLE_HOLD_MS = 3200L
+    private const val MIN_STABLE_SAMPLES = 4
 
     fun initialize(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -123,7 +130,8 @@ object TvOkokScaleBleManager {
     }
 
     fun clearLiveReading() {
-        lastSampleWeight = null
+        stableAnchorWeight = null
+        stableSinceMs = 0L
         stableCount = 0
         _liveReading.value = null
     }
@@ -174,7 +182,8 @@ object TvOkokScaleBleManager {
             discoveredMap.clear()
             _discoveredScales.value = emptyList()
         }
-        lastSampleWeight = null
+        stableAnchorWeight = null
+        stableSinceMs = 0L
         stableCount = 0
 
         val settings = ScanSettings.Builder()
@@ -222,14 +231,17 @@ object TvOkokScaleBleManager {
                 null
             } ?: "Báscula OKOK (${deviceMac.takeLast(5)})"
 
+            val nowMs = System.currentTimeMillis()
             discoveredMap[deviceMac] = TvDiscoveredBleScale(
                 macAddress = deviceMac,
                 name = effectiveName,
                 rssi = result.rssi,
                 lastWeightKg = parsed.weightKg,
-                lastSeenMs = System.currentTimeMillis()
+                lastSeenMs = nowMs
             )
-            _discoveredScales.value = discoveredMap.values.sortedByDescending { it.rssi }
+            if (scanForPairingOnly) {
+                _discoveredScales.value = discoveredMap.values.sortedByDescending { it.rssi }
+            }
 
             val paired = _pairedScale.value
             val matchesPaired = paired == null ||
@@ -237,20 +249,27 @@ object TvOkokScaleBleManager {
                 (parsed.embeddedMac != null && paired.macAddress.equals(parsed.embeddedMac, ignoreCase = true))
 
             if (!scanForPairingOnly && matchesPaired) {
-                val prev = lastSampleWeight
-                if (prev != null && abs(parsed.weightKg - prev) <= 0.05) {
+                val anchor = stableAnchorWeight
+                if (anchor != null && abs(parsed.weightKg - anchor) <= STABLE_TOLERANCE_KG) {
                     stableCount += 1
                 } else {
+                    stableAnchorWeight = parsed.weightKg
+                    stableSinceMs = nowMs
                     stableCount = 1
                 }
-                lastSampleWeight = parsed.weightKg
-                val isStable = parsed.weightKg >= 0.5 && (stableCount >= 3 || parsed.statusByte == 0x01 && stableCount >= 2)
+                val elapsedStableMs = (nowMs - stableSinceMs).coerceAtLeast(0L)
+                val progress = (elapsedStableMs.toFloat() / STABLE_HOLD_MS.toFloat()).coerceIn(0f, 1f)
+                val isStable = parsed.weightKg >= 0.5 &&
+                    stableCount >= MIN_STABLE_SAMPLES &&
+                    elapsedStableMs >= STABLE_HOLD_MS
                 _liveReading.value = TvScaleLiveReading(
                     weightKg = parsed.weightKg,
                     isStable = isStable,
+                    stabilityProgress = if (isStable) 1f else progress,
+                    stableSamples = stableCount,
                     macAddress = deviceMac,
                     scaleName = paired?.name ?: effectiveName,
-                    timestampMs = System.currentTimeMillis()
+                    timestampMs = nowMs
                 )
             }
         }

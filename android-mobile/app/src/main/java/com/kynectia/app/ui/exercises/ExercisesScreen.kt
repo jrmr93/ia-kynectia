@@ -35,6 +35,7 @@ import com.kynectia.app.data.model.Exercise
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.theme.*
+import com.kynectia.app.ui.common.CatalogInfoController
 import com.kynectia.app.ui.common.KynectiaBrandLogo
 import com.kynectia.app.ui.common.SubscriptionPlanBadge
 import com.kynectia.app.ui.player.ExerciseVideoPlayer
@@ -316,11 +317,20 @@ fun ExerciseCard(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 exercise.primary_muscle_name?.let { muscle ->
-                    Text(
-                        text = "Músculo: $muscle",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = KynectiaLime
-                    )
+                    Surface(
+                        onClick = { CatalogInfoController.openMuscle(muscle, exercise.primary_muscle_group_id) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = KynectiaLime.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "Músculo: $muscle",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KynectiaLime,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -632,7 +642,10 @@ fun ExerciseDetailDialog(
                                 icon = Icons.Default.AccessibilityNew,
                                 accentColor = CianTech,
                                 label = "MÚSCULO PRINCIPAL",
-                                value = exercise.primary_muscle_name ?: "General"
+                                value = exercise.primary_muscle_name ?: "General",
+                                onClick = exercise.primary_muscle_name?.takeIf { it.isNotBlank() }?.let { mName ->
+                                    { CatalogInfoController.openMuscle(mName, exercise.primary_muscle_group_id) }
+                                }
                             )
                             ExerciseGridMetricPanel(
                                 modifier = Modifier.weight(1f),
@@ -653,13 +666,67 @@ fun ExerciseDetailDialog(
                                 label = "TIPO",
                                 value = typeLabel
                             )
-                            ExerciseGridMetricPanel(
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Default.FitnessCenter,
-                                accentColor = CalorieOrange,
-                                label = "IMPLEMENTOS",
-                                value = if (equipmentNames.isNotEmpty()) equipmentNames.joinToString(", ") else "Peso corporal"
-                            )
+                            Surface(
+                                modifier = Modifier.weight(1f).heightIn(min = 96.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                color = DarkSurface,
+                                border = BorderStroke(1.dp, if (equipmentNames.isNotEmpty()) CalorieOrange.copy(alpha = 0.45f) else DarkBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FitnessCenter,
+                                            contentDescription = null,
+                                            tint = CalorieOrange,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "IMPLEMENTOS",
+                                            fontFamily = Exo2,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = TextMuted,
+                                            letterSpacing = 0.6.sp
+                                        )
+                                    }
+                                    if (equipmentNames.isEmpty()) {
+                                        Text(
+                                            text = "Peso corporal",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            equipmentNames.forEach { eqName ->
+                                                val eqId = exercise.equipment.find { it.name.equals(eqName, ignoreCase = true) }?.id
+                                                Surface(
+                                                    onClick = { CatalogInfoController.openEquipment(eqName, eqId) },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = CalorieOrange.copy(alpha = 0.14f),
+                                                    border = BorderStroke(1.dp, CalorieOrange.copy(alpha = 0.45f))
+                                                ) {
+                                                    Text(
+                                                        text = eqName,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = TextPrimary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -696,10 +763,12 @@ fun ExerciseDetailDialog(
                                 }
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(secondaryMuscles) { mName ->
+                                        val mId = exercise.secondary_muscles.find { it.name.equals(mName, ignoreCase = true) }?.id
                                         Surface(
+                                            onClick = { CatalogInfoController.openMuscle(mName, mId) },
                                             shape = RoundedCornerShape(999.dp),
                                             color = DarkSurfaceVariant,
-                                            border = BorderStroke(1.dp, DarkBorder)
+                                            border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
                                         ) {
                                             Text(
                                                 text = mName,
@@ -881,13 +950,16 @@ private fun ExerciseGridMetricPanel(
     icon: ImageVector,
     accentColor: Color,
     label: String,
-    value: String
+    value: String,
+    onClick: (() -> Unit)? = null
 ) {
     Surface(
-        modifier = modifier.heightIn(min = 96.dp),
+        modifier = modifier
+            .heightIn(min = 96.dp)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         shape = RoundedCornerShape(16.dp),
         color = DarkSurface,
-        border = BorderStroke(1.dp, DarkBorder)
+        border = BorderStroke(1.dp, if (onClick != null) accentColor.copy(alpha = 0.45f) else DarkBorder)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

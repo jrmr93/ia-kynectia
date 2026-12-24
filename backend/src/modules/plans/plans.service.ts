@@ -1,46 +1,119 @@
-import { pool } from '../../database/pool';
+import { pool, withTransaction } from '../../database/pool';
 import { recordAuditLog } from '../../utils/logger';
 import { syncManager } from '../../utils/syncManager';
 
 export interface PlanFeaturesConfig {
+  // Contenido y guía de ejercicios
   allowVideoPlayback: boolean;
+  allowHdOfflineMedia: boolean;
   allowInstructions: boolean;
   allowSafetyRecommendations: boolean;
-  allowWorkoutHistory: boolean;
-  allowTvMonitor: boolean;
+  allowExerciseCatalogFilter: boolean;
+  // Rutinas y entrenamiento
   allowCustomRoutines: boolean;
+  allowCyclicRoutines: boolean;
+  allowProgressiveOverload: boolean;
+  allowRestTimerCustomization: boolean;
+  allowAiRoutineSuggestions: boolean;
+  // Progreso corporal y salud
+  allowWorkoutHistory: boolean;
+  allowBodyMeasurements: boolean;
+  allowBleScale: boolean;
+  allowProgressPhotos: boolean;
+  allowBodyProgressCharts: boolean;
+  allowNutritionModule: boolean;
+  // TV, música y experiencia
+  allowTvMonitor: boolean;
+  allowTvRemoteMapping: boolean;
+  allowMusicPlayer: boolean;
+  allowSpotifyIntegration: boolean;
+  allowCustomThemes: boolean;
+  allowAdFreeExperience: boolean;
+  allowPrioritySupport: boolean;
+  // Límites numéricos (null = ilimitado)
   maxCustomRoutines: number | null;
   maxWeeklyWorkouts: number | null;
+  maxBodyMeasurementsPerMonth: number | null;
+  maxProgressPhotosPerMonth: number | null;
+  maxTvDevices: number | null;
 }
 
 export const DEFAULT_PLAN_FEATURES: PlanFeaturesConfig = {
   allowVideoPlayback: true,
+  allowHdOfflineMedia: true,
   allowInstructions: true,
   allowSafetyRecommendations: true,
-  allowWorkoutHistory: true,
-  allowTvMonitor: true,
+  allowExerciseCatalogFilter: true,
   allowCustomRoutines: true,
+  allowCyclicRoutines: true,
+  allowProgressiveOverload: true,
+  allowRestTimerCustomization: true,
+  allowAiRoutineSuggestions: false,
+  allowWorkoutHistory: true,
+  allowBodyMeasurements: true,
+  allowBleScale: true,
+  allowProgressPhotos: true,
+  allowBodyProgressCharts: true,
+  allowNutritionModule: true,
+  allowTvMonitor: true,
+  allowTvRemoteMapping: true,
+  allowMusicPlayer: true,
+  allowSpotifyIntegration: false,
+  allowCustomThemes: true,
+  allowAdFreeExperience: true,
+  allowPrioritySupport: false,
   maxCustomRoutines: null,
   maxWeeklyWorkouts: null,
+  maxBodyMeasurementsPerMonth: null,
+  maxProgressPhotosPerMonth: null,
+  maxTvDevices: null,
 };
 
 export function normalizePlanFeaturesConfig(raw: any): PlanFeaturesConfig {
   const obj = raw && typeof raw === 'object' ? raw : {};
+  const toBool = (val: any, fallback: boolean): boolean =>
+    val !== undefined ? Boolean(val) : fallback;
   const toNullablePositiveInt = (val: any): number | null => {
     if (val === null || val === undefined || val === '') return null;
     const n = Number(val);
     if (!Number.isFinite(n) || n <= 0) return null;
     return Math.floor(n);
   };
+  const toNullableNonNegativeInt = (val: any): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.floor(n);
+  };
   return {
-    allowVideoPlayback: obj.allowVideoPlayback !== undefined ? Boolean(obj.allowVideoPlayback) : true,
-    allowInstructions: obj.allowInstructions !== undefined ? Boolean(obj.allowInstructions) : true,
-    allowSafetyRecommendations: obj.allowSafetyRecommendations !== undefined ? Boolean(obj.allowSafetyRecommendations) : true,
-    allowWorkoutHistory: obj.allowWorkoutHistory !== undefined ? Boolean(obj.allowWorkoutHistory) : true,
-    allowTvMonitor: obj.allowTvMonitor !== undefined ? Boolean(obj.allowTvMonitor) : true,
-    allowCustomRoutines: obj.allowCustomRoutines !== undefined ? Boolean(obj.allowCustomRoutines) : true,
+    allowVideoPlayback: toBool(obj.allowVideoPlayback, true),
+    allowHdOfflineMedia: toBool(obj.allowHdOfflineMedia, true),
+    allowInstructions: toBool(obj.allowInstructions, true),
+    allowSafetyRecommendations: toBool(obj.allowSafetyRecommendations, true),
+    allowExerciseCatalogFilter: toBool(obj.allowExerciseCatalogFilter, true),
+    allowCustomRoutines: toBool(obj.allowCustomRoutines, true),
+    allowCyclicRoutines: toBool(obj.allowCyclicRoutines, true),
+    allowProgressiveOverload: toBool(obj.allowProgressiveOverload, true),
+    allowRestTimerCustomization: toBool(obj.allowRestTimerCustomization, true),
+    allowAiRoutineSuggestions: toBool(obj.allowAiRoutineSuggestions, false),
+    allowWorkoutHistory: toBool(obj.allowWorkoutHistory, true),
+    allowBodyMeasurements: toBool(obj.allowBodyMeasurements, true),
+    allowBleScale: toBool(obj.allowBleScale, true),
+    allowProgressPhotos: toBool(obj.allowProgressPhotos, true),
+    allowBodyProgressCharts: toBool(obj.allowBodyProgressCharts, true),
+    allowNutritionModule: toBool(obj.allowNutritionModule, true),
+    allowTvMonitor: toBool(obj.allowTvMonitor, true),
+    allowTvRemoteMapping: toBool(obj.allowTvRemoteMapping, true),
+    allowMusicPlayer: toBool(obj.allowMusicPlayer, true),
+    allowSpotifyIntegration: toBool(obj.allowSpotifyIntegration, false),
+    allowCustomThemes: toBool(obj.allowCustomThemes, true),
+    allowAdFreeExperience: toBool(obj.allowAdFreeExperience, true),
+    allowPrioritySupport: toBool(obj.allowPrioritySupport, false),
     maxCustomRoutines: toNullablePositiveInt(obj.maxCustomRoutines),
     maxWeeklyWorkouts: toNullablePositiveInt(obj.maxWeeklyWorkouts),
+    maxBodyMeasurementsPerMonth: toNullableNonNegativeInt(obj.maxBodyMeasurementsPerMonth),
+    maxProgressPhotosPerMonth: toNullableNonNegativeInt(obj.maxProgressPhotosPerMonth),
+    maxTvDevices: toNullablePositiveInt(obj.maxTvDevices),
   };
 }
 
@@ -182,9 +255,9 @@ export class PlansService {
     const existing = await this.getById(id);
     const mergedFeatures = dto.featuresConfig
       ? normalizePlanFeaturesConfig({
-          ...normalizePlanFeaturesConfig(existing.features_config),
-          ...dto.featuresConfig,
-        })
+        ...normalizePlanFeaturesConfig(existing.features_config),
+        ...dto.featuresConfig,
+      })
       : null;
 
     const query = `
@@ -285,31 +358,96 @@ export class PlansService {
     return { message: 'Plan eliminado exitosamente (soft-delete).' };
   }
 
-  static async listSubscriptions(status?: string, page: number = 1, limit: number = 10) {
+  static async expireOverdueSubscriptions(userId?: number): Promise<number> {
+    const params: any[] = [];
+    let where = `status = 'active' AND end_date < NOW()`;
+    if (userId !== undefined) {
+      params.push(userId);
+      where += ` AND user_id = $1`;
+    }
+    const res = await pool.query(
+      `UPDATE user_subscriptions
+       SET status = 'expired', updated_at = NOW()
+       WHERE ${where}
+       RETURNING user_id;`,
+      params
+    );
+    if (res.rows.length > 0) {
+      const affectedUserIds = Array.from(new Set(res.rows.map((r: any) => Number(r.user_id))));
+      for (const uid of affectedUserIds) {
+        invalidateEntitlementsCache(uid);
+      }
+      syncManager.bumpUsers();
+    }
+    return res.rows.length;
+  }
+
+  static async listSubscriptions(options: {
+    status?: string;
+    search?: string;
+    dateField?: 'start_date' | 'end_date' | 'created_at';
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    limit?: number;
+  } = {}) {
+    // Asegurar que cualquier suscripción cuya fecha de vencimiento ya pasó quede marcada como expirada
+    await this.expireOverdueSubscriptions();
+
+    const page = Math.max(1, options.page || 1);
+    const limit = Math.min(200, Math.max(1, options.limit || 20));
     const offset = (page - 1) * limit;
-    const conditions: string[] = [];
+    const conditions: string[] = ['u.deleted_at IS NULL'];
     const params: any[] = [];
 
-    if (status) {
-      params.push(status);
+    if (options.status && options.status !== 'all') {
+      params.push(options.status);
       conditions.push(`s.status = $${params.length}`);
+    }
+
+    if (options.search && options.search.trim()) {
+      params.push(`%${options.search.trim().toLowerCase()}%`);
+      conditions.push(`(LOWER(u.full_name) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`);
+    }
+
+    const allowedDateFields: Record<string, string> = {
+      start_date: 's.start_date',
+      end_date: 's.end_date',
+      created_at: 's.created_at',
+    };
+    const dateCol = allowedDateFields[options.dateField || 'end_date'] || 's.end_date';
+
+    if (options.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(options.dateFrom.trim())) {
+      params.push(options.dateFrom.trim());
+      conditions.push(`(${dateCol} AT TIME ZONE 'America/Guayaquil')::date >= $${params.length}::date`);
+    }
+    if (options.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(options.dateTo.trim())) {
+      params.push(options.dateTo.trim());
+      conditions.push(`(${dateCol} AT TIME ZONE 'America/Guayaquil')::date <= $${params.length}::date`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-    const countQuery = `SELECT COUNT(*)::int as total FROM user_subscriptions s ${whereClause};`;
+    const countQuery = `
+      SELECT COUNT(*)::int as total
+      FROM user_subscriptions s
+      JOIN users u ON s.user_id = u.id
+      ${whereClause};
+    `;
     const { rows: countRows } = await pool.query(countQuery, params);
     const total = countRows[0].total;
 
     const query = `
       SELECT s.id, s.status, s.start_date, s.end_date, s.auto_renew, s.price_paid, s.currency, s.notes, s.created_at,
+             (s.end_date < NOW()) AS is_date_expired,
+             ((s.end_date AT TIME ZONE 'America/Guayaquil')::date - (NOW() AT TIME ZONE 'America/Guayaquil')::date) AS days_remaining,
              u.id as user_id, u.full_name as user_name, u.email as user_email,
              p.id as plan_id, p.name as plan_name, p.billing_cycle
       FROM user_subscriptions s
       JOIN users u ON s.user_id = u.id
       JOIN plans p ON s.plan_id = p.id
       ${whereClause}
-      ORDER BY s.created_at DESC
+      ORDER BY s.created_at DESC, s.id DESC
       LIMIT $${params.length + 1} OFFSET $${params.length + 2};
     `;
 
@@ -321,8 +459,122 @@ export class PlansService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  }
+
+  static async updateSubscription(
+    id: number,
+    dto: {
+      planId?: number;
+      startDate?: string;
+      endDate?: string;
+      status?: 'active' | 'expired' | 'canceled';
+      notes?: string | null;
+    },
+    adminId?: number,
+    adminEmail?: string
+  ) {
+    const existingRes = await pool.query(
+      `SELECT s.*, u.full_name as user_name, u.email as user_email
+       FROM user_subscriptions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1;`,
+      [id]
+    );
+    if (existingRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'Suscripción no encontrada.' };
+    }
+    const existing = existingRes.rows[0];
+
+    const nextStatus = dto.status || existing.status;
+    const nextPlanId = dto.planId ? Number(dto.planId) : existing.plan_id;
+    const nextStartDate = dto.startDate ? new Date(dto.startDate) : new Date(existing.start_date);
+    const nextEndDate = dto.endDate ? new Date(dto.endDate) : new Date(existing.end_date);
+
+    if (Number.isNaN(nextStartDate.getTime()) || Number.isNaN(nextEndDate.getTime())) {
+      throw { statusCode: 400, message: 'Las fechas de inicio o vencimiento no son válidas.' };
+    }
+    if (nextEndDate.getTime() <= nextStartDate.getTime()) {
+      throw { statusCode: 400, message: 'La fecha de vencimiento debe ser posterior a la fecha de inicio.' };
+    }
+    if (nextStatus === 'active' && nextEndDate.getTime() < Date.now()) {
+      throw {
+        statusCode: 400,
+        message: 'No puedes mantener la suscripción como Activa porque la fecha de vencimiento ya pasó. Ajusta la fecha de vencimiento o cambia el estado a Expirada.',
+      };
+    }
+
+    const planRes = await pool.query(
+      'SELECT id, name, price, currency FROM plans WHERE id = $1 AND deleted_at IS NULL;',
+      [nextPlanId]
+    );
+    if (planRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'El plan seleccionado no existe.' };
+    }
+    const plan = planRes.rows[0];
+
+    const updated = await withTransaction(async (client) => {
+      if (nextStatus === 'active') {
+        const dupRes = await client.query(
+          `SELECT s.id, p.name as plan_name
+           FROM user_subscriptions s
+           JOIN plans p ON p.id = s.plan_id
+           WHERE s.user_id = $1 AND s.status = 'active' AND s.id <> $2
+           LIMIT 1;`,
+          [existing.user_id, id]
+        );
+        if (dupRes.rows.length > 0) {
+          throw {
+            statusCode: 409,
+            message: `Esta cuenta ya tiene otro plan activo ("${dupRes.rows[0].plan_name}", suscripción #${dupRes.rows[0].id}). Expíralo o cancélalo antes de activar este.`,
+          };
+        }
+      }
+
+      const res = await client.query(
+        `UPDATE user_subscriptions
+         SET plan_id = $1,
+             start_date = $2,
+             end_date = $3,
+             status = $4,
+             notes = CASE WHEN $5::boolean THEN $6 ELSE notes END,
+             price_paid = CASE WHEN $1 <> plan_id THEN $7 ELSE price_paid END,
+             currency = CASE WHEN $1 <> plan_id THEN $8 ELSE currency END,
+             updated_at = NOW()
+         WHERE id = $9
+         RETURNING *;`,
+        [
+          nextPlanId,
+          nextStartDate.toISOString(),
+          nextEndDate.toISOString(),
+          nextStatus,
+          dto.notes !== undefined,
+          dto.notes?.trim() || null,
+          plan.price,
+          plan.currency || 'USD',
+          id,
+        ]
+      );
+      return res.rows[0];
+    });
+
+    await recordAuditLog({
+      adminId,
+      adminEmail,
+      action: 'UPDATE',
+      entityType: 'user_subscriptions',
+      entityId: id,
+      oldValues: existing,
+      newValues: updated,
+    });
+
+    invalidateEntitlementsCache(existing.user_id);
+    syncManager.bumpUsers();
+    return {
+      subscription: updated,
+      planName: plan.name,
     };
   }
 
@@ -341,21 +593,23 @@ export class PlansService {
       throw { statusCode: 404, message: 'Usuario no encontrado.' };
     }
 
-    // Marcar suscripciones activas anteriores como reemplazadas para que el usuario tenga una única suscripción activa clara
-    await pool.query(
-      `UPDATE user_subscriptions SET status = 'expired', updated_at = NOW() WHERE user_id = $1 AND status = 'active';`,
-      [userId]
-    );
-
     const daysDuration =
       plan.billing_cycle === 'annual' ? 365 : plan.billing_cycle === 'biannual' ? 180 : plan.billing_cycle === 'quarterly' ? 90 : 30;
 
-    const insertRes = await pool.query(
-      `INSERT INTO user_subscriptions (user_id, plan_id, status, start_date, end_date, auto_renew, price_paid, currency, notes)
-       VALUES ($1, $2, 'active', NOW(), NOW() + ($3 || ' days')::interval, FALSE, $4, $5, 'Asignado desde Panel Web Admin')
-       RETURNING *;`,
-      [userId, planId, String(daysDuration), plan.price, plan.currency || 'USD']
-    );
+    // Transacción atómica: expira cualquier suscripción activa previa antes de crear la nueva
+    const createdSub = await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE user_subscriptions SET status = 'expired', updated_at = NOW() WHERE user_id = $1 AND status = 'active';`,
+        [userId]
+      );
+      const insertRes = await client.query(
+        `INSERT INTO user_subscriptions (user_id, plan_id, status, start_date, end_date, auto_renew, price_paid, currency, notes)
+         VALUES ($1, $2, 'active', NOW(), NOW() + ($3 || ' days')::interval, FALSE, $4, $5, 'Asignado desde Panel Web Admin')
+         RETURNING *;`,
+        [userId, planId, String(daysDuration), plan.price, plan.currency || 'USD']
+      );
+      return insertRes.rows[0];
+    });
 
     await recordAuditLog({
       adminId,
@@ -366,9 +620,10 @@ export class PlansService {
       newValues: { userId, planId, planName: plan.name },
     });
 
+    invalidateEntitlementsCache(userId);
     syncManager.bumpUsers();
     return {
-      subscription: insertRes.rows[0],
+      subscription: createdSub,
       planName: plan.name,
     };
   }
@@ -380,12 +635,20 @@ export class PlansService {
       return cached.data;
     }
 
-    // 1. Buscar la suscripción activa más reciente del usuario
+    // 1. Auto-expirar suscripciones vencidas de este usuario antes de consultar permisos
+    await this.expireOverdueSubscriptions(userId);
+
+    // 2. Buscar la suscripción activa y vigente por fecha (inicio <= ahora <= fin)
     const subRes = await pool.query(
-      `SELECT p.id as plan_id, p.name as plan_name, p.billing_cycle, p.features_config
+      `SELECT p.id as plan_id, p.name as plan_name, p.billing_cycle, p.features_config,
+              s.start_date, s.end_date
        FROM user_subscriptions s
        JOIN plans p ON s.plan_id = p.id
-       WHERE s.user_id = $1 AND s.status = 'active' AND p.deleted_at IS NULL
+       WHERE s.user_id = $1
+         AND s.status = 'active'
+         AND s.start_date <= NOW()
+         AND s.end_date >= NOW()
+         AND p.deleted_at IS NULL
        ORDER BY s.created_at DESC, s.id DESC
        LIMIT 1;`,
       [userId]
@@ -430,9 +693,12 @@ export class PlansService {
         weeklyWorkoutsUsed,
       },
     };
+    const subEndMs = planRow?.end_date ? new Date(planRow.end_date).getTime() : NaN;
+    const defaultTtl = Date.now() + ENTITLEMENTS_CACHE_TTL_MS;
+    const cacheExpiresAt = Number.isFinite(subEndMs) ? Math.min(defaultTtl, subEndMs) : defaultTtl;
     entitlementsCache.set(userId, {
       data: result,
-      expiresAt: Date.now() + ENTITLEMENTS_CACHE_TTL_MS,
+      expiresAt: Math.max(Date.now(), cacheExpiresAt),
       usersVersion: currentUsersVersion,
     });
     return result;

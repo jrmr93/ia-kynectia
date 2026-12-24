@@ -170,12 +170,15 @@ fun TvRoutinesBrowserDialog(
 
     val isMyFilterList = selectedCategory.equals("Mis Rutinas", ignoreCase = true)
 
+    var selectedDetailExercise by remember { mutableStateOf<com.kynectia.tv.data.Exercise?>(null) }
+
     TvOrientedDialog(
         onDismissRequest = {
-            if (reorderingRoutineId != null) {
-                onStopReorderRoutine()
-            } else {
-                onClose()
+            when {
+                selectedDetailExercise != null -> selectedDetailExercise = null
+                openedDetailRoutine != null -> openedDetailRoutine = null
+                reorderingRoutineId != null -> onStopReorderRoutine()
+                else -> onClose()
             }
         }
     ) {
@@ -187,6 +190,29 @@ fun TvRoutinesBrowserDialog(
             color = DarkBackground,
             border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.45f))
         ) {
+            val currentRoutine = openedDetailRoutine
+            if (currentRoutine != null) {
+                TvRoutineDetailSubmenuModal(
+                    routine = currentRoutine,
+                    isInMyFilter = isMyFilterList,
+                    hasNestedModalOpen = hasNestedModalOpen,
+                    selectedDetailExercise = selectedDetailExercise,
+                    onSelectDetailExercise = { selectedDetailExercise = it },
+                    onStartRoutine = {
+                        selectedDetailExercise = null
+                        openedDetailRoutine = null
+                        onClose()
+                        onStartRoutine(currentRoutine)
+                    },
+                    onToggleMyRoutine = { onToggleMyRoutine(currentRoutine.id) },
+                    onMoveMyRoutine = { delta -> onMoveMyRoutine(currentRoutine.id, delta) },
+                    onEditMyRoutine = { onEditMyRoutine(currentRoutine) },
+                    onDismiss = {
+                        selectedDetailExercise = null
+                        openedDetailRoutine = null
+                    }
+                )
+            } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -443,26 +469,8 @@ fun TvRoutinesBrowserDialog(
                     }
                 }
             }
+            }
         }
-    }
-
-    // SUB-MODAL ANIDADO: DETALLE COMPLETO Y ACCIONES DE LA RUTINA SELECCIONADA
-    if (openedDetailRoutine != null) {
-        val currentRoutine = openedDetailRoutine!!
-        TvRoutineDetailSubmenuModal(
-            routine = currentRoutine,
-            isInMyFilter = isMyFilterList,
-            hasNestedModalOpen = hasNestedModalOpen,
-            onStartRoutine = {
-                openedDetailRoutine = null
-                onClose()
-                onStartRoutine(currentRoutine)
-            },
-            onToggleMyRoutine = { onToggleMyRoutine(currentRoutine.id) },
-            onMoveMyRoutine = { delta -> onMoveMyRoutine(currentRoutine.id, delta) },
-            onEditMyRoutine = { onEditMyRoutine(currentRoutine) },
-            onDismiss = { openedDetailRoutine = null }
-        )
     }
 }
 
@@ -471,6 +479,8 @@ private fun TvRoutineDetailSubmenuModal(
     routine: WorkoutRoutine,
     isInMyFilter: Boolean,
     hasNestedModalOpen: Boolean,
+    selectedDetailExercise: com.kynectia.tv.data.Exercise?,
+    onSelectDetailExercise: (com.kynectia.tv.data.Exercise?) -> Unit,
     onStartRoutine: () -> Unit,
     onToggleMyRoutine: () -> Unit,
     onMoveMyRoutine: (Int) -> Unit,
@@ -491,8 +501,8 @@ private fun TvRoutineDetailSubmenuModal(
     val exerciseRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(routine.id, hasNestedModalOpen) {
-        if (!hasNestedModalOpen) {
+    LaunchedEffect(routine.id, hasNestedModalOpen, selectedDetailExercise) {
+        if (!hasNestedModalOpen && selectedDetailExercise == null) {
             delay(110)
             startFocus.safeRequestFocus()
         }
@@ -516,17 +526,19 @@ private fun TvRoutineDetailSubmenuModal(
         TvApiClient.resolveMediaUrl(routine.cover_image_url)
     }
 
-    TvOrientedDialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(if (isVertical) 0.94f else 0.84f)
-                .fillMaxHeight(if (isVertical) 0.90f else 0.90f)
-                .widthIn(max = 900.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = DarkSurface,
-            border = BorderStroke(1.8.dp, CianTech)
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+    val activeDetail = selectedDetailExercise
+    if (activeDetail != null) {
+        val subFeatures = com.kynectia.tv.data.TvTrainingRepository.userSubscription.collectAsState().value.features
+        TvExerciseFullDetailPane(
+            exercise = activeDetail,
+            allowVideo = subFeatures.allowVideoPlayback,
+            allowInstructions = subFeatures.allowInstructions,
+            allowSafety = subFeatures.allowSafetyRecommendations,
+            isVertical = isVertical,
+            onBack = { onSelectDetailExercise(null) }
+        )
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
                 // PORTADA SUPERIOR CON DEGRADADO
                 Box(
                     modifier = Modifier
@@ -821,7 +833,38 @@ private fun TvRoutineDetailSubmenuModal(
                                         )
                                         .onFocusChanged { exFocused = it.isFocused }
                                         .focusable()
-                                        .clickable { }
+                                        .clickable {
+                                            scope.launch {
+                                                val fallback = com.kynectia.tv.data.Exercise(
+                                                    id = ex.exercise_id,
+                                                    name = ex.exercise_name ?: "Ejercicio",
+                                                    name_en = ex.exercise_name_en,
+                                                    description = ex.specific_instructions,
+                                                    execution_instructions = ex.execution_instructions,
+                                                    difficulty_level = ex.difficulty_level ?: "intermediate",
+                                                    exercise_type = ex.exercise_type ?: "strength",
+                                                    demo_image_url = ex.demo_image_url,
+                                                    demo_video_url = ex.demo_video_url,
+                                                    safety_recommendations = ex.safety_recommendations,
+                                                    equipment_names = ex.equipment_names
+                                                )
+                                                val cached = com.kynectia.tv.data.TvOfflineCacheStorage.getCachedExercises()
+                                                var match = cached?.find { it.id == ex.exercise_id }
+                                                    ?: cached?.find { it.name.equals(ex.exercise_name ?: "", ignoreCase = true) }
+                                                if (match == null) {
+                                                    try {
+                                                        val remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            TvApiClient.getService().getExercises(limit = 300).data.orEmpty()
+                                                        }
+                                                        if (remote.isNotEmpty()) {
+                                                            match = remote.find { it.id == ex.exercise_id }
+                                                                ?: remote.find { it.name.equals(ex.exercise_name ?: "", ignoreCase = true) }
+                                                        }
+                                                    } catch (_: Exception) {}
+                                                }
+                                                onSelectDetailExercise(match ?: fallback)
+                                            }
+                                        }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -928,7 +971,6 @@ private fun TvRoutineDetailSubmenuModal(
                 }
             }
         }
-    }
 }
 
 @Composable

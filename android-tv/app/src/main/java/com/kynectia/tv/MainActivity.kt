@@ -55,6 +55,8 @@ import com.kynectia.tv.ui.summary.TvSummaryScreen
 import com.kynectia.tv.ui.workout.TvLiveWorkoutScreen
 import com.kynectia.tv.ui.common.LocalTvModalController
 import com.kynectia.tv.ui.common.LocalTvOrientation
+import com.kynectia.tv.ui.common.TvAdOverlayHost
+import com.kynectia.tv.ui.common.TvCatalogInfoHost
 import com.kynectia.tv.ui.common.TvModalOverlayController
 import com.kynectia.tv.ui.common.TvModalOverlayHost
 import com.kynectia.tv.ui.common.TvMouseCursorOverlay
@@ -408,6 +410,15 @@ class MainActivity : ComponentActivity() {
 
                         // MODALES Y PANELES ORIENTADOS (Historial, Música, Instrucciones, Confirmaciones)
                         TvModalOverlayHost(controller = modalOverlayController)
+
+                        // MODAL DE INFORMACIÓN DE GRUPO MUSCULAR / IMPLEMENTO (siempre encima de cualquier modal)
+                        TvCatalogInfoHost()
+
+                        // MODAL DE PUBLICIDAD (solo para planes que muestran publicidad)
+                        TvAdOverlayHost(
+                            uiState = uiState,
+                            isUserDeactivated = isUserDeactivated
+                        )
 
                         // HUD FLOTANTE DE VOLUMEN SPOTIFY CONNECT (al pulsar Vol+/Vol- en el control de la TV)
                         val spotifyVolHud by TvMusicControlManager.volumeHudState.collectAsState()

@@ -980,6 +980,15 @@ export class WorkoutsService {
   }
 
   static async setCyclicRoutinesSetting(userId: number, enabled: boolean) {
+    if (enabled) {
+      const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+      if (!entitlements.features.allowCyclicRoutines) {
+        throw {
+          statusCode: 403,
+          message: `Tu plan "${entitlements.planName}" no incluye rutinas cíclicas automáticas. Actualiza tu plan para activarlas.`,
+        };
+      }
+    }
     await pool.query(
       'UPDATE users SET cyclic_routines_enabled = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL;',
       [enabled, userId]
@@ -999,6 +1008,115 @@ export class WorkoutsService {
       throw { statusCode: 404, message: 'Sesión no encontrada o no tienes permisos para eliminarla.' };
     }
     return rows[0];
+  }
+
+  static async bulkDeleteSessionsAdmin(
+    options: {
+      ids?: number[];
+      deleteAllFiltered?: boolean;
+      filters?: {
+        userId?: number;
+        status?: string;
+        source?: string;
+        search?: string;
+        date?: string;
+        month?: string;
+      };
+    },
+    adminId?: number,
+    adminEmail?: string
+  ) {
+    let deletedRows: { id: number; user_id: number }[] = [];
+
+    if (options.deleteAllFiltered) {
+      const f = options.filters || {};
+      const conditions: string[] = ['1=1'];
+      const params: any[] = [];
+
+      if (f.userId) {
+        params.push(Number(f.userId));
+        conditions.push(`ws.user_id = $${params.length}`);
+      }
+      if (f.status && f.status !== 'all') {
+        params.push(f.status);
+        conditions.push(`ws.status = $${params.length}`);
+      }
+      if (f.source && f.source !== 'all') {
+        params.push(f.source);
+        conditions.push(`ws.source = $${params.length}`);
+      }
+      if (f.search && f.search.trim()) {
+        params.push(`%${f.search.trim().toLowerCase()}%`);
+        conditions.push(
+          `(LOWER(ws.routine_name) LIKE $${params.length} OR LOWER(u.full_name) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`
+        );
+      }
+      if (f.date && /^\d{4}-\d{2}-\d{2}$/.test(f.date.trim())) {
+        params.push(f.date.trim());
+        conditions.push(
+          `to_char(COALESCE(ws.started_at, ws.ended_at, ws.created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') = $${params.length}`
+        );
+      } else if (f.month && /^\d{4}-\d{2}$/.test(f.month.trim())) {
+        params.push(f.month.trim());
+        conditions.push(
+          `to_char(COALESCE(ws.started_at, ws.ended_at, ws.created_at) AT TIME ZONE 'America/Guayaquil', 'YYYY-MM') = $${params.length}`
+        );
+      }
+
+      const whereClause = `WHERE ${conditions.join(' AND ')}`;
+      const query = `
+        DELETE FROM workout_sessions target
+        USING (
+          SELECT ws.id
+          FROM workout_sessions ws
+          LEFT JOIN users u ON u.id = ws.user_id
+          ${whereClause}
+        ) matched
+        WHERE target.id = matched.id
+        RETURNING target.id, target.user_id;
+      `;
+      const { rows } = await pool.query(query, params);
+      deletedRows = rows;
+    } else {
+      const cleanIds = Array.from(
+        new Set(
+          (options.ids || [])
+            .map((x) => Number(x))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      );
+      if (cleanIds.length === 0) {
+        throw { statusCode: 400, message: 'Debes seleccionar al menos una sesión para eliminar.' };
+      }
+      const { rows } = await pool.query(
+        `DELETE FROM workout_sessions WHERE id = ANY($1::int[]) RETURNING id, user_id;`,
+        [cleanIds]
+      );
+      deletedRows = rows;
+    }
+
+    const affectedUsers = Array.from(new Set(deletedRows.map((r) => r.user_id).filter(Boolean)));
+    for (const uid of affectedUsers) {
+      try {
+        const remaining = await this.getActiveSession(uid);
+        TvService.broadcastActiveSessionChange(uid, remaining.session || null, !remaining.hasActiveSession);
+      } catch (_e) {}
+    }
+
+    await recordAuditLog({
+      adminId,
+      adminEmail,
+      action: 'DELETE',
+      entityType: 'workout_sessions',
+      entityId: options.deleteAllFiltered ? 'ALL_FILTERED' : deletedRows.map((r) => r.id).slice(0, 50).join(','),
+      newValues: {
+        deletedCount: deletedRows.length,
+        deleteAllFiltered: Boolean(options.deleteAllFiltered),
+        filters: options.filters || null,
+      },
+    });
+
+    return { deletedCount: deletedRows.length };
   }
 
   static async cancelSession(userId: number, sessionId?: number) {
@@ -1163,6 +1281,7 @@ export class WorkoutsService {
     limit?: number;
     userId?: number;
     status?: string;
+    source?: string;
     search?: string;
     date?: string;
     month?: string;
@@ -1182,6 +1301,11 @@ export class WorkoutsService {
     if (options.status) {
       params.push(options.status);
       conditions.push(`ws.status = $${params.length}`);
+    }
+
+    if ((options as any).source && (options as any).source !== 'all') {
+      params.push((options as any).source);
+      conditions.push(`ws.source = $${params.length}`);
     }
 
     if (options.search) {

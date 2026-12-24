@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   Clock,
   Activity,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 
 const GOAL_LABELS: Record<string, string> = {
@@ -119,6 +121,19 @@ export const UsersView: React.FC = () => {
   const [editingUser, setEditingUser] = useState<Partial<User> | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<User | null>(null);
+  const [resetUser, setResetUser] = useState<User | null>(null);
+  const [resetPreviewCounts, setResetPreviewCounts] = useState<{
+    workout_sessions: number;
+    workout_sets: number;
+    my_routines: number;
+    owned_routines: number;
+    body_measurements: number;
+    progress_photo_entries: number;
+    spotify_tokens: number;
+    subscriptions: number;
+  } | null>(null);
+  const [resetLoadingPreview, setResetLoadingPreview] = useState(false);
+  const [resetSubscriptions, setResetSubscriptions] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
   // Form State
@@ -293,6 +308,46 @@ export const UsersView: React.FC = () => {
       fetchUsers();
     } catch (err: any) {
       showToast('error', err.message || 'Error al eliminar usuario.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleOpenReset = async (user: User) => {
+    setResetUser(user);
+    setResetSubscriptions(false);
+    setResetPreviewCounts(null);
+    setResetLoadingPreview(true);
+    try {
+      const res = await apiRequest<{ counts: any }>(`/users/${user.id}/reset-preview`);
+      if (res?.data?.counts) {
+        setResetPreviewCounts(res.data.counts);
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo obtener el resumen de datos del usuario.');
+    } finally {
+      setResetLoadingPreview(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (!resetUser) return;
+    setActionLoading(true);
+    try {
+      const res = await apiRequest<any>(`/users/${resetUser.id}/reset`, {
+        method: 'POST',
+        body: { resetSubscriptions },
+      });
+      const d = res?.data || {};
+      const detail = `${d.deletedWorkoutSessions || 0} sesiones, ${d.deletedBodyMeasurements || 0} mediciones, ${(d.deletedMyRoutines || 0) + (d.deletedOwnedRoutines || 0)} rutinas`;
+      showToast('success', `${res?.message || 'Datos restablecidos.'} (${detail})`);
+      if (detailUser?.id === resetUser.id) {
+        setDetailUser(null);
+      }
+      setResetUser(null);
+      fetchUsers();
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al resetear los datos del usuario.');
     } finally {
       setActionLoading(false);
     }
@@ -536,6 +591,14 @@ export const UsersView: React.FC = () => {
                         style={{ color: u.is_active ? '#f59e0b' : '#10b981' }}
                       >
                         <Power size={14} />
+                      </button>
+                      <button
+                        onClick={() => handleOpenReset(u)}
+                        className="btn btn-secondary btn-sm"
+                        title="Resetear datos del usuario (como cuenta nueva)"
+                        style={{ color: '#f59e0b' }}
+                      >
+                        <RotateCcw size={14} />
                       </button>
                       <button
                         onClick={() => setDeleteConfirmUser(u)}
@@ -1057,6 +1120,109 @@ export const UsersView: React.FC = () => {
                 El usuario no posee suscripciones registradas actualmente.
               </p>
             )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '18px', paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)', gap: '6px' }}
+                onClick={() => handleOpenReset(detailUser)}
+              >
+                <RotateCcw size={14} />
+                Resetear datos del usuario
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailUser(null)}>
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Diálogo Reset Total de Datos de Usuario */}
+      <Modal
+        isOpen={resetUser !== null}
+        onClose={() => !actionLoading && setResetUser(null)}
+        title={`Resetear cuenta: ${resetUser?.full_name || ''}`}
+        size="normal"
+      >
+        {resetUser && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', padding: '12px 14px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+              <AlertTriangle size={22} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                Esto borrará <strong>toda la información de progreso y configuración</strong> de{' '}
+                <strong>{resetUser.full_name}</strong> ({resetUser.email}) para que vuelva a iniciar desde cero (como usuario nuevo).
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Se conserva su cuenta de acceso (correo, nombre, tipo de usuario, estado activo y vínculo Google/manual).
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)' }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-cyan)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                Información que se eliminará:
+              </div>
+              {resetLoadingPreview ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <RefreshCw size={14} className="spin-animation" /> Calculando registros actuales...
+                </div>
+              ) : (
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <li>Entrenamientos e historial: <strong>{resetPreviewCounts?.workout_sessions ?? 0} sesiones</strong> ({resetPreviewCounts?.workout_sets ?? 0} series)</li>
+                  <li>Rutinas del usuario: <strong>{resetPreviewCounts?.my_routines ?? 0} en Mis Rutinas</strong> + <strong>{resetPreviewCounts?.owned_routines ?? 0} rutinas propias</strong></li>
+                  <li>Peso, medidas corporales y fotos: <strong>{resetPreviewCounts?.body_measurements ?? 0} registros</strong> ({resetPreviewCounts?.progress_photo_entries ?? 0} con fotos)</li>
+                  <li>Báscula Bluetooth vinculada, preferencias de tema y rutinas cíclicas</li>
+                  <li>Vinculación de Spotify ({resetPreviewCounts?.spotify_tokens ?? 0} token(s))</li>
+                  <li>Ficha física, objetivos, notas de salud/lesiones y estado de onboarding (vuelve a pendiente)</li>
+                </ul>
+              )}
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: resetSubscriptions ? 'rgba(239, 68, 68, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                border: resetSubscriptions ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid var(--border-subtle)',
+                cursor: 'pointer',
+                fontSize: '0.83rem',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={resetSubscriptions}
+                onChange={(e) => setResetSubscriptions(e.target.checked)}
+                style={{ width: '16px', height: '16px', accentColor: '#EF4444', cursor: 'pointer' }}
+              />
+              <span>
+                También borrar suscripciones asignadas ({resetPreviewCounts?.subscriptions ?? 0} registro(s), volverá al plan gratuito)
+              </span>
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setResetUser(null)}
+                disabled={actionLoading}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleConfirmReset}
+                disabled={actionLoading}
+                style={{ background: '#f59e0b', color: '#0b1120', border: 'none', fontWeight: 700, gap: '6px' }}
+              >
+                <RotateCcw size={15} />
+                {actionLoading ? 'Reseteando...' : 'Sí, resetear usuario'}
+              </button>
+            </div>
           </div>
         )}
       </Modal>
