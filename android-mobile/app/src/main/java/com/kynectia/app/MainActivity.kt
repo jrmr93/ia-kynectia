@@ -1,7 +1,9 @@
 package com.kynectia.app
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
+import com.kynectia.app.notifications.KynectiaNotificationHelper
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -55,6 +57,8 @@ class MainActivity : ComponentActivity() {
         ThemeManager.init(applicationContext)
         TvCastManager.initialize(applicationContext)
         MusicControlManager.init(applicationContext)
+        KynectiaNotificationHelper.ensureChannels(applicationContext)
+        KynectiaNotificationHelper.handleLaunchIntent(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -76,6 +80,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        KynectiaNotificationHelper.handleLaunchIntent(intent)
     }
 
     override fun onUserLeaveHint() {

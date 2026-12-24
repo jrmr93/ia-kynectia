@@ -229,5 +229,23 @@ interface KynectiaApiService {
 
     @POST("ads/{id}/click")
     suspend fun recordAdClick(@Path("id") id: Int): ApiResponse<JsonElement?>
+
+    @POST("notifications/token")
+    suspend fun registerFcmToken(@Body body: RegisterFcmTokenRequest): ApiResponse<JsonElement?>
+
+    @DELETE("notifications/token")
+    suspend fun removeFcmToken(@Query("token") token: String? = null): ApiResponse<JsonElement?>
+
+    @GET("notifications/preferences")
+    suspend fun getNotificationPreferences(): ApiResponse<NotificationPreferencesDto>
+
+    @PUT("notifications/preferences")
+    suspend fun updateNotificationPreferences(@Body body: NotificationPreferencesDto): ApiResponse<NotificationPreferencesDto>
+
+    @GET("notifications/inbox")
+    suspend fun getNotificationInbox(@Query("limit") limit: Int = 30): ApiResponse<NotificationInboxResponse>
+
+    @POST("notifications/read")
+    suspend fun markNotificationsRead(@Body body: MarkNotificationsReadRequest): ApiResponse<JsonElement?>
 }
 

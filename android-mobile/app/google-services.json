@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "213433016541",
+    "project_id": "kynectia-57d98",
+    "storage_bucket": "kynectia-57d98.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213433016541:android:3d6319bf3a265bdfecbb34",
+        "android_client_info": {
+          "package_name": "com.kynectia.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDaAPW0U2E3WECfWdzqBshFeCRvUHFbUH0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

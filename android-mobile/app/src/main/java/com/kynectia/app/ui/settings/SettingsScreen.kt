@@ -19,7 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kynectia.app.data.api.ApiClient
 import com.kynectia.app.data.api.SessionManager
+import com.kynectia.app.data.model.NotificationPreferencesDto
+import com.kynectia.app.notifications.KynectiaNotificationHelper
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
 import com.kynectia.app.music.MusicControlManager
@@ -466,6 +469,98 @@ fun SettingsScreen(
                 }
             }
 
+            // Tarjeta de Preferencias de Notificaciones Push (FCM)
+            var notifPrefs by remember { mutableStateOf(NotificationPreferencesDto()) }
+            LaunchedEffect(Unit) {
+                try {
+                    val res = withContext(Dispatchers.IO) {
+                        ApiClient.getService(context).getNotificationPreferences()
+                    }
+                    if (res.success && res.data != null) {
+                        notifPrefs = res.data
+                    }
+                } catch (_: Exception) {}
+            }
+            val saveNotifPrefs: (NotificationPreferencesDto) -> Unit = { updated ->
+                notifPrefs = updated
+                coroutineScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            ApiClient.getService(context).updateNotificationPreferences(updated)
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, DarkBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = CianTech,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Notificaciones Push",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Elige qué avisos deseas recibir en tu celular.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = DarkBorder)
+                    listOf(
+                        Triple("Nuevas rutinas", "Cuando se publique un nuevo programa", notifPrefs.new_routines) to { v: Boolean -> saveNotifPrefs(notifPrefs.copy(new_routines = v)) },
+                        Triple("Nuevos ejercicios", "Actualizaciones del catálogo técnico", notifPrefs.new_exercises) to { v: Boolean -> saveNotifPrefs(notifPrefs.copy(new_exercises = v)) },
+                        Triple("Promociones y ofertas", "Descuentos y novedades comerciales", notifPrefs.promotions) to { v: Boolean -> saveNotifPrefs(notifPrefs.copy(promotions = v)) },
+                        Triple("Avisos de tu plan", "Vencimientos, renovaciones y cambios", notifPrefs.plan_alerts) to { v: Boolean -> saveNotifPrefs(notifPrefs.copy(plan_alerts = v)) }
+                    ).forEach { (meta, onToggle) ->
+                        val (label, desc, checked) = meta
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(desc, color = TextSecondary, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = checked,
+                                onCheckedChange = onToggle,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Blanco,
+                                    checkedTrackColor = CianTech,
+                                    uncheckedThumbColor = TextSecondary,
+                                    uncheckedTrackColor = DarkSurfaceVariant
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             // Tarjeta de Rutinas Cíclicas
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -720,6 +815,7 @@ fun SettingsScreen(
                 onClick = {
                     coroutineScope.launch {
                         repository.logoutMobileAndTv(context)
+                        KynectiaNotificationHelper.unregisterCurrentToken(context)
                         onLogout()
                     }
                 },

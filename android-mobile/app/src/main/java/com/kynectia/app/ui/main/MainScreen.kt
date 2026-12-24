@@ -1,5 +1,14 @@
 package com.kynectia.app.ui.main
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.kynectia.app.notifications.KynectiaNotificationHelper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +72,67 @@ fun MainScreen(
     val repository = remember { TrainingRepository(context) }
     val workoutsViewModel = remember { WorkoutsViewModel(repository) }
     val exercisesViewModel = remember { ExercisesViewModel(repository) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            KynectiaNotificationHelper.registerCurrentToken(context)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        KynectiaNotificationHelper.ensureChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                KynectiaNotificationHelper.registerCurrentToken(context)
+            } else {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            KynectiaNotificationHelper.registerCurrentToken(context)
+        }
+    }
+
+    val pendingDeepLink by KynectiaNotificationHelper.pendingDeepLink.collectAsState()
+    LaunchedEffect(pendingDeepLink) {
+        val (actionType, actionTarget) = KynectiaNotificationHelper.consumeDeepLink() ?: return@LaunchedEffect
+        when (actionType) {
+            "routine" -> {
+                val rid = actionTarget.toIntOrNull()
+                if (rid != null && rid > 0) {
+                    onItemClick(Player(rid))
+                } else {
+                    selectedTab = MainTab.WORKOUTS
+                }
+            }
+            "exercise", "exercises" -> selectedTab = MainTab.EXERCISES
+            "workouts" -> selectedTab = MainTab.WORKOUTS
+            "progress" -> {
+                if (subscription.features.allowBodyMeasurements) {
+                    selectedTab = MainTab.PROGRESS
+                } else {
+                    lockedTabNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de peso y medidas corporales."
+                }
+            }
+            "settings" -> selectedTab = MainTab.SETTINGS
+            "url" -> {
+                if (actionTarget.isNotBlank()) {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(actionTarget)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
 
     if (!lockedTabNotice.isNullOrBlank()) {
         AlertDialog(

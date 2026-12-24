@@ -9,6 +9,7 @@ import {
   History,
   CreditCard,
   Megaphone,
+  Bell,
   ShieldAlert,
   Sparkles,
   Wifi,
@@ -25,6 +26,7 @@ export type NavigationTab =
   | 'sessions'
   | 'plans'
   | 'ads'
+  | 'notifications'
   | 'ai'
   | 'connection'
   | 'audit';
@@ -45,6 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
     { id: 'sessions' as NavigationTab, label: 'Historial Entrenamientos', icon: History },
     { id: 'plans' as NavigationTab, label: 'Planes y Precios', icon: CreditCard },
     { id: 'ads' as NavigationTab, label: 'Publicidad', icon: Megaphone },
+    { id: 'notifications' as NavigationTab, label: 'Notificaciones', icon: Bell },
     { id: 'ai' as NavigationTab, label: 'IA', icon: Sparkles },
     { id: 'connection' as NavigationTab, label: 'Conexión Apps', icon: Wifi },
     { id: 'audit' as NavigationTab, label: 'Auditoría', icon: ShieldAlert },

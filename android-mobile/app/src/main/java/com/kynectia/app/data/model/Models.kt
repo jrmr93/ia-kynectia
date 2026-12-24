@@ -722,5 +722,45 @@ data class ActiveAdsResponse(
     val ads: List<AdItem> = emptyList()
 )
 
+@Serializable
+data class RegisterFcmTokenRequest(
+    val token: String,
+    val platform: String = "mobile",
+    val deviceName: String? = null,
+    val appVersion: String? = null
+)
+
+@Serializable
+data class NotificationPreferencesDto(
+    val new_routines: Boolean = true,
+    val new_exercises: Boolean = true,
+    val promotions: Boolean = true,
+    val plan_alerts: Boolean = true
+)
+
+@Serializable
+data class NotificationInboxItem(
+    val id: Int,
+    val title: String,
+    val body: String,
+    val image_url: String? = null,
+    val category: String = "announcement",
+    val action_type: String = "none",
+    val action_target: String? = null,
+    val sent_at: String = "",
+    val is_read: Boolean = false
+)
+
+@Serializable
+data class NotificationInboxResponse(
+    val items: List<NotificationInboxItem> = emptyList(),
+    val unreadCount: Int = 0
+)
+
+@Serializable
+data class MarkNotificationsReadRequest(
+    val ids: List<Int>
+)
+
 
 

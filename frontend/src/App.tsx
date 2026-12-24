@@ -18,6 +18,7 @@ const WorkoutsView = React.lazy(() => import('./views/WorkoutsView').then((m) =>
 const WorkoutSessionsView = React.lazy(() => import('./views/WorkoutSessionsView').then((m) => ({ default: m.WorkoutSessionsView })));
 const PlansView = React.lazy(() => import('./views/PlansView').then((m) => ({ default: m.PlansView })));
 const AdsView = React.lazy(() => import('./views/AdsView').then((m) => ({ default: m.AdsView })));
+const NotificationsView = React.lazy(() => import('./views/NotificationsView').then((m) => ({ default: m.NotificationsView })));
 const AiSettingsView = React.lazy(() => import('./views/AiSettingsView').then((m) => ({ default: m.AiSettingsView })));
 const AppConnectionView = React.lazy(() => import('./views/AppConnectionView').then((m) => ({ default: m.AppConnectionView })));
 const AuditView = React.lazy(() => import('./views/AuditView').then((m) => ({ default: m.AuditView })));
@@ -87,6 +88,8 @@ const AdminLayout: React.FC = () => {
         return { title: 'Planes y Precios', subtitle: 'Estrategia comercial, tarifas y consulta de suscripciones activas' };
       case 'ads':
         return { title: 'Gestión de Publicidad', subtitle: 'Campañas promocionales, banners dinámicos y métricas de clics' };
+      case 'notifications':
+        return { title: 'Notificaciones Push (Móvil)', subtitle: 'Envío de avisos, nuevas rutinas, ejercicios y promociones mediante Firebase FCM' };
       case 'ai':
         return { title: 'Inteligencia Artificial (Gemini)', subtitle: 'Configuración de API Key, selección de modelo y prueba de conexión en tiempo real' };
       case 'connection':
@@ -115,6 +118,7 @@ const AdminLayout: React.FC = () => {
           {activeTab === 'sessions' && <WorkoutSessionsView />}
           {activeTab === 'plans' && <PlansView />}
           {activeTab === 'ads' && <AdsView />}
+          {activeTab === 'notifications' && <NotificationsView />}
           {activeTab === 'ai' && <AiSettingsView />}
           {activeTab === 'connection' && <AppConnectionView />}
           {activeTab === 'audit' && <AuditView />}

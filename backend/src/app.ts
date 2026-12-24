@@ -26,6 +26,7 @@ import syncRoutes from './modules/sync/sync.routes';
 import alexaRoutes from './modules/alexa/alexa.routes';
 import spotifyRoutes from './modules/spotify/spotify.routes';
 import bodyProgressRoutes from './modules/bodyProgress/bodyProgress.routes';
+import notificationsRoutes from './modules/notifications/notifications.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -153,6 +154,7 @@ export const createApp = (): Application => {
   apiV1.use('/alexa', alexaRoutes);
   apiV1.use('/spotify', spotifyRoutes);
   apiV1.use('/body-progress', bodyProgressRoutes);
+  apiV1.use('/notifications', notificationsRoutes);
 
   app.use('/api/v1', apiV1);
 
