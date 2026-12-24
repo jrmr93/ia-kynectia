@@ -39,6 +39,7 @@ import {
   Palette,
   Ban,
   LifeBuoy,
+  Bell,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
@@ -97,6 +98,7 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
       { key: 'allowProgressPhotos', label: 'Fotos de progreso', desc: 'Captura con cámara (frontal/lateral/espalda) en móvil', icon: <Camera size={15} color="var(--accent-orange)" /> },
       { key: 'allowBodyProgressCharts', label: 'Gráficas de evolución', desc: 'Tendencias visuales de peso y estadísticas avanzadas', icon: <BarChart3 size={15} color="var(--accent-green)" /> },
       { key: 'allowNutritionModule', label: 'Módulo de Alimentación', desc: 'Acceso al apartado de nutrición y planes alimenticios', icon: <Utensils size={15} color="#fbbf24" /> },
+      { key: 'allowReminders', label: 'Recordatorios y alarmas', desc: 'Alarmas exactas de pesaje, agua, comidas y rutinas (Móvil/TV)', icon: <Bell size={15} color="var(--accent-cyan)" /> },
     ],
   },
   {
@@ -135,6 +137,7 @@ const DEFAULT_FEATURES: PlanFeaturesConfig = {
   allowProgressPhotos: true,
   allowBodyProgressCharts: true,
   allowNutritionModule: true,
+  allowReminders: true,
   allowTvMonitor: true,
   allowTvRemoteMapping: true,
   allowMusicPlayer: true,
@@ -147,6 +150,7 @@ const DEFAULT_FEATURES: PlanFeaturesConfig = {
   maxBodyMeasurementsPerMonth: null,
   maxProgressPhotosPerMonth: null,
   maxTvDevices: null,
+  maxReminders: null,
 };
 
 const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
@@ -167,6 +171,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     allowProgressPhotos: false,
     allowBodyProgressCharts: false,
     allowNutritionModule: false,
+    allowReminders: true,
     allowTvMonitor: true,
     allowTvRemoteMapping: false,
     allowMusicPlayer: true,
@@ -179,6 +184,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     maxBodyMeasurementsPerMonth: 4,
     maxProgressPhotosPerMonth: 0,
     maxTvDevices: 1,
+    maxReminders: 3,
   },
   pro: {
     allowVideoPlayback: true,
@@ -197,6 +203,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     allowProgressPhotos: true,
     allowBodyProgressCharts: true,
     allowNutritionModule: true,
+    allowReminders: true,
     allowTvMonitor: true,
     allowTvRemoteMapping: true,
     allowMusicPlayer: true,
@@ -209,6 +216,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     maxBodyMeasurementsPerMonth: 30,
     maxProgressPhotosPerMonth: 12,
     maxTvDevices: 2,
+    maxReminders: 15,
   },
   vip: {
     allowVideoPlayback: true,
@@ -227,6 +235,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     allowProgressPhotos: true,
     allowBodyProgressCharts: true,
     allowNutritionModule: true,
+    allowReminders: true,
     allowTvMonitor: true,
     allowTvRemoteMapping: true,
     allowMusicPlayer: true,
@@ -239,6 +248,7 @@ const PLAN_PRESETS: Record<'free' | 'pro' | 'vip', PlanFeaturesConfig> = {
     maxBodyMeasurementsPerMonth: null,
     maxProgressPhotosPerMonth: null,
     maxTvDevices: null,
+    maxReminders: null,
   },
 };
 
@@ -1396,6 +1406,30 @@ export const PlansView: React.FC = () => {
                       featuresConfig: {
                         ...formData.featuresConfig,
                         maxTvDevices: val === '' ? null : Math.max(1, parseInt(val, 10) || 1),
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                  Recordatorios máximos
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="200"
+                  className="form-input"
+                  placeholder="Ilimitado"
+                  disabled={!formData.featuresConfig.allowReminders}
+                  value={formData.featuresConfig.maxReminders ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    setFormData({
+                      ...formData,
+                      featuresConfig: {
+                        ...formData.featuresConfig,
+                        maxReminders: val === '' ? null : Math.max(0, parseInt(val, 10) || 0),
                       },
                     });
                   }}

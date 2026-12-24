@@ -247,5 +247,20 @@ interface KynectiaApiService {
 
     @POST("notifications/read")
     suspend fun markNotificationsRead(@Body body: MarkNotificationsReadRequest): ApiResponse<JsonElement?>
+
+    @GET("reminders")
+    suspend fun getReminders(@Query("userId") userId: Int): ApiResponse<RemindersResponse>
+
+    @POST("reminders")
+    suspend fun createReminder(@Body body: SaveReminderRequest): ApiResponse<ReminderItem>
+
+    @PUT("reminders/{id}")
+    suspend fun updateReminder(@Path("id") id: Int, @Body body: SaveReminderRequest): ApiResponse<ReminderItem>
+
+    @PATCH("reminders/{id}/toggle")
+    suspend fun toggleReminder(@Path("id") id: Int, @Body body: ToggleReminderRequest): ApiResponse<ReminderItem>
+
+    @DELETE("reminders/{id}")
+    suspend fun deleteReminder(@Path("id") id: Int, @Query("userId") userId: Int): ApiResponse<JsonElement?>
 }
 

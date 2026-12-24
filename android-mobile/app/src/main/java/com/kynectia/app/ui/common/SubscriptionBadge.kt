@@ -132,6 +132,10 @@ fun SubscriptionPlanBadge(
                     PlanFeatureRow("Báscula Bluetooth (OKOK)", f.allowBleScale)
                     PlanFeatureRow("Fotografías de progreso", f.allowProgressPhotos)
                     PlanFeatureRow("Módulo de alimentación", f.allowNutritionModule)
+                    PlanFeatureRow(
+                        if (f.maxReminders != null) "Recordatorios y alarmas (máx. ${f.maxReminders})" else "Recordatorios y alarmas (ilimitados)",
+                        f.allowReminders
+                    )
                     PlanFeatureRow("Rutinas cíclicas automáticas", f.allowCyclicRoutines)
                     PlanFeatureRow("Reproductor de música", f.allowMusicPlayer)
                     PlanFeatureRow("Temas visuales personalizados", f.allowCustomThemes)

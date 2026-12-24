@@ -202,6 +202,21 @@ interface TvApiService {
 
     @POST("ads/{id}/click")
     suspend fun recordAdClick(@Path("id") id: Int): ApiResponse<JsonElement?>
+
+    @GET("reminders")
+    suspend fun getReminders(@Query("userId") userId: Int): ApiResponse<TvRemindersResponse>
+
+    @POST("reminders")
+    suspend fun createReminder(@Body body: TvSaveReminderRequest): ApiResponse<TvReminderItem>
+
+    @PUT("reminders/{id}")
+    suspend fun updateReminder(@Path("id") id: Int, @Body body: TvSaveReminderRequest): ApiResponse<TvReminderItem>
+
+    @PATCH("reminders/{id}/toggle")
+    suspend fun toggleReminder(@Path("id") id: Int, @Body body: TvToggleReminderRequest): ApiResponse<TvReminderItem>
+
+    @DELETE("reminders/{id}")
+    suspend fun deleteReminder(@Path("id") id: Int, @Query("userId") userId: Int): ApiResponse<JsonElement?>
 }
 
 object TvApiClient {

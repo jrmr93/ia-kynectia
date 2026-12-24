@@ -293,7 +293,13 @@ fun TvRoutinesCatalogScreen(
                         planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de alimentación."
                     }
                 },
-                onOpenReminders = { showReminders = true },
+                onOpenReminders = {
+                    if (isLocalOnly || subscription.features.allowReminders) {
+                        showReminders = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de recordatorios y alarmas."
+                    }
+                },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,
@@ -353,7 +359,13 @@ fun TvRoutinesCatalogScreen(
                         planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de alimentación."
                     }
                 },
-                onOpenReminders = { showReminders = true },
+                onOpenReminders = {
+                    if (isLocalOnly || subscription.features.allowReminders) {
+                        showReminders = true
+                    } else {
+                        planLimitNotice = "Tu plan \"${subscription.planName}\" no incluye el módulo de recordatorios y alarmas."
+                    }
+                },
                 onOpenRoutines = { showRoutinesBrowser = true },
                 onOpenExercises = { showExercisesCatalog = true },
                 onOpenPairing = onOpenPairing,

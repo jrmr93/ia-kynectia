@@ -23,6 +23,7 @@ const featuresConfigSchema = z.object({
   allowProgressPhotos: z.boolean().optional(),
   allowBodyProgressCharts: z.boolean().optional(),
   allowNutritionModule: z.boolean().optional(),
+  allowReminders: z.boolean().optional(),
   allowTvMonitor: z.boolean().optional(),
   allowTvRemoteMapping: z.boolean().optional(),
   allowMusicPlayer: z.boolean().optional(),
@@ -35,6 +36,7 @@ const featuresConfigSchema = z.object({
   maxBodyMeasurementsPerMonth: z.number().int().min(0).nullable().optional(),
   maxProgressPhotosPerMonth: z.number().int().min(0).nullable().optional(),
   maxTvDevices: z.number().int().min(1).nullable().optional(),
+  maxReminders: z.number().int().min(0).nullable().optional(),
 });
 
 const planSchema = z.object({

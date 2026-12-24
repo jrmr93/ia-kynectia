@@ -44,6 +44,7 @@ class TrainingRepository(private val context: Context) {
     private var lastRoutinesVersion: Long = 0L
     private var lastExercisesVersion: Long = 0L
     private var lastBodyProgressVersion: Long = 0L
+    private var lastRemindersVersion: Long = 0L
 
     companion object {
         private const val TAG = "TrainingRepository"
@@ -70,6 +71,13 @@ class TrainingRepository(private val context: Context) {
 
         fun bumpBodyProgressRefresh() {
             _bodyProgressRefreshTrigger.value = System.currentTimeMillis()
+        }
+
+        private val _remindersRefreshTrigger = MutableStateFlow(0L)
+        val remindersRefreshTrigger: StateFlow<Long> = _remindersRefreshTrigger.asStateFlow()
+
+        fun bumpRemindersRefresh() {
+            _remindersRefreshTrigger.value = System.currentTimeMillis()
         }
 
         private val _globalAppConnectionMode = MutableStateFlow("internet")
@@ -192,6 +200,25 @@ class TrainingRepository(private val context: Context) {
                                     bumpBodyProgressRefresh()
                                 }
                                 lastBodyProgressVersion = data.bodyProgressVersion
+                            }
+                            if (data.remindersVersion > 0L) {
+                                if (lastRemindersVersion != 0L && data.remindersVersion > lastRemindersVersion) {
+                                    bumpRemindersRefresh()
+                                    val uid = sessionManager.getUserProfile().id
+                                    if (uid > 0) {
+                                        try {
+                                            val remRes = api.getReminders(uid)
+                                            val items = remRes.data?.items
+                                            if (remRes.success && items != null) {
+                                                com.kynectia.app.reminders.ReminderAlarmScheduler.saveAndRescheduleAll(
+                                                    context.applicationContext,
+                                                    items
+                                                )
+                                            }
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                                lastRemindersVersion = data.remindersVersion
                             }
                         }
                     }

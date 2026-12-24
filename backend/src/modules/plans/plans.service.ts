@@ -22,6 +22,7 @@ export interface PlanFeaturesConfig {
   allowProgressPhotos: boolean;
   allowBodyProgressCharts: boolean;
   allowNutritionModule: boolean;
+  allowReminders: boolean;
   // TV, música y experiencia
   allowTvMonitor: boolean;
   allowTvRemoteMapping: boolean;
@@ -36,6 +37,7 @@ export interface PlanFeaturesConfig {
   maxBodyMeasurementsPerMonth: number | null;
   maxProgressPhotosPerMonth: number | null;
   maxTvDevices: number | null;
+  maxReminders: number | null;
 }
 
 export const DEFAULT_PLAN_FEATURES: PlanFeaturesConfig = {
@@ -55,6 +57,7 @@ export const DEFAULT_PLAN_FEATURES: PlanFeaturesConfig = {
   allowProgressPhotos: true,
   allowBodyProgressCharts: true,
   allowNutritionModule: true,
+  allowReminders: true,
   allowTvMonitor: true,
   allowTvRemoteMapping: true,
   allowMusicPlayer: true,
@@ -67,6 +70,7 @@ export const DEFAULT_PLAN_FEATURES: PlanFeaturesConfig = {
   maxBodyMeasurementsPerMonth: null,
   maxProgressPhotosPerMonth: null,
   maxTvDevices: null,
+  maxReminders: null,
 };
 
 export function normalizePlanFeaturesConfig(raw: any): PlanFeaturesConfig {
@@ -102,6 +106,7 @@ export function normalizePlanFeaturesConfig(raw: any): PlanFeaturesConfig {
     allowProgressPhotos: toBool(obj.allowProgressPhotos, true),
     allowBodyProgressCharts: toBool(obj.allowBodyProgressCharts, true),
     allowNutritionModule: toBool(obj.allowNutritionModule, true),
+    allowReminders: toBool(obj.allowReminders, true),
     allowTvMonitor: toBool(obj.allowTvMonitor, true),
     allowTvRemoteMapping: toBool(obj.allowTvRemoteMapping, true),
     allowMusicPlayer: toBool(obj.allowMusicPlayer, true),
@@ -114,6 +119,7 @@ export function normalizePlanFeaturesConfig(raw: any): PlanFeaturesConfig {
     maxBodyMeasurementsPerMonth: toNullableNonNegativeInt(obj.maxBodyMeasurementsPerMonth),
     maxProgressPhotosPerMonth: toNullableNonNegativeInt(obj.maxProgressPhotosPerMonth),
     maxTvDevices: toNullablePositiveInt(obj.maxTvDevices),
+    maxReminders: toNullableNonNegativeInt(obj.maxReminders),
   };
 }
 

@@ -57,6 +57,7 @@ import com.kynectia.tv.ui.common.LocalTvModalController
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvAdOverlayHost
 import com.kynectia.tv.ui.common.TvCatalogInfoHost
+import com.kynectia.tv.ui.common.TvReminderAlertHost
 import com.kynectia.tv.ui.common.TvModalOverlayController
 import com.kynectia.tv.ui.common.TvModalOverlayHost
 import com.kynectia.tv.ui.common.TvMouseCursorOverlay
@@ -416,6 +417,12 @@ class MainActivity : ComponentActivity() {
 
                         // MODAL DE PUBLICIDAD (solo para planes que muestran publicidad)
                         TvAdOverlayHost(
+                            uiState = uiState,
+                            isUserDeactivated = isUserDeactivated
+                        )
+
+                        // ALERTAS DE RECORDATORIOS EN TV (solo los que tienen notify_on_tv = true)
+                        TvReminderAlertHost(
                             uiState = uiState,
                             isUserDeactivated = isUserDeactivated
                         )

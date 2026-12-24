@@ -36,6 +36,7 @@ data class TvPlanFeaturesConfig(
     val allowProgressPhotos: Boolean = true,
     val allowBodyProgressCharts: Boolean = true,
     val allowNutritionModule: Boolean = true,
+    val allowReminders: Boolean = true,
     val allowTvMonitor: Boolean = true,
     val allowTvRemoteMapping: Boolean = true,
     val allowMusicPlayer: Boolean = true,
@@ -47,7 +48,8 @@ data class TvPlanFeaturesConfig(
     val maxWeeklyWorkouts: Int? = null,
     val maxBodyMeasurementsPerMonth: Int? = null,
     val maxProgressPhotosPerMonth: Int? = null,
-    val maxTvDevices: Int? = null
+    val maxTvDevices: Int? = null,
+    val maxReminders: Int? = null
 )
 
 @Serializable
@@ -177,6 +179,7 @@ data class TvSessionStatus(
     val routinesVersion: Long = 0L,
     val exercisesVersion: Long = 0L,
     val bodyProgressVersion: Long = 0L,
+    val remindersVersion: Long = 0L,
     val pairedScaleMac: String? = null,
     val pairedScaleName: String? = null,
     val userRoutines: List<WorkoutRoutine>? = null,

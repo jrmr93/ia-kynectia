@@ -2,13 +2,14 @@ package com.kynectia.tv.ui.catalog
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,116 +17,581 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kynectia.tv.data.TvApiClient
+import com.kynectia.tv.data.TvReminderItem
+import com.kynectia.tv.data.TvSaveReminderRequest
+import com.kynectia.tv.data.TvSessionStorage
+import com.kynectia.tv.data.TvToggleReminderRequest
+import com.kynectia.tv.data.TvTrainingRepository
 import com.kynectia.tv.theme.*
 import com.kynectia.tv.ui.common.TvOrientedDialog
 import com.kynectia.tv.ui.common.safeRequestFocus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private val TV_DAY_LABELS = listOf(1 to "L", 2 to "M", 3 to "X", 4 to "J", 5 to "V", 6 to "S", 7 to "D")
+private val TV_INTERVALS = listOf(30, 60, 90, 120, 180)
+private fun fmtTvTime(h: Int, m: Int): String = String.format(Locale.US, "%02d:%02d", h.coerceIn(0, 23), m.coerceIn(0, 59))
 
 /**
- * Modal informativo para la futura sección de Recordatorios en Android TV.
- * Respeta la orientación configurada (0°/90°/180°/270°) y foco D-Pad.
+ * Modal completo de Recordatorios y Alarmas en Android TV.
+ * 100% navegable con D-Pad, sincronizado en vivo con la app móvil y respetuoso de la orientación.
  */
 @Composable
 fun TvRemindersDialog(
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val refreshTrigger by TvTrainingRepository.remindersRefreshTrigger.collectAsState()
+    val subscription by TvTrainingRepository.userSubscription.collectAsState()
+    val maxReminders = subscription.features.maxReminders
     val closeFocus = remember { FocusRequester() }
-    var closeFocused by remember { mutableStateOf(false) }
 
-    TvOrientedDialog(
-        onDismissRequest = onDismiss,
-        dismissOnClickOutside = false
-    ) {
+    var items by remember { mutableStateOf<List<TvReminderItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<TvReminderItem?>(null) }
+    var pendingDelete by remember { mutableStateOf<TvReminderItem?>(null) }
+
+    fun resolveUserId(): Int =
+        TvSessionStorage.getAthleteId() ?: TvSessionStorage.getSession()?.athleteId ?: 0
+
+    fun load() {
+        val uid = resolveUserId()
+        if (uid <= 0) {
+            isLoading = false
+            return
+        }
+        scope.launch {
+            isLoading = true
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    TvApiClient.getService().getReminders(uid)
+                }
+                if (res.success && res.data != null) {
+                    items = res.data.items
+                    com.kynectia.tv.reminders.TvReminderAlarmScheduler.saveAndRescheduleAll(context, res.data.items)
+                }
+            } catch (e: Exception) {
+                statusMsg = "Error cargando: ${e.message}"
+                isError = true
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit, refreshTrigger) {
+        load()
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss, dismissOnClickOutside = false) {
         LaunchedEffect(Unit) {
-            for (attempt in 1..8) {
+            for (attempt in 1..6) {
                 delay(if (attempt == 1) 80L else 100L)
                 if (closeFocus.safeRequestFocus()) break
             }
         }
-
         Surface(
             color = DarkBackground,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.5.dp, Color(0x5500E5FF)),
+            border = BorderStroke(1.5.dp, Color(0x6600E5FF)),
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .padding(16.dp)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.9f)
+                .padding(10.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 26.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    color = KynectiaLime.copy(alpha = 0.14f),
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.45f)),
-                    modifier = Modifier.size(60.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.NotificationsActive,
-                            contentDescription = null,
-                            tint = KynectiaLime,
-                            modifier = Modifier.size(28.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(22.dp))
+                        Column {
+                            Text("Recordatorios", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                            Text(
+                                if (maxReminders != null) "${items.size} / $maxReminders en ${subscription.planName}"
+                                else "${items.size} configurados (ilimitado)",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    TvPillBtn("Cerrar", selected = true, onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
+                }
+
+                // Plantillas rápidas
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        TvReminderItem(title = "Pesaje matutino", category = "weight", hour = 7, minute = 0, is_alarm_style = true, notify_on_tv = false),
+                        TvReminderItem(title = "Tomar agua", description = "Bebe 1 vaso", category = "water", hour = 8, minute = 0, interval_minutes = 120, end_hour = 20, end_minute = 0, notify_on_tv = true),
+                        TvReminderItem(title = "Entrenamiento", category = "workout", hour = 18, minute = 0, days_of_week = listOf(1, 2, 3, 4, 5), is_alarm_style = true, notify_on_tv = true)
+                    ).forEach { tpl ->
+                        TvPillBtn(
+                            label = "+ ${tpl.title}",
+                            onClick = {
+                                if (maxReminders != null && items.size >= maxReminders) {
+                                    statusMsg = "Límite de $maxReminders recordatorio(s) alcanzado en ${subscription.planName}."
+                                    isError = true
+                                } else {
+                                    editingItem = tpl.copy(id = 0)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
-                Surface(
-                    color = CianTech.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = "PRÓXIMAMENTE",
-                        color = CianTech,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                if (!statusMsg.isNullOrBlank()) {
+                    Surface(
+                        color = if (isError) Color(0x33FF5252) else Color(0x2800E676),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(statusMsg!!, color = TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
                 }
 
-                Text(
-                    text = "Recordatorios",
-                    color = TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center
-                )
+                if (isLoading) {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = KynectiaLime)
+                    }
+                } else if (items.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("No hay recordatorios creados. Usa una plantilla rápida arriba.", color = TextSecondary, fontSize = 13.sp)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            Surface(
+                                color = DarkSurface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (item.is_enabled) CianTech.copy(alpha = 0.45f) else DarkBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = if (item.interval_minutes != null && item.end_hour != null && item.end_minute != null) {
+                                                    "${fmtTvTime(item.hour, item.minute)}–${fmtTvTime(item.end_hour, item.end_minute)}"
+                                                } else fmtTvTime(item.hour, item.minute),
+                                                color = if (item.is_enabled) TextPrimary else TextMuted,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Black
+                                            )
+                                            if (item.notify_on_tv) {
+                                                Surface(shape = RoundedCornerShape(6.dp), color = CianTech.copy(alpha = 0.2f)) {
+                                                    Text("TV ON", color = CianTech, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                }
+                                            }
+                                            if (item.interval_minutes != null) {
+                                                Text("c/${item.interval_minutes}m", color = KynectiaLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Text(item.title, color = if (item.is_enabled) TextPrimary else TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = if (item.days_of_week.isEmpty()) "Una sola vez" else TV_DAY_LABELS.filter { it.first in item.days_of_week }.joinToString(" ") { it.second },
+                                            color = TextSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
 
-                Text(
-                    text = "Esta sección estará disponible en una futura actualización para gestionar tus alertas de entrenamiento, hidratación, pesaje y comidas.",
-                    color = TextSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
+                                    TvPillBtn(
+                                        label = if (item.is_enabled) "ON" else "OFF",
+                                        selected = item.is_enabled,
+                                        onClick = {
+                                            val uid = resolveUserId()
+                                            scope.launch {
+                                                try {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        TvApiClient.getService().toggleReminder(
+                                                            item.id,
+                                                            TvToggleReminderRequest(user_id = uid, is_enabled = !item.is_enabled)
+                                                        )
+                                                    }
+                                                    if (res.success && res.data != null) {
+                                                        val updated = items.map { if (it.id == item.id) res.data else it }
+                                                        items = updated
+                                                        com.kynectia.tv.reminders.TvReminderAlarmScheduler.saveAndRescheduleAll(context, updated)
+                                                    }
+                                                } catch (_: Exception) {}
+                                            }
+                                        }
+                                    )
+                                    TvPillBtn("Editar", onClick = { editingItem = item })
+                                    TvPillBtn("Borrar", onClick = { pendingDelete = item })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-                Spacer(modifier = Modifier.height(6.dp))
+    editingItem?.let { initial ->
+        TvReminderEditorDialog(
+            initial = initial,
+            onDismiss = { editingItem = null },
+            onSave = { req, editId ->
+                val uid = resolveUserId()
+                scope.launch {
+                    try {
+                        val res = withContext(Dispatchers.IO) {
+                            if (editId > 0) TvApiClient.getService().updateReminder(editId, req.copy(user_id = uid))
+                            else TvApiClient.getService().createReminder(req.copy(user_id = uid))
+                        }
+                        if (res.success) {
+                            editingItem = null
+                            statusMsg = if (editId > 0) "Recordatorio actualizado." else "Recordatorio guardado y sincronizado."
+                            isError = false
+                            load()
+                        } else {
+                            statusMsg = res.message ?: "Error guardando."
+                            isError = true
+                        }
+                    } catch (e: Exception) {
+                        statusMsg = "Error: ${e.message}"
+                        isError = true
+                    }
+                }
+            }
+        )
+    }
 
-                Surface(
-                    onClick = onDismiss,
-                    color = if (closeFocused) KynectiaLime else DarkSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(if (closeFocused) 2.5.dp else 1.dp, if (closeFocused) Color.White else Color(0x44FFFFFF)),
-                    modifier = Modifier
-                        .focusRequester(closeFocus)
-                        .onFocusChanged { closeFocused = it.isFocused }
-                ) {
-                    Text(
-                        text = "Cerrar",
-                        color = if (closeFocused) Color.White else TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 9.dp)
+    pendingDelete?.let { target ->
+        val cancelFocus = remember { FocusRequester() }
+        TvOrientedDialog(onDismissRequest = { pendingDelete = null }, dismissOnClickOutside = false) {
+            LaunchedEffect(Unit) { delay(80); cancelFocus.safeRequestFocus() }
+            Surface(color = DarkSurface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0x66FF5252)), modifier = Modifier.padding(24.dp)) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("¿Eliminar \"${target.title}\"?", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvPillBtn("Cancelar", onClick = { pendingDelete = null }, modifier = Modifier.focusRequester(cancelFocus))
+                        TvPillBtn("Eliminar", selected = true, onClick = {
+                            val id = target.id
+                            pendingDelete = null
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { TvApiClient.getService().deleteReminder(id, resolveUserId()) }
+                                    val updated = items.filterNot { it.id == id }
+                                    items = updated
+                                    com.kynectia.tv.reminders.TvReminderAlarmScheduler.saveAndRescheduleAll(context, updated)
+                                    statusMsg = "Recordatorio eliminado."
+                                    isError = false
+                                } catch (e: Exception) {
+                                    statusMsg = "Error: ${e.message}"
+                                    isError = true
+                                }
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvReminderEditorDialog(
+    initial: TvReminderItem,
+    onDismiss: () -> Unit,
+    onSave: (TvSaveReminderRequest, Int) -> Unit
+) {
+    var hour by remember { mutableIntStateOf(initial.hour) }
+    var minute by remember { mutableIntStateOf(initial.minute) }
+    var isInterval by remember { mutableStateOf(initial.interval_minutes != null) }
+    var intervalMin by remember { mutableIntStateOf(initial.interval_minutes ?: 120) }
+    var endHour by remember { mutableIntStateOf(initial.end_hour ?: 20) }
+    var endMinute by remember { mutableIntStateOf(initial.end_minute ?: 0) }
+    var selectedDays by remember { mutableStateOf(initial.days_of_week.toSet()) }
+    var notifyOnTv by remember { mutableStateOf(initial.notify_on_tv) }
+    var isAlarm by remember { mutableStateOf(initial.is_alarm_style) }
+    val saveFocus = remember { FocusRequester() }
+
+    TvOrientedDialog(onDismissRequest = onDismiss, dismissOnClickOutside = false) {
+        LaunchedEffect(Unit) { delay(80); saveFocus.safeRequestFocus() }
+        Surface(
+            color = DarkSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.65f)),
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .padding(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(if (initial.id > 0) "Editar: ${initial.title}" else "Nuevo: ${initial.title}", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Black)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvPillBtn("Hora fija", selected = !isInterval, onClick = { isInterval = false }, modifier = Modifier.weight(1f))
+                    TvPillBtn("Intervalo", selected = isInterval, onClick = { isInterval = true }, modifier = Modifier.weight(1f))
+                }
+
+                TvTimeRow(if (isInterval) "Inicio" else "Hora", hour, minute) { h, m -> hour = h; minute = m }
+                if (isInterval) {
+                    TvTimeRow("Fin", endHour, endMinute) { h, m -> endHour = h; endMinute = m }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TV_INTERVALS.forEach { mins ->
+                            TvPillBtn(if (mins < 60) "${mins}m" else "${mins / 60}h", selected = intervalMin == mins, onClick = { intervalMin = mins }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TV_DAY_LABELS.forEach { (d, lbl) ->
+                        val active = d in selectedDays
+                        TvPillBtn(lbl, selected = active, onClick = { selectedDays = if (active) selectedDays - d else selectedDays + d }, modifier = Modifier.weight(1f))
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvPillBtn(if (notifyOnTv) "Avisar en TV: SÍ" else "Avisar en TV: NO", selected = notifyOnTv, onClick = { notifyOnTv = !notifyOnTv }, modifier = Modifier.weight(1f))
+                    TvPillBtn(if (isAlarm) "Modo: ALARMA" else "Modo: NORMAL", selected = isAlarm, onClick = { isAlarm = !isAlarm }, modifier = Modifier.weight(1f))
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvPillBtn("Cancelar", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    TvPillBtn(
+                        label = "Guardar",
+                        selected = true,
+                        onClick = {
+                            onSave(
+                                TvSaveReminderRequest(
+                                    user_id = 0,
+                                    title = initial.title,
+                                    description = initial.description,
+                                    category = initial.category,
+                                    hour = hour,
+                                    minute = minute,
+                                    days_of_week = selectedDays.sorted(),
+                                    interval_minutes = if (isInterval) intervalMin else null,
+                                    end_hour = if (isInterval) endHour else null,
+                                    end_minute = if (isInterval) endMinute else null,
+                                    sound_enabled = true,
+                                    vibration_enabled = true,
+                                    is_alarm_style = isAlarm,
+                                    notify_on_tv = notifyOnTv,
+                                    linked_routine_id = initial.linked_routine_id,
+                                    is_enabled = initial.is_enabled
+                                ),
+                                initial.id
+                            )
+                        },
+                        modifier = Modifier.weight(1f).focusRequester(saveFocus)
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TvTimeRow(label: String, hour: Int, minute: Int, onChange: (Int, Int) -> Unit) {
+    var showKeypad by remember { mutableStateOf(false) }
+
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
+        TvPillBtn("−1h", onClick = { onChange((hour + 23) % 24, minute) })
+        TvPillBtn(
+            label = "${fmtTvTime(hour, minute)} ⌨",
+            selected = true,
+            onClick = { showKeypad = true },
+            modifier = Modifier.width(96.dp)
+        )
+        TvPillBtn("+1h", onClick = { onChange((hour + 1) % 24, minute) })
+        TvPillBtn("−5m", onClick = { onChange(hour, (minute + 55) % 60) })
+        TvPillBtn("+5m", onClick = { onChange(hour, (minute + 5) % 60) })
+    }
+
+    if (showKeypad) {
+        TvNumericTimePadDialog(
+            title = "Ingresar hora ($label)",
+            initialHour = hour,
+            initialMinute = minute,
+            onDismiss = { showKeypad = false },
+            onConfirm = { h, m ->
+                onChange(h, m)
+                showKeypad = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TvNumericTimePadDialog(
+    title: String,
+    initialHour: Int,
+    initialMinute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit
+) {
+    var digits by remember { mutableStateOf(String.format(Locale.US, "%02d%02d", initialHour, initialMinute)) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val firstKeyFocus = remember { FocusRequester() }
+
+    val appendDigit: (Int) -> Unit = { d ->
+        errorMsg = null
+        digits = if (digits.length >= 4) d.toString() else digits + d.toString()
+    }
+    val backspace: () -> Unit = {
+        errorMsg = null
+        if (digits.isNotEmpty()) digits = digits.dropLast(1)
+    }
+    val tryConfirm: () -> Unit = {
+        val padded = digits.padStart(4, '0')
+        val h = padded.substring(0, 2).toIntOrNull() ?: -1
+        val m = padded.substring(2, 4).toIntOrNull() ?: -1
+        if (h in 0..23 && m in 0..59) {
+            onConfirm(h, m)
+        } else {
+            errorMsg = "Hora inválida (00:00 a 23:59)"
+        }
+    }
+
+    val paddedPreview = digits.padStart(4, '_')
+    val previewFormatted = "${paddedPreview.substring(0, 2)}:${paddedPreview.substring(2, 4)}"
+
+    TvOrientedDialog(onDismissRequest = onDismiss, dismissOnClickOutside = false) {
+        LaunchedEffect(Unit) {
+            delay(80)
+            firstKeyFocus.safeRequestFocus()
+        }
+        Surface(
+            color = DarkSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(2.dp, CianTech.copy(alpha = 0.75f)),
+            modifier = Modifier
+                .width(310.dp)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown) {
+                        val code = ev.nativeKeyEvent.keyCode
+                        when (code) {
+                            in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> {
+                                appendDigit(code - AndroidKeyEvent.KEYCODE_0)
+                                true
+                            }
+                            AndroidKeyEvent.KEYCODE_DEL -> {
+                                backspace()
+                                true
+                            }
+                            else -> false
+                        }
+                    } else false
+                }
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    color = DarkBackground,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = previewFormatted,
+                        color = CianTech,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(vertical = 10.dp).wrapContentWidth(Alignment.CenterHorizontally)
+                    )
+                }
+                Text("Formato 24 h (ej: 0730 = 07:30)", color = TextSecondary, fontSize = 10.sp)
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(errorMsg!!, color = Color(0xFFFF8A80), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEachIndexed { rIdx, row ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { cIdx, d ->
+                            TvPillBtn(
+                                label = d.toString(),
+                                onClick = { appendDigit(d) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .then(if (rIdx == 0 && cIdx == 0) Modifier.focusRequester(firstKeyFocus) else Modifier)
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvPillBtn("Limpiar", onClick = { digits = ""; errorMsg = null }, modifier = Modifier.weight(1f).height(44.dp))
+                    TvPillBtn("0", onClick = { appendDigit(0) }, modifier = Modifier.weight(1f).height(44.dp))
+                    TvPillBtn("Borrar", onClick = backspace, modifier = Modifier.weight(1f).height(44.dp))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvPillBtn("Cancelar", onClick = onDismiss, modifier = Modifier.weight(1f).height(42.dp))
+                    TvPillBtn("Aceptar", selected = true, onClick = tryConfirm, modifier = Modifier.weight(1f).height(42.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvPillBtn(
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        color = when {
+            focused -> KynectiaBlue
+            selected -> KynectiaLime.copy(alpha = 0.25f)
+            else -> DarkSurfaceVariant
+        },
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(if (focused) 2.5.dp else 1.dp, when {
+            focused -> Color.White
+            selected -> KynectiaLime
+            else -> Color(0x33FFFFFF)
+        }),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = if (focused || selected) Color.White else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

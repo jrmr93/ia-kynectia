@@ -249,7 +249,13 @@ fun MainScreen(
 
                 NavigationBarItem(
                     selected = selectedTab == MainTab.REMINDERS,
-                    onClick = { selectedTab = MainTab.REMINDERS },
+                    onClick = {
+                        if (subscription.features.allowReminders) {
+                            selectedTab = MainTab.REMINDERS
+                        } else {
+                            lockedTabNotice = "Tu plan \"${subscription.planName}\" no incluye recordatorios y alarmas."
+                        }
+                    },
                     icon = { Icon(Icons.Default.NotificationsActive, contentDescription = "Recordatorios") },
                     label = { Text("Recordatorios", fontSize = 7.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     colors = NavigationBarItemDefaults.colors(
@@ -324,7 +330,7 @@ fun MainScreen(
                     NutritionScreen()
                 }
                 MainTab.REMINDERS -> {
-                    RemindersScreen()
+                    RemindersScreen(repository = repository)
                 }
                 MainTab.SETTINGS -> {
                     SettingsScreen(
