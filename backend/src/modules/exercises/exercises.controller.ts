@@ -6,7 +6,7 @@ import { sendSuccess, parseIdParam } from '../../utils/response';
 export class ExercisesController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { search, difficultyLevel, exerciseType, publicationStatus, muscleGroupId, equipmentId, isActive, page, limit } = req.query;
+      const { search, difficultyLevel, exerciseType, publicationStatus, muscleGroupId, equipmentId, isActive, sortBy, routineLink, page, limit } = req.query;
       const result = await ExercisesService.list({
         search: search as string,
         difficultyLevel: difficultyLevel as string,
@@ -15,6 +15,8 @@ export class ExercisesController {
         muscleGroupId: muscleGroupId ? parseInt(muscleGroupId as string, 10) : undefined,
         equipmentId: equipmentId ? parseInt(equipmentId as string, 10) : undefined,
         isActive: isActive !== undefined ? isActive === 'true' : undefined,
+        sortBy: sortBy as string,
+        routineLink: routineLink as string,
         page: page ? parseInt(page as string, 10) : 1,
         limit: limit ? parseInt(limit as string, 10) : 10,
       });

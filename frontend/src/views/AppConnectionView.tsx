@@ -81,12 +81,9 @@ export const AppConnectionView: React.FC = () => {
   return (
     <div className="page-container" style={{ maxWidth: '920px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '22px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Conexión Apps</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>
-            Configura el modo de red global para las aplicaciones Android TV y Android Mobile.
-          </p>
-        </div>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', margin: 0 }}>
+          Configura el modo de red global para las aplicaciones Android TV y Android Mobile.
+        </p>
         <button onClick={loadConnectionMode} className="btn btn-secondary btn-sm" disabled={loading}>
           <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
           <span>Actualizar</span>

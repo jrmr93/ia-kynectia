@@ -217,13 +217,10 @@ export const PlansView: React.FC = () => {
   return (
     <div className="page-container">
       {/* Encabezado */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Planes, Precios y Suscripciones</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Gestión comercial de membresías de Kynectia y seguimiento de atletas suscritos.
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Gestión comercial de membresías de Kynectia y seguimiento de atletas suscritos.
+        </p>
         <div style={{ display: 'flex', gap: '10px' }}>
           <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px', padding: '4px' }}>
             <button

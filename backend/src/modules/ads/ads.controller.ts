@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AdsService } from './ads.service';
+import { RoutineCoverAiService } from '../ai/routineCoverAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class AdsController {
@@ -61,6 +62,21 @@ export class AdsController {
       const id = parseIdParam(req.params.id);
       const result = await AdsService.delete(id, req.admin?.id, req.admin?.email);
       sendSuccess(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async generateCover(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await RoutineCoverAiService.generateAdCover({
+        title: String(req.body?.title || ''),
+        description: req.body?.description ? String(req.body.description) : undefined,
+        placement: req.body?.placement ? String(req.body.placement) : undefined,
+        includeText: Boolean(req.body?.includeText),
+        extraNotes: req.body?.extraNotes ? String(req.body.extraNotes) : undefined,
+      });
+      sendSuccess(res, result, `Imagen publicitaria generada con ${result.model}.`);
     } catch (error) {
       next(error);
     }

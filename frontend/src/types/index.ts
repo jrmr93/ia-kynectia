@@ -97,6 +97,7 @@ export interface RoutineExercise {
   exercise_name?: string;
   exercise_name_en?: string;
   demo_image_url?: string;
+  demo_video_url?: string;
   sequence_order: number;
   sets: number;
   reps: number;

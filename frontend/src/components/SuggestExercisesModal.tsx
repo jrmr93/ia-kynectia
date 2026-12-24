@@ -15,10 +15,14 @@ import { apiRequest } from '../api/client';
 import type { MuscleGroup } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
+import { ExerciseThumbnail } from './ExerciseThumbnail';
 
 interface ExistingMuscleExercise {
   id: number;
   name: string;
+  name_en?: string | null;
+  demo_image_url?: string | null;
+  demo_video_url?: string | null;
   difficulty_level: string;
   exercise_type: string;
   equipment_names: string[];
@@ -529,6 +533,16 @@ export const SuggestExercisesModal: React.FC<SuggestExercisesModalProps> = ({
                       : 'Peso corporal'
                   }
                 >
+                  <ExerciseThumbnail
+                    exerciseId={ex.id}
+                    name={ex.name}
+                    nameEn={ex.name_en}
+                    imageUrl={ex.demo_image_url}
+                    videoUrl={ex.demo_video_url}
+                    width={24}
+                    height={30}
+                    borderRadius={5}
+                  />
                   <CheckCircle2 size={12} color="#10b981" />
                   <span style={{ fontWeight: 600 }}>{ex.name}</span>
                   <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>

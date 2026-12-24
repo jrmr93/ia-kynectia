@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { UploadCloud, Trash2, CheckCircle2, AlertCircle, RefreshCw, Eye, Image as ImageIcon } from 'lucide-react';
 import { apiRequest, getMediaUrl } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface ImageUploadProps {
   value: string;
@@ -28,6 +29,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [detectedDims, setDetectedDims] = useState<{ width: number; height: number } | null>(null);
 
   const previewUrl = value ? getMediaUrl(value) : '';
@@ -103,11 +105,15 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
     }
   };
 
-  const handleRemoveImage = async (e: React.MouseEvent) => {
+  const handleRemoveImage = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (disabled || deleting) return;
+    if (disabled || deleting || !value) return;
+    setConfirmRemoveOpen(true);
+  };
 
+  const confirmRemoveImage = async () => {
+    if (disabled || deleting) return;
     setDeleting(true);
     try {
       if (value && value.includes('/uploads/')) {
@@ -124,10 +130,10 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
       setDetectedDims(null);
     } catch (err: any) {
       showToast('error', err.message || 'Error al eliminar el archivo del servidor.');
-      // Aún así limpiamos el campo si el usuario lo desea
       onChange('');
     } finally {
       setDeleting(false);
+      setConfirmRemoveOpen(false);
     }
   };
 
@@ -419,6 +425,20 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmRemoveOpen}
+        title="Eliminar imagen"
+        message={
+          value && value.includes('/uploads/')
+            ? '¿Estás seguro de eliminar esta imagen? Se borrará físicamente del servidor.'
+            : '¿Estás seguro de quitar esta referencia de imagen?'
+        }
+        confirmLabel="Eliminar imagen"
+        loading={deleting}
+        onConfirm={confirmRemoveImage}
+        onCancel={() => setConfirmRemoveOpen(false)}
+      />
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { apiRequest, getMediaUrl } from '../api/client';
 import type { WorkoutSession } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
+import { ExerciseThumbnail } from '../components/ExerciseThumbnail';
 import {
   History,
   Search,
@@ -1046,29 +1047,15 @@ export const WorkoutSessionsView: React.FC = () => {
                           <tr key={set.id || idx}>
                             <td style={{ fontWeight: 700, color: 'var(--text-muted)' }}>#{set.set_number}</td>
                             <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                {set.exercise_image_url ? (
-                                  <img
-                                    src={set.exercise_image_url}
-                                    alt=""
-                                    style={{ width: '30px', height: '30px', borderRadius: '6px', objectFit: 'cover' }}
-                                  />
-                                ) : (
-                                  <div
-                                    style={{
-                                      width: '30px',
-                                      height: '30px',
-                                      borderRadius: '6px',
-                                      background: 'rgba(255, 255, 255, 0.05)',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      color: 'var(--text-muted)',
-                                    }}
-                                  >
-                                    <Dumbbell size={14} />
-                                  </div>
-                                )}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <ExerciseThumbnail
+                                  exerciseId={set.exercise_id}
+                                  name={set.exercise_name}
+                                  imageUrl={set.exercise_image_url}
+                                  width={34}
+                                  height={42}
+                                  borderRadius={6}
+                                />
                                 <span>{set.exercise_name}</span>
                               </div>
                             </td>

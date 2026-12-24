@@ -16,6 +16,7 @@ import {
   Search,
   Activity,
   Sparkles,
+  ImagePlus,
 } from 'lucide-react';
 
 export const MusclesView: React.FC = () => {
@@ -29,6 +30,8 @@ export const MusclesView: React.FC = () => {
   const [deleteMuscle, setDeleteMuscle] = useState<MuscleGroup | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [autofilling, setAutofilling] = useState(false);
+  const [generatingCover, setGeneratingCover] = useState(false);
+  const [coverNotes, setCoverNotes] = useState('');
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [hoveredMuscleId, setHoveredMuscleId] = useState<number | null>(null);
 
@@ -148,16 +151,38 @@ export const MusclesView: React.FC = () => {
     }
   };
 
+  const handleGenerateCover = async () => {
+    const cleanName = formData.name.trim();
+    if (cleanName.length < 2) {
+      showToast('error', 'Escribe primero el nombre del grupo muscular para generar su portada.');
+      return;
+    }
+    setGeneratingCover(true);
+    try {
+      const res = await apiRequest<{ imageUrl: string; model: string }>('/muscles/generate-cover', {
+        method: 'POST',
+        body: {
+          name: cleanName,
+          description: formData.description || undefined,
+          extraNotes: coverNotes.trim() || undefined,
+        },
+      });
+      setFormData((prev) => ({ ...prev, imageUrl: res.data.imageUrl }));
+      showToast('success', `Portada generada con IA (${res.data.model}).`);
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo generar la portada con IA.');
+    } finally {
+      setGeneratingCover(false);
+    }
+  };
+
   return (
     <div className="page-container">
       {/* Encabezado */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Grupos Musculares</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Anatomía deportiva y segmentación para categorización de ejercicios ({muscles.length} grupos registrados).
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Anatomía deportiva y segmentación para categorización de ejercicios ({muscles.length} grupos registrados).
+        </p>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -395,9 +420,49 @@ export const MusclesView: React.FC = () => {
             value={formData.imageUrl}
             onChange={(url) => setFormData({ ...formData, imageUrl: url })}
             label="Imagen Ilustrativa del Grupo Muscular"
-            helperText="Sube la imagen anatómica a uploads/ o proporciona una URL. Se eliminará físicamente si la descartas."
-            disabled={actionLoading}
+            helperText="Sube la imagen anatómica a uploads/, proporciona una URL o genérala con IA."
+            disabled={actionLoading || generatingCover}
           />
+
+          {/* Generación de portada con IA */}
+          <div
+            style={{
+              marginTop: '-6px',
+              marginBottom: '14px',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background: 'rgba(0, 224, 255, 0.05)',
+              border: '1px solid rgba(0, 224, 255, 0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', color: '#7dd3fc', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <ImagePlus size={14} /> Portada automática con IA (estilo anatómico Kynectia)
+              </span>
+              <button
+                type="button"
+                onClick={handleGenerateCover}
+                disabled={generatingCover || actionLoading || formData.name.trim().length < 2}
+                className="btn btn-secondary btn-sm"
+                style={{ borderColor: 'rgba(0, 224, 255, 0.45)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '0.75rem' }}
+              >
+                {generatingCover ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                <span>{generatingCover ? 'Generando portada...' : formData.imageUrl ? 'Regenerar portada IA' : 'Generar portada con IA'}</span>
+              </button>
+            </div>
+            <input
+              type="text"
+              className="form-input"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              placeholder="Indicación visual opcional (ej. enfoque en hombros laterales con luz cian)"
+              value={coverNotes}
+              onChange={(e) => setCoverNotes(e.target.value)}
+              disabled={generatingCover}
+            />
+          </div>
 
           <div className="form-group">
             <label className="form-label">Descripción Anatómica</label>

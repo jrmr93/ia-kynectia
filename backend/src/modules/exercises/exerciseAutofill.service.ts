@@ -79,6 +79,9 @@ export interface GeminiTestResult {
 export interface ExistingMuscleExercise {
   id: number;
   name: string;
+  name_en?: string | null;
+  demo_image_url?: string | null;
+  demo_video_url?: string | null;
   difficulty_level: string;
   exercise_type: string;
   equipment_names: string[];
@@ -851,6 +854,9 @@ Devuelve ÚNICAMENTE el texto final del prompt en español — sin títulos, sin
     const { rows } = await pool.query<ExistingMuscleExercise>(
       `SELECT e.id,
               e.name,
+              e.name_en,
+              e.demo_image_url,
+              e.demo_video_url,
               e.difficulty_level,
               e.exercise_type,
               COALESCE((

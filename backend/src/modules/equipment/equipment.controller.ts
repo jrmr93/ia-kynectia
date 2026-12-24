@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { EquipmentService } from './equipment.service';
 import { CatalogAiService } from '../ai/catalogAi.service';
+import { RoutineCoverAiService } from '../ai/routineCoverAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class EquipmentController {
@@ -98,6 +99,20 @@ export class EquipmentController {
         req.admin?.email
       );
       sendSuccess(res, result, `Se añadieron ${result.created.length} implemento(s).`, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async generateCover(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await RoutineCoverAiService.generateEquipmentCover({
+        name: String(req.body?.name || ''),
+        category: req.body?.category ? String(req.body.category) : undefined,
+        description: req.body?.description ? String(req.body.description) : undefined,
+        extraNotes: req.body?.extraNotes ? String(req.body.extraNotes) : undefined,
+      });
+      sendSuccess(res, result, `Portada de implemento generada con ${result.model}.`);
     } catch (error) {
       next(error);
     }

@@ -51,13 +51,10 @@ export const AuditView: React.FC = () => {
   return (
     <div className="page-container">
       {/* Encabezado */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Auditoría y Seguridad</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Registro inmutable de acciones, inicios de sesión y modificaciones de registros en PostgreSQL ({totalCount} eventos).
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Registro inmutable de acciones, inicios de sesión y modificaciones de registros en PostgreSQL ({totalCount} eventos).
+        </p>
         <button onClick={fetchLogs} className="btn btn-secondary btn-sm" title="Recargar">
           <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
           <span>Actualizar Bitácora</span>

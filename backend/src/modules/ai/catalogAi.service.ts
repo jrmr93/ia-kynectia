@@ -365,10 +365,11 @@ Devuelve exactamente estas claves:
       name: string;
       name_en: string | null;
       demo_image_url: string | null;
+      demo_video_url: string | null;
       muscle_name: string | null;
       difficulty_level: string;
     }>(
-      `SELECT e.id, e.name, e.name_en, e.demo_image_url, e.difficulty_level,
+      `SELECT e.id, e.name, e.name_en, e.demo_image_url, e.demo_video_url, e.difficulty_level,
               (SELECT m.name FROM exercise_muscles em
                JOIN muscle_groups m ON em.muscle_group_id = m.id
                WHERE em.exercise_id = e.id AND em.is_primary = TRUE LIMIT 1) AS muscle_name
@@ -399,6 +400,7 @@ Devuelve exactamente estas claves:
             exercise_name: ref.name,
             exercise_name_en: ref.name_en || undefined,
             demo_image_url: ref.demo_image_url || undefined,
+            demo_video_url: ref.demo_video_url || undefined,
             sequence_order: usedIds.size,
             sets: Math.min(Math.max(Number(item?.sets) || 4, 1), 10),
             reps: Math.min(Math.max(Number(item?.reps) || 10, 1), 50),
@@ -506,16 +508,47 @@ Selecciona entre 3 y 6 ejercicios coherentes con "${cleanName}" (no repitas exer
     };
   }
 
-  static async suggestWorkouts(count = 4, difficultyLevel?: string | null, focusNotes?: string | null) {
-    const safeCount = Math.min(Math.max(Number(count) || 4, 2), 8);
+  static async suggestWorkouts(
+    count = 1,
+    difficultyLevel?: string | null,
+    focusNotes?: string | null,
+    options?: {
+      muscleGroupIds?: number[];
+      existingExercisesCount?: number | null;
+      newExercisesCount?: number | null;
+    }
+  ) {
+    const safeCount = Math.min(Math.max(Number(count) || 1, 1), 8);
     const diffFilter = difficultyLevel && VALID_DIFFICULTIES.has(difficultyLevel) ? difficultyLevel : null;
+    const hasExistingLimit =
+      options?.existingExercisesCount !== undefined && options?.existingExercisesCount !== null;
+    const hasNewLimit =
+      options?.newExercisesCount !== undefined && options?.newExercisesCount !== null;
+    const targetExistingCount = hasExistingLimit
+      ? Math.min(Math.max(Math.round(Number(options?.existingExercisesCount) || 0), 0), 10)
+      : null;
+    const targetNewCount = hasNewLimit
+      ? Math.min(Math.max(Math.round(Number(options?.newExercisesCount) || 0), 0), 8)
+      : null;
 
     const [existingRes, exercisesRes, musclesRes, equipmentRes] = await Promise.all([
       pool.query<{ id: number; name: string; difficulty_level: string; goal: string }>(
         'SELECT id, name, difficulty_level, goal FROM workout_routines WHERE deleted_at IS NULL AND owner_user_id IS NULL ORDER BY name ASC;'
       ),
-      pool.query<{ id: number; name: string; muscle_name: string | null; difficulty_level: string }>(
-        `SELECT e.id, e.name, e.difficulty_level,
+      pool.query<{
+        id: number;
+        name: string;
+        name_en: string | null;
+        demo_image_url: string | null;
+        demo_video_url: string | null;
+        muscle_id: number | null;
+        muscle_name: string | null;
+        difficulty_level: string;
+      }>(
+        `SELECT e.id, e.name, e.name_en, e.demo_image_url, e.demo_video_url, e.difficulty_level,
+                (SELECT m.id FROM exercise_muscles em
+                 JOIN muscle_groups m ON em.muscle_group_id = m.id
+                 WHERE em.exercise_id = e.id AND em.is_primary = TRUE LIMIT 1) AS muscle_id,
                 (SELECT m.name FROM exercise_muscles em
                  JOIN muscle_groups m ON em.muscle_group_id = m.id
                  WHERE em.exercise_id = e.id AND em.is_primary = TRUE LIMIT 1) AS muscle_name
@@ -538,15 +571,63 @@ Selecciona entre 3 y 6 ejercicios coherentes con "${cleanName}" (no repitas exer
     const validMuscleIds = new Set(musclesCatalog.map((m) => m.id));
     const validEquipIds = new Set(equipmentCatalog.map((e) => e.id));
 
-    const catalogText = exercises.length > 0
-      ? exercises.map((e) => `${e.id}: ${e.name} [${e.muscle_name || 'General'}, ${e.difficulty_level}]`).join('\n')
+    const requestedMuscleIds = Array.isArray(options?.muscleGroupIds)
+      ? Array.from(
+          new Set(
+            options!.muscleGroupIds
+              .map((v) => Number(v))
+              .filter((n) => Number.isInteger(n) && validMuscleIds.has(n))
+          )
+        )
+      : [];
+    const selectedMuscleNames = musclesCatalog
+      .filter((m) => requestedMuscleIds.includes(m.id))
+      .map((m) => `${m.id}: ${m.name}`);
+
+    // Priorizar arriba los ejercicios existentes que coincidan con los músculos elegidos
+    const sortedExercises =
+      requestedMuscleIds.length > 0
+        ? [...exercises].sort((a, b) => {
+            const aMatch = a.muscle_id && requestedMuscleIds.includes(a.muscle_id) ? 0 : 1;
+            const bMatch = b.muscle_id && requestedMuscleIds.includes(b.muscle_id) ? 0 : 1;
+            return aMatch - bMatch || a.id - b.id;
+          })
+        : exercises;
+
+    const catalogText = sortedExercises.length > 0
+      ? sortedExercises.map((e) => `${e.id}: ${e.name} [${e.muscle_name || 'General'}, ${e.difficulty_level}]`).join('\n')
       : '(Ningún ejercicio registrado aún)';
     const musclesText = musclesCatalog.map((m) => `${m.id}: ${m.name}`).join(', ');
     const equipText = equipmentCatalog.map((e) => `${e.id}: ${e.name}`).join(', ');
 
+    const compositionRules: string[] = [];
+    if (selectedMuscleNames.length > 0) {
+      compositionRules.push(
+        `MÚSCULOS OBJETIVO OBLIGATORIOS (todas las rutinas y ejercicios deben enfocarse principalmente en estos grupos musculares): [${selectedMuscleNames.join(', ')}].`
+      );
+    }
+    if (targetExistingCount !== null && targetNewCount !== null) {
+      const totalPerRoutine = targetExistingCount + targetNewCount;
+      compositionRules.push(
+        `COMPOSICIÓN OBLIGATORIA POR CADA RUTINA (total ${totalPerRoutine} ejercicios, SIN repetir ninguno):`,
+        `- EXACTAMENTE ${targetExistingCount} ejercicio(s) YA EXISTENTE(S) de la lista de arriba (con su "exerciseId" numérico real y "newExercise": null).`,
+        `- EXACTAMENTE ${targetNewCount} ejercicio(s) NUEVO(S) que NO existan en la lista de arriba (con "exerciseId": null y el objeto "newExercise" completo con análisis técnico, pasos, seguridad e implementos).`
+      );
+      if (targetExistingCount === 0) {
+        compositionRules.push(`NO incluyas ningún ejercicio existente; todos deben ser nuevos ("newExercise").`);
+      }
+      if (targetNewCount === 0) {
+        compositionRules.push(`NO crees ningún ejercicio nuevo; usa exclusivamente ejercicios existentes con su "exerciseId" real.`);
+      }
+    } else {
+      compositionRules.push(
+        `Incluye entre 4 y 6 ejercicios por rutina. Prioriza usar ejercicios existentes cuando encajen, y agrega "newExercise" completos para los que falten.`
+      );
+    }
+
     const prompt = `Eres un entrenador profesional experto en diseño de rutinas de gimnasio.
-Sugiere EXACTAMENTE ${safeCount} rutinas de entrenamiento NUEVAS y completas (entre 4 y 6 ejercicios por rutina).
-Prioriza usar los ejercicios que YA existen en la base de datos cuando encajen, pero si para hacer una rutina excelente falta algún ejercicio que NO existe aún en el catálogo, INCLÚYELO como ejercicio nuevo en el campo "newExercise" con TODA su información técnica (NO te limites solo a los pocos existentes).
+Sugiere EXACTAMENTE ${safeCount} rutinas de entrenamiento NUEVAS y completas.
+${compositionRules.join('\n')}
 
 PROHIBIDO REPETIR O PARAFRASEAR las rutinas ya existentes:
 ${existing.length > 0 ? existing.map((r) => `- ${r.name}`).join('\n') : '(Ninguna aún)'}
@@ -621,16 +702,23 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
       const usedIds = new Set<number>();
       const usedNewNorms = new Set<string>();
       const routineExercises: any[] = [];
+      let addedExisting = 0;
+      let addedNew = 0;
 
       for (const ex of Array.isArray(item?.exercises) ? item.exercises : []) {
         const rawId = Number(ex?.exerciseId);
         if (Number.isInteger(rawId) && rawId > 0 && exerciseMap.has(rawId)) {
+          if (targetExistingCount !== null && addedExisting >= targetExistingCount) continue;
           if (usedIds.has(rawId)) continue;
           usedIds.add(rawId);
+          addedExisting += 1;
           const ref = exerciseMap.get(rawId)!;
           routineExercises.push({
             exerciseId: rawId,
             exerciseName: ref.name,
+            exerciseNameEn: ref.name_en || undefined,
+            demoImageUrl: ref.demo_image_url || undefined,
+            demoVideoUrl: ref.demo_video_url || undefined,
             isNew: false,
             sequenceOrder: routineExercises.length + 1,
             sets: Math.min(Math.max(Number(ex?.sets) || 4, 1), 10),
@@ -653,11 +741,16 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
         // Si en realidad ya existía por nombre en la BD, enlazarlo directamente
         const matchedExisting = existingExByNorm.get(neNorm);
         if (matchedExisting) {
+          if (targetExistingCount !== null && addedExisting >= targetExistingCount) continue;
           if (usedIds.has(matchedExisting.id)) continue;
           usedIds.add(matchedExisting.id);
+          addedExisting += 1;
           routineExercises.push({
             exerciseId: matchedExisting.id,
             exerciseName: matchedExisting.name,
+            exerciseNameEn: matchedExisting.name_en || undefined,
+            demoImageUrl: matchedExisting.demo_image_url || undefined,
+            demoVideoUrl: matchedExisting.demo_video_url || undefined,
             isNew: false,
             sequenceOrder: routineExercises.length + 1,
             sets: Math.min(Math.max(Number(ex?.sets) || 4, 1), 10),
@@ -671,8 +764,10 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
           continue;
         }
 
+        if (targetNewCount !== null && addedNew >= targetNewCount) continue;
         if (usedNewNorms.has(neNorm)) continue;
         usedNewNorms.add(neNorm);
+        addedNew += 1;
 
         const primaryId = Number(ne?.primaryMuscleGroupId);
         const resolvedPrimaryId = validMuscleIds.has(primaryId)
@@ -816,12 +911,12 @@ Devuelve EXCLUSIVAMENTE un array JSON válido en español (sin markdown, sin blo
             const primaryMuscleGroupId = validMuscleIds.has(rawPrimary) ? rawPrimary : fallbackMuscleId;
             const secondaryIds: number[] = Array.isArray(info?.secondaryMuscleGroupIds)
               ? (Array.from(
-                  new Set(
-                    info.secondaryMuscleGroupIds
-                      .map(Number)
-                      .filter((id: number) => validMuscleIds.has(id) && id !== primaryMuscleGroupId)
-                  )
-                ).slice(0, 3) as number[])
+                new Set(
+                  info.secondaryMuscleGroupIds
+                    .map(Number)
+                    .filter((id: number) => validMuscleIds.has(id) && id !== primaryMuscleGroupId)
+                )
+              ).slice(0, 3) as number[])
               : [];
             const equipIds: number[] = Array.from(
               new Set([

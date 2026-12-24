@@ -304,13 +304,10 @@ export const UsersView: React.FC = () => {
   return (
     <div className="page-container">
       {/* Header de Sección */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', gap: '12px', flexWrap: 'wrap' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Gestión de Usuarios</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Atletas registrados con Google desde la app móvil, desarrolladores creados en web y sus perfiles físicos ({totalCount} registros).
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Atletas registrados con Google desde la app móvil, desarrolladores creados en web y sus perfiles físicos ({totalCount} registros).
+        </p>
         <button onClick={handleOpenCreate} className="btn btn-primary">
           <Plus size={18} />
           <span>Nuevo Desarrollador</span>

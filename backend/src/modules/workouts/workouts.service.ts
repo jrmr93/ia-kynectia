@@ -202,6 +202,14 @@ export class WorkoutsService {
       const routineId = createdRoutine.id;
 
       if (dto.exercises && dto.exercises.length > 0) {
+        const seenIds = new Set<number>();
+        for (const item of dto.exercises) {
+          const exId = Number(item.exerciseId);
+          if (seenIds.has(exId)) {
+            throw { statusCode: 400, message: 'No se permiten ejercicios repetidos dentro de la misma rutina.' };
+          }
+          seenIds.add(exId);
+        }
         for (let i = 0; i < dto.exercises.length; i++) {
           const item = dto.exercises[i];
           await client.query(
@@ -277,6 +285,14 @@ export class WorkoutsService {
       const updatedRoutine = rows[0];
 
       if (dto.exercises !== undefined) {
+        const seenIds = new Set<number>();
+        for (const item of dto.exercises) {
+          const exId = Number(item.exerciseId);
+          if (seenIds.has(exId)) {
+            throw { statusCode: 400, message: 'No se permiten ejercicios repetidos dentro de la misma rutina.' };
+          }
+          seenIds.add(exId);
+        }
         await client.query('DELETE FROM routine_exercises WHERE routine_id = $1;', [id]);
         for (let i = 0; i < dto.exercises.length; i++) {
           const item = dto.exercises[i];

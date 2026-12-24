@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { apiRequest } from '../api/client';
+import { apiRequest, getMediaUrl } from '../api/client';
 import type { Ad } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ImageUpload } from '../components/ImageUpload';
 import {
   Megaphone,
   Plus,
@@ -15,6 +16,8 @@ import {
   Eye,
   MousePointer,
   Calendar,
+  Sparkles,
+  ImagePlus,
 } from 'lucide-react';
 
 export const AdsView: React.FC = () => {
@@ -27,6 +30,9 @@ export const AdsView: React.FC = () => {
   const [editingAd, setEditingAd] = useState<Ad | null>(null);
   const [deleteAd, setDeleteAd] = useState<Ad | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [generatingCover, setGeneratingCover] = useState(false);
+  const [coverIncludeText, setCoverIncludeText] = useState(true);
+  const [coverNotes, setCoverNotes] = useState('');
 
   const [formData, setFormData] = useState({
     title: '',
@@ -149,16 +155,40 @@ export const AdsView: React.FC = () => {
     }
   };
 
+  const handleGenerateCover = async () => {
+    const cleanTitle = formData.title.trim();
+    if (cleanTitle.length < 2) {
+      showToast('error', 'Escribe primero el título del anuncio para generar su imagen.');
+      return;
+    }
+    setGeneratingCover(true);
+    try {
+      const res = await apiRequest<{ mediaUrl: string; model: string; aspectRatio: string }>('/ads/generate-cover', {
+        method: 'POST',
+        body: {
+          title: cleanTitle,
+          description: formData.description || undefined,
+          placement: formData.placement,
+          includeText: coverIncludeText,
+          extraNotes: coverNotes.trim() || undefined,
+        },
+      });
+      setFormData((prev) => ({ ...prev, mediaUrl: res.data.mediaUrl }));
+      showToast('success', `Banner publicitario generado con IA (${res.data.model}, ${res.data.aspectRatio}).`);
+    } catch (err: any) {
+      showToast('error', err.message || 'No se pudo generar la imagen publicitaria con IA.');
+    } finally {
+      setGeneratingCover(false);
+    }
+  };
+
   return (
     <div className="page-container">
       {/* Encabezado */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Gestión de Publicidad</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Control de banners, marcas patrocinadas, fechas de vigencia y analíticas de impresiones/clics ({ads.length} anuncios).
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Control de banners, marcas patrocinadas, fechas de vigencia y analíticas de impresiones/clics ({ads.length} anuncios).
+        </p>
         <button onClick={handleOpenCreate} className="btn btn-primary">
           <Plus size={18} />
           <span>Nuevo Anuncio</span>
@@ -215,7 +245,7 @@ export const AdsView: React.FC = () => {
                 style={{
                   height: '160px',
                   width: '100%',
-                  background: `linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(17,22,34,0.95) 100%), url(${ad.media_url}) center/cover`,
+                  background: `linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(17,22,34,0.95) 100%), url(${getMediaUrl(ad.media_url)}) center/cover`,
                   display: 'flex',
                   alignItems: 'flex-end',
                   padding: '16px 20px',
@@ -373,16 +403,63 @@ export const AdsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label">URL de Imagen Multimedia *</label>
-            <input
-              type="url"
-              className="form-input"
-              required
-              value={formData.mediaUrl}
-              onChange={(e) => setFormData({ ...formData, mediaUrl: e.target.value })}
-              placeholder="https://images.unsplash.com/photo-..."
-            />
+          <ImageUpload
+            value={formData.mediaUrl}
+            onChange={(url) => setFormData({ ...formData, mediaUrl: url })}
+            label="Imagen Multimedia del Anuncio *"
+            helperText="Sube un banner a uploads/, pega una URL o genéralo automáticamente con IA según la ubicación."
+            disabled={actionLoading || generatingCover}
+          />
+
+          {/* Generación de imagen publicitaria con IA */}
+          <div
+            style={{
+              marginTop: '-6px',
+              marginBottom: '14px',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background: 'rgba(0, 224, 255, 0.05)',
+              border: '1px solid rgba(0, 224, 255, 0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', color: '#7dd3fc', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <ImagePlus size={14} /> Banner publicitario automático con IA
+              </span>
+              <button
+                type="button"
+                onClick={handleGenerateCover}
+                disabled={generatingCover || actionLoading || formData.title.trim().length < 2}
+                className="btn btn-secondary btn-sm"
+                style={{ borderColor: 'rgba(0, 224, 255, 0.45)', color: '#00E0FF', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '0.75rem' }}
+              >
+                {generatingCover ? <RefreshCw size={13} className="spin-animation" /> : <Sparkles size={13} />}
+                <span>{generatingCover ? 'Generando banner...' : formData.mediaUrl ? 'Regenerar banner IA' : 'Generar banner con IA'}</span>
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={coverIncludeText}
+                  onChange={(e) => setCoverIncludeText(e.target.checked)}
+                  disabled={generatingCover}
+                />
+                <span>Incluir título en el banner</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                style={{ flex: 1, minWidth: '180px', padding: '6px 10px', fontSize: '0.78rem' }}
+                placeholder="Indicación visual opcional (ej. atleta con camiseta deportiva negra y luz neón)"
+                value={coverNotes}
+                onChange={(e) => setCoverNotes(e.target.value)}
+                disabled={generatingCover}
+              />
+            </div>
           </div>
 
           <div className="form-group">

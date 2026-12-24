@@ -1,6 +1,7 @@
 import React, { Suspense, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { ExerciseVideoPreviewProvider } from './context/ExerciseVideoPreviewContext';
 import { Sidebar } from './components/Sidebar';
 import type { NavigationTab } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -127,7 +128,9 @@ export const App: React.FC = () => {
   return (
     <ToastProvider>
       <AuthProvider>
-        <AdminLayout />
+        <ExerciseVideoPreviewProvider>
+          <AdminLayout />
+        </ExerciseVideoPreviewProvider>
       </AuthProvider>
     </ToastProvider>
   );

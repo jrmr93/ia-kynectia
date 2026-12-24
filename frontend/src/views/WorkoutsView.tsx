@@ -6,6 +6,7 @@ import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUpload } from '../components/ImageUpload';
 import { CatalogAiSuggestModal } from '../components/CatalogAiSuggestModal';
+import { ExerciseThumbnail } from '../components/ExerciseThumbnail';
 import {
   CalendarCheck2,
   Plus,
@@ -26,7 +27,6 @@ import {
   Sparkles,
   ImagePlus,
   Check,
-  Dumbbell,
 } from 'lucide-react';
 
 const normalizeText = (value?: string): string =>
@@ -58,6 +58,8 @@ export const WorkoutsView: React.FC = () => {
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerMuscleId, setPickerMuscleId] = useState<number | 'all'>('all');
   const [pickerEquipmentId, setPickerEquipmentId] = useState<number | 'all' | 'bodyweight'>('all');
+  const [pickerOnlyUnlinked, setPickerOnlyUnlinked] = useState(false);
+  const [pendingRemoveExerciseIdx, setPendingRemoveExerciseIdx] = useState<number | null>(null);
   const [draggedExerciseIdx, setDraggedExerciseIdx] = useState<number | null>(null);
   const [dragOverExerciseIdx, setDragOverExerciseIdx] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -265,6 +267,8 @@ export const WorkoutsView: React.FC = () => {
     setPickerSearch('');
     setPickerMuscleId('all');
     setPickerEquipmentId('all');
+    setPickerOnlyUnlinked(false);
+    setPendingRemoveExerciseIdx(null);
     setDraggedExerciseIdx(null);
     setDragOverExerciseIdx(null);
     setFormData({
@@ -339,26 +343,37 @@ export const WorkoutsView: React.FC = () => {
     const ex = exercisesList.find((e) => e.id === exerciseId);
     if (!ex) return;
 
-    setFormData((prev) => ({
-      ...prev,
-      exercises: [
-        ...prev.exercises,
-        {
-          _uid: makeExerciseUid(),
-          exercise_id: ex.id,
-          exercise_name: ex.name,
-          exercise_name_en: ex.name_en,
-          demo_image_url: ex.demo_image_url,
-          sequence_order: prev.exercises.length + 1,
-          sets: 4,
-          reps: 10,
-          duration_seconds: 0,
-          rest_seconds: 60,
-          recommended_weight_kg: 0,
-          specific_instructions: '',
-        },
-      ],
-    }));
+    if (formData.exercises.some((item) => Number(item.exercise_id) === exerciseId)) {
+      showToast('info', `"${ex.name}" ya se encuentra agregado en esta rutina.`);
+      return;
+    }
+
+    setFormData((prev) => {
+      if (prev.exercises.some((item) => Number(item.exercise_id) === exerciseId)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        exercises: [
+          ...prev.exercises,
+          {
+            _uid: makeExerciseUid(),
+            exercise_id: ex.id,
+            exercise_name: ex.name,
+            exercise_name_en: ex.name_en,
+            demo_image_url: ex.demo_image_url,
+            demo_video_url: ex.demo_video_url,
+            sequence_order: prev.exercises.length + 1,
+            sets: 4,
+            reps: 10,
+            duration_seconds: 0,
+            rest_seconds: 60,
+            recommended_weight_kg: 0,
+            specific_instructions: '',
+          },
+        ],
+      };
+    });
   };
 
   const handleMoveExercise = (fromIndex: number, toIndex: number) => {
@@ -389,6 +404,9 @@ export const WorkoutsView: React.FC = () => {
         const matchesEquip = (ex.equipment || []).some((eq) => Number(eq.id) === pickerEquipmentId);
         if (!matchesEquip) return false;
       }
+      if (pickerOnlyUnlinked && Number(ex.routines_count || 0) > 0) {
+        return false;
+      }
       if (q) {
         const matchesEs = normalizeText(ex.name).includes(q);
         const matchesEn = normalizeText(ex.name_en).includes(q);
@@ -396,7 +414,7 @@ export const WorkoutsView: React.FC = () => {
       }
       return true;
     });
-  }, [exercisesList, pickerSearch, pickerMuscleId, pickerEquipmentId]);
+  }, [exercisesList, pickerSearch, pickerMuscleId, pickerEquipmentId, pickerOnlyUnlinked]);
 
   const exerciseCountInRoutine = useMemo(() => {
     const map = new Map<number, number>();
@@ -406,54 +424,17 @@ export const WorkoutsView: React.FC = () => {
     return map;
   }, [formData.exercises]);
 
-  const exerciseImageMap = useMemo(() => {
-    const map = new Map<number, string>();
+  const exerciseMetaMap = useMemo(() => {
+    const map = new Map<number, { imageUrl?: string; videoUrl?: string; nameEn?: string }>();
     for (const ex of exercisesList) {
-      if (ex.demo_image_url) {
-        map.set(ex.id, ex.demo_image_url);
-      }
+      map.set(ex.id, {
+        imageUrl: ex.demo_image_url,
+        videoUrl: ex.demo_video_url,
+        nameEn: ex.name_en,
+      });
     }
     return map;
   }, [exercisesList]);
-
-  const renderExerciseThumb = (imageUrl?: string, alt = 'Ejercicio') => {
-    if (imageUrl && imageUrl.trim().length > 0) {
-      return (
-        <img
-          src={getMediaUrl(imageUrl)}
-          alt={alt}
-          style={{
-            width: '40px',
-            height: '48px',
-            borderRadius: '7px',
-            objectFit: 'cover',
-            objectPosition: 'center',
-            flexShrink: 0,
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: '#0b1220',
-          }}
-        />
-      );
-    }
-    return (
-      <div
-        style={{
-          width: '40px',
-          height: '48px',
-          borderRadius: '7px',
-          flexShrink: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'rgba(255,255,255,0.04)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          color: 'var(--text-muted)',
-        }}
-      >
-        <Dumbbell size={16} />
-      </div>
-    );
-  };
 
   const handleRemoveExercise = (index: number) => {
     setFormData((prev) => {
@@ -479,6 +460,19 @@ export const WorkoutsView: React.FC = () => {
     if (formData.exercises.length === 0) {
       showToast('error', 'Debes incluir al menos un ejercicio en la rutina.');
       return;
+    }
+
+    const seenExerciseIds = new Set<number>();
+    for (const item of formData.exercises) {
+      const exId = Number(item.exercise_id);
+      if (seenExerciseIds.has(exId)) {
+        showToast(
+          'error',
+          `El ejercicio "${item.exercise_name || `ID ${exId}`}" está repetido. Quita el duplicado antes de guardar.`
+        );
+        return;
+      }
+      seenExerciseIds.add(exId);
     }
 
     setActionLoading(true);
@@ -638,13 +632,10 @@ export const WorkoutsView: React.FC = () => {
   return (
     <div className="page-container">
       {/* Encabezado */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Rutinas de Entrenamiento</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Diseño, secuenciación de ejercicios, series, repeticiones y versionado ({totalCount} rutinas).
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Diseño, secuenciación de ejercicios, series, repeticiones y versionado ({totalCount} rutinas).
+        </p>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -1252,7 +1243,16 @@ export const WorkoutsView: React.FC = () => {
                   ))}
                 </select>
 
-                {(pickerSearch || pickerMuscleId !== 'all' || pickerEquipmentId !== 'all') && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                  <input
+                    type="checkbox"
+                    checked={pickerOnlyUnlinked}
+                    onChange={(e) => setPickerOnlyUnlinked(e.target.checked)}
+                  />
+                  <span>Sin rutina vinculada</span>
+                </label>
+
+                {(pickerSearch || pickerMuscleId !== 'all' || pickerEquipmentId !== 'all' || pickerOnlyUnlinked) && (
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -1261,6 +1261,7 @@ export const WorkoutsView: React.FC = () => {
                       setPickerSearch('');
                       setPickerMuscleId('all');
                       setPickerEquipmentId('all');
+                      setPickerOnlyUnlinked(false);
                     }}
                   >
                     <X size={13} /> Limpiar
@@ -1284,7 +1285,7 @@ export const WorkoutsView: React.FC = () => {
                   </p>
                 ) : (
                   filteredPickerExercises.map((ex) => {
-                    const countIn = exerciseCountInRoutine.get(ex.id) || 0;
+                    const isAdded = (exerciseCountInRoutine.get(ex.id) || 0) > 0;
                     const equipNames = (ex.equipment || []).map((eq) => eq.name);
                     return (
                       <div
@@ -1296,29 +1297,42 @@ export const WorkoutsView: React.FC = () => {
                           gap: '10px',
                           padding: '8px 10px',
                           borderRadius: '8px',
-                          background: countIn > 0 ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255, 255, 255, 0.03)',
-                          border: countIn > 0 ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(255, 255, 255, 0.07)',
+                          background: isAdded ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.03)',
+                          border: isAdded ? '1px solid rgba(16, 185, 129, 0.55)' : '1px solid rgba(255, 255, 255, 0.07)',
+                          borderLeft: isAdded ? '4px solid #10b981' : '1px solid rgba(255, 255, 255, 0.07)',
+                          boxShadow: isAdded ? '0 0 0 1px rgba(16, 185, 129, 0.12) inset' : 'none',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                          {renderExerciseThumb(ex.demo_image_url, ex.name)}
+                          <ExerciseThumbnail
+                            exerciseId={ex.id}
+                            name={ex.name}
+                            nameEn={ex.name_en}
+                            imageUrl={ex.demo_image_url}
+                            videoUrl={ex.demo_video_url}
+                            width={40}
+                            height={50}
+                          />
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.86rem' }}>
+                              <span style={{ fontWeight: 700, color: isAdded ? '#a7f3d0' : '#ffffff', fontSize: '0.86rem' }}>
                                 {ex.name}
                               </span>
-                              {countIn > 0 && (
+                              {isAdded && (
                                 <span
                                   style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
                                     fontSize: '0.68rem',
                                     fontWeight: 700,
-                                    color: '#10b981',
-                                    background: 'rgba(16, 185, 129, 0.14)',
-                                    padding: '1px 6px',
+                                    color: '#052e16',
+                                    background: '#10b981',
+                                    padding: '2px 7px',
                                     borderRadius: '999px',
                                   }}
                                 >
-                                  En rutina ({countIn})
+                                  <Check size={10} strokeWidth={3} /> Ya agregado
                                 </span>
                               )}
                             </div>
@@ -1344,16 +1358,28 @@ export const WorkoutsView: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-secondary"
+                          disabled={isAdded}
+                          title={isAdded ? 'Este ejercicio ya está en la rutina' : 'Añadir ejercicio a la rutina'}
                           style={{
                             padding: '5px 10px',
                             fontSize: '0.76rem',
-                            borderColor: 'rgba(0, 242, 254, 0.4)',
-                            color: '#00E0FF',
+                            borderColor: isAdded ? 'rgba(16, 185, 129, 0.45)' : 'rgba(0, 242, 254, 0.4)',
+                            background: isAdded ? 'rgba(16, 185, 129, 0.18)' : undefined,
+                            color: isAdded ? '#6ee7b7' : '#00E0FF',
+                            cursor: isAdded ? 'not-allowed' : 'pointer',
                             whiteSpace: 'nowrap',
                           }}
                           onClick={() => handleAddExerciseToRoutine(ex.id)}
                         >
-                          <Plus size={13} /> Añadir
+                          {isAdded ? (
+                            <>
+                              <Check size={13} /> Agregado
+                            </>
+                          ) : (
+                            <>
+                              <Plus size={13} /> Añadir
+                            </>
+                          )}
                         </button>
                       </div>
                     );
@@ -1484,10 +1510,15 @@ export const WorkoutsView: React.FC = () => {
                         #{index + 1}
                       </span>
 
-                      {renderExerciseThumb(
-                        item.demo_image_url || exerciseImageMap.get(item.exercise_id),
-                        item.exercise_name || `Ejercicio ${item.exercise_id}`
-                      )}
+                      <ExerciseThumbnail
+                        exerciseId={item.exercise_id}
+                        name={item.exercise_name || `Ejercicio ${item.exercise_id}`}
+                        nameEn={item.exercise_name_en || exerciseMetaMap.get(item.exercise_id)?.nameEn}
+                        imageUrl={item.demo_image_url || exerciseMetaMap.get(item.exercise_id)?.imageUrl}
+                        videoUrl={item.demo_video_url || exerciseMetaMap.get(item.exercise_id)?.videoUrl}
+                        width={40}
+                        height={50}
+                      />
 
                       <div style={{ flex: '1 1 180px', minWidth: '140px' }}>
                         <p style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.9rem', margin: 0 }}>
@@ -1501,74 +1532,74 @@ export const WorkoutsView: React.FC = () => {
                       </div>
 
                       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Series:</span>
-                        <input
-                          type="number"
-                          className="form-input"
-                          style={{ width: '60px', padding: '4px 6px', textAlign: 'center' }}
-                          min={1}
-                          max={20}
-                          value={item.sets}
-                          onChange={(e) => handleUpdateExerciseParam(index, 'sets', parseInt(e.target.value, 10))}
-                        />
-                      </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Series:</span>
+                          <input
+                            type="number"
+                            className="form-input"
+                            style={{ width: '60px', padding: '4px 6px', textAlign: 'center' }}
+                            min={1}
+                            max={20}
+                            value={item.sets}
+                            onChange={(e) => handleUpdateExerciseParam(index, 'sets', parseInt(e.target.value, 10))}
+                          />
+                        </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Reps:</span>
-                        <input
-                          type="number"
-                          className="form-input"
-                          style={{ width: '60px', padding: '4px 6px', textAlign: 'center' }}
-                          min={1}
-                          max={100}
-                          value={item.reps}
-                          onChange={(e) => handleUpdateExerciseParam(index, 'reps', parseInt(e.target.value, 10))}
-                        />
-                      </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Reps:</span>
+                          <input
+                            type="number"
+                            className="form-input"
+                            style={{ width: '60px', padding: '4px 6px', textAlign: 'center' }}
+                            min={1}
+                            max={100}
+                            value={item.reps}
+                            onChange={(e) => handleUpdateExerciseParam(index, 'reps', parseInt(e.target.value, 10))}
+                          />
+                        </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Descanso (s):</span>
-                        <input
-                          type="number"
-                          className="form-input"
-                          style={{ width: '65px', padding: '4px 6px', textAlign: 'center' }}
-                          min={0}
-                          step={15}
-                          value={item.rest_seconds}
-                          onChange={(e) => handleUpdateExerciseParam(index, 'rest_seconds', parseInt(e.target.value, 10))}
-                        />
-                      </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Descanso (s):</span>
+                          <input
+                            type="number"
+                            className="form-input"
+                            style={{ width: '65px', padding: '4px 6px', textAlign: 'center' }}
+                            min={0}
+                            step={15}
+                            value={item.rest_seconds}
+                            onChange={(e) => handleUpdateExerciseParam(index, 'rest_seconds', parseInt(e.target.value, 10))}
+                          />
+                        </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Kg:</span>
-                        <input
-                          type="number"
-                          className="form-input"
-                          style={{ width: '65px', padding: '4px 6px', textAlign: 'center' }}
-                          min={0}
-                          step={0.5}
-                          value={item.recommended_weight_kg || 0}
-                          onChange={(e) => handleUpdateExerciseParam(index, 'recommended_weight_kg', parseFloat(e.target.value))}
-                        />
-                      </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Kg:</span>
+                          <input
+                            type="number"
+                            className="form-input"
+                            style={{ width: '65px', padding: '4px 6px', textAlign: 'center' }}
+                            min={0}
+                            step={0.5}
+                            value={item.recommended_weight_kg || 0}
+                            onChange={(e) => handleUpdateExerciseParam(index, 'recommended_weight_kg', parseFloat(e.target.value))}
+                          />
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveExercise(index)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#ef4444',
-                          cursor: 'pointer',
-                          padding: '4px',
-                        }}
-                        title="Quitar de la rutina"
-                      >
-                        <X size={18} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingRemoveExerciseIdx(index)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#ef4444',
+                            cursor: 'pointer',
+                            padding: '4px',
+                          }}
+                          title="Quitar de la rutina"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
               </div>
@@ -1663,7 +1694,27 @@ export const WorkoutsView: React.FC = () => {
                   {detailRoutine.exercises?.map((item) => (
                     <tr key={item.id}>
                       <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>#{item.sequence_order}</td>
-                      <td style={{ fontWeight: 600 }}>{item.exercise_name}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <ExerciseThumbnail
+                            exerciseId={item.exercise_id}
+                            name={item.exercise_name || `Ejercicio ${item.exercise_id}`}
+                            nameEn={item.exercise_name_en || exerciseMetaMap.get(item.exercise_id)?.nameEn}
+                            imageUrl={item.demo_image_url || exerciseMetaMap.get(item.exercise_id)?.imageUrl}
+                            videoUrl={item.demo_video_url || exerciseMetaMap.get(item.exercise_id)?.videoUrl}
+                            width={36}
+                            height={46}
+                          />
+                          <div>
+                            <div style={{ color: '#ffffff' }}>{item.exercise_name}</div>
+                            {(item.exercise_name_en || exerciseMetaMap.get(item.exercise_id)?.nameEn) && (
+                              <div style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', fontStyle: 'italic', fontWeight: 400 }}>
+                                {item.exercise_name_en || exerciseMetaMap.get(item.exercise_id)?.nameEn}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
                       <td>
                         <span className="badge badge-info">
                           {item.sets} series x {item.reps} reps
@@ -1691,12 +1742,34 @@ export const WorkoutsView: React.FC = () => {
         onCancel={() => setDeleteRoutine(null)}
       />
 
+      <ConfirmDialog
+        isOpen={pendingRemoveExerciseIdx !== null}
+        title="Quitar ejercicio de la rutina"
+        message={`¿Estás seguro de quitar "${
+          pendingRemoveExerciseIdx !== null
+            ? formData.exercises[pendingRemoveExerciseIdx]?.exercise_name || 'este ejercicio'
+            : ''
+        }" de la rutina actual?`}
+        confirmLabel="Quitar ejercicio"
+        onConfirm={() => {
+          if (pendingRemoveExerciseIdx !== null) {
+            handleRemoveExercise(pendingRemoveExerciseIdx);
+          }
+          setPendingRemoveExerciseIdx(null);
+        }}
+        onCancel={() => setPendingRemoveExerciseIdx(null)}
+      />
+
       <CatalogAiSuggestModal
         isOpen={isSuggestOpen}
         onClose={() => setIsSuggestOpen(false)}
         kind="workouts"
         existingItems={routines.map((r) => ({ id: r.id, name: r.name }))}
-        onAdded={fetchRoutines}
+        muscleGroups={muscleGroups.map((m) => ({ id: m.id, name: m.name }))}
+        onAdded={() => {
+          fetchRoutines();
+          fetchExercisesList();
+        }}
       />
     </div>
   );

@@ -13,6 +13,8 @@ export interface ExerciseFilterOptions {
   muscleGroupId?: number;
   equipmentId?: number;
   isActive?: boolean;
+  sortBy?: string;
+  routineLink?: string;
   page?: number;
   limit?: number;
 }
@@ -80,11 +82,36 @@ export class ExercisesService {
       conditions.push(`EXISTS (SELECT 1 FROM exercise_equipment ee WHERE ee.exercise_id = e.id AND ee.equipment_id = $${params.length})`);
     }
 
+    if (options.routineLink === 'unlinked') {
+      conditions.push(
+        `NOT EXISTS (SELECT 1 FROM routine_exercises re JOIN workout_routines wr ON re.routine_id = wr.id AND wr.deleted_at IS NULL WHERE re.exercise_id = e.id)`
+      );
+    } else if (options.routineLink === 'linked') {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM routine_exercises re JOIN workout_routines wr ON re.routine_id = wr.id AND wr.deleted_at IS NULL WHERE re.exercise_id = e.id)`
+      );
+    }
+
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const countQuery = `SELECT COUNT(*)::int as total FROM exercises e ${whereClause};`;
     const { rows: countRows } = await pool.query(countQuery, params);
     const total = countRows[0].total;
+
+    const orderByClause = (() => {
+      switch (options.sortBy) {
+        case 'no_video_first':
+          return `CASE WHEN e.demo_video_url IS NULL OR TRIM(e.demo_video_url) = '' THEN 0 ELSE 1 END ASC, LOWER(e.name) ASC, e.id ASC`;
+        case 'video_first':
+          return `CASE WHEN e.demo_video_url IS NOT NULL AND TRIM(e.demo_video_url) <> '' THEN 0 ELSE 1 END ASC, LOWER(e.name) ASC, e.id ASC`;
+        case 'name_asc':
+          return `LOWER(e.name) ASC, e.id ASC`;
+        case 'name_desc':
+          return `LOWER(e.name) DESC, e.id ASC`;
+        default:
+          return `e.created_at DESC`;
+      }
+    })();
 
     const query = `
       SELECT e.id, e.name, e.name_en, e.description, e.execution_instructions, e.difficulty_level,
@@ -114,7 +141,7 @@ export class ExercisesService {
               WHERE re.exercise_id = e.id) as routines_count
       FROM exercises e
       ${whereClause}
-      ORDER BY e.created_at DESC
+      ORDER BY ${orderByClause}
       LIMIT $${params.length + 1} OFFSET $${params.length + 2};
     `;
 

@@ -9,7 +9,7 @@ const router = Router();
 const muscleSchema = z.object({
   name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
   description: z.string().optional(),
-  imageUrl: z.string().url('Debe ser una URL válida').optional().or(z.literal('')),
+  imageUrl: z.string().optional().or(z.literal('')),
   isActive: z.boolean().optional(),
 });
 
@@ -23,6 +23,7 @@ router.get('/', MusclesController.list);
 router.post('/autofill', requirePermission('muscles:manage'), MusclesController.autofill);
 router.post('/suggest', requirePermission('muscles:manage'), MusclesController.suggest);
 router.post('/bulk-create', requirePermission('muscles:manage'), MusclesController.bulkCreate);
+router.post('/generate-cover', requirePermission('muscles:manage'), MusclesController.generateCover);
 router.get('/:id', MusclesController.getById);
 router.post('/', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema }), MusclesController.create);
 router.put('/:id', requirePermission('muscles:manage'), validateRequest({ body: muscleSchema.partial() }), MusclesController.update);

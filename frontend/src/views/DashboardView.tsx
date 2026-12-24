@@ -53,13 +53,10 @@ export const DashboardView: React.FC = () => {
   return (
     <div className="page-container">
       {/* Barra superior de acciones */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Resumen General</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Indicadores y métricas operativas obtenidas de PostgreSQL en tiempo real.
-          </p>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Indicadores y métricas operativas obtenidas de PostgreSQL en tiempo real.
+        </p>
         <button onClick={fetchStats} className="btn btn-secondary btn-sm" disabled={loading}>
           <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
           <span>Actualizar Datos</span>

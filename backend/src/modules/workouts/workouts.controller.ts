@@ -277,10 +277,27 @@ export class WorkoutsController {
 
   static async suggest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
+      const muscleGroupIds = Array.isArray(req.body?.muscleGroupIds)
+        ? req.body.muscleGroupIds.map((v: any) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : undefined;
+      const existingExercisesCount =
+        req.body?.existingExercisesCount !== undefined && req.body?.existingExercisesCount !== null && req.body?.existingExercisesCount !== ''
+          ? Number(req.body.existingExercisesCount)
+          : null;
+      const newExercisesCount =
+        req.body?.newExercisesCount !== undefined && req.body?.newExercisesCount !== null && req.body?.newExercisesCount !== ''
+          ? Number(req.body.newExercisesCount)
+          : null;
+
       const result = await CatalogAiService.suggestWorkouts(
         req.body?.count,
         req.body?.difficultyLevel,
-        req.body?.focusNotes
+        req.body?.focusNotes,
+        {
+          muscleGroupIds,
+          existingExercisesCount,
+          newExercisesCount,
+        }
       );
       sendSuccess(res, result, `Se sugirieron ${result.suggestions.length} rutinas nuevas.`);
     } catch (error) {

@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImageUpload } from '../components/ImageUpload';
 import { HumanBodyVisualizer } from '../components/HumanBodyVisualizer';
 import { SuggestExercisesModal } from '../components/SuggestExercisesModal';
+import { ExerciseThumbnail } from '../components/ExerciseThumbnail';
 import {
   Activity,
   Plus,
@@ -29,7 +30,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  KeyRound,
   AlertTriangle,
   Wand2,
 } from 'lucide-react';
@@ -126,6 +126,8 @@ export const ExercisesView: React.FC = () => {
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [routineLinkFilter, setRoutineLinkFilter] = useState<'all' | 'unlinked' | 'linked'>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'no_video_first' | 'video_first' | 'name_asc' | 'name_desc'>('recent');
   const [selectedMuscleGroupId, setSelectedMuscleGroupId] = useState<number | null>(null);
   const [hoveredMuscleGroupId, setHoveredMuscleGroupId] = useState<number | null>(null);
   const [showBodyVisualizer, setShowBodyVisualizer] = useState(true);
@@ -138,6 +140,7 @@ export const ExercisesView: React.FC = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
   const [deleteExercise, setDeleteExercise] = useState<Exercise | null>(null);
+  const [confirmDeleteVideoOpen, setConfirmDeleteVideoOpen] = useState(false);
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -445,14 +448,13 @@ export const ExercisesView: React.FC = () => {
     }
   };
 
-  const handleRemoveVideo = async () => {
+  const handleRemoveVideo = () => {
     if (!formData.demoVideoUrl) return;
+    setConfirmDeleteVideoOpen(true);
+  };
 
-    const confirmDelete = window.confirm(
-      '¿Deseas eliminar este video? Se borrará permanentemente del almacenamiento para no consumir espacio en disco.'
-    );
-    if (!confirmDelete) return;
-
+  const confirmRemoveVideo = async () => {
+    if (!formData.demoVideoUrl) return;
     setActionLoading(true);
     try {
       if (editingExercise?.id && editingExercise.demo_video_url === formData.demoVideoUrl) {
@@ -470,6 +472,7 @@ export const ExercisesView: React.FC = () => {
       showToast('error', err.message || 'Error al eliminar el video.');
     } finally {
       setActionLoading(false);
+      setConfirmDeleteVideoOpen(false);
     }
   };
 
@@ -495,6 +498,8 @@ export const ExercisesView: React.FC = () => {
       if (typeFilter !== 'all') params.exerciseType = typeFilter;
       if (statusFilter !== 'all') params.publicationStatus = statusFilter;
       if (selectedMuscleGroupId) params.muscleGroupId = selectedMuscleGroupId;
+      if (routineLinkFilter !== 'all') params.routineLink = routineLinkFilter;
+      if (sortBy !== 'recent') params.sortBy = sortBy;
 
       const res = await apiRequest<Exercise[]>('/exercises', { params });
       setExercises(res.data);
@@ -507,7 +512,7 @@ export const ExercisesView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, search, difficultyFilter, typeFilter, statusFilter, selectedMuscleGroupId, showToast]);
+  }, [page, search, difficultyFilter, typeFilter, statusFilter, selectedMuscleGroupId, routineLinkFilter, sortBy, showToast]);
 
   useEffect(() => {
     fetchAuxiliaryData();
@@ -719,12 +724,9 @@ export const ExercisesView: React.FC = () => {
     <div className="page-container">
       {/* Encabezado */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>Catálogo de Ejercicios</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Repositorio maestro de movimientos, instrucciones técnicas, seguridad y multimedia ({totalCount} registrados).
-          </p>
-        </div>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
+          Repositorio maestro de movimientos, instrucciones técnicas, seguridad y multimedia ({totalCount} registrados).
+        </p>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -874,6 +876,38 @@ export const ExercisesView: React.FC = () => {
             <option value="archived">Archivado</option>
           </select>
 
+          <select
+            className="form-select"
+            value={routineLinkFilter}
+            onChange={(e) => {
+              setRoutineLinkFilter(e.target.value as any);
+              setPage(1);
+            }}
+            style={{ width: '185px' }}
+            title="Filtrar por vinculación a rutinas"
+          >
+            <option value="all">Todas (rutinas)</option>
+            <option value="unlinked">Sin rutina vinculada</option>
+            <option value="linked">En alguna rutina</option>
+          </select>
+
+          <select
+            className="form-select"
+            value={sortBy}
+            onChange={(e) => {
+              setSortBy(e.target.value as any);
+              setPage(1);
+            }}
+            style={{ width: '185px' }}
+            title="Ordenar ejercicios por video/portada o por nombre"
+          >
+            <option value="recent">Orden: Más recientes</option>
+            <option value="no_video_first">Sin video primero</option>
+            <option value="video_first">Con video primero</option>
+            <option value="name_asc">Nombre: A → Z</option>
+            <option value="name_desc">Nombre: Z → A</option>
+          </select>
+
           <button onClick={fetchExercises} className="btn btn-secondary btn-sm" title="Recargar">
             <RefreshCw size={16} className={loading ? 'spin-animation' : ''} />
           </button>
@@ -918,52 +952,16 @@ export const ExercisesView: React.FC = () => {
                 >
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div
-                        style={{
-                          width: ex.demo_video_url ? '36px' : '46px',
-                          height: ex.demo_video_url ? '64px' : '46px',
-                          borderRadius: '8px',
-                          background: ex.demo_image_url && !ex.demo_video_url
-                            ? `url(${getMediaUrl(ex.demo_image_url)}) center/cover`
-                            : ex.demo_video_url
-                              ? '#000000'
-                              : 'rgba(0, 242, 254, 0.1)',
-                          border: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                          position: 'relative',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {ex.demo_video_url ? (
-                          <video
-                            src={getMediaUrl(ex.demo_video_url)}
-                            muted
-                            loop
-                            autoPlay
-                            playsInline
-                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                          />
-                        ) : !ex.demo_image_url ? (
-                          <Activity size={18} color="var(--accent-cyan)" />
-                        ) : null}
-                        {ex.demo_video_url && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              bottom: '2px',
-                              right: '2px',
-                              background: 'rgba(0,0,0,0.7)',
-                              borderRadius: '3px',
-                              padding: '1px 3px',
-                            }}
-                          >
-                            <Film size={10} color="#00f2fe" />
-                          </div>
-                        )}
-                      </div>
+                      <ExerciseThumbnail
+                        exerciseId={ex.id}
+                        name={ex.name}
+                        nameEn={ex.name_en}
+                        imageUrl={ex.demo_image_url}
+                        videoUrl={ex.demo_video_url}
+                        width={40}
+                        height={54}
+                        borderRadius={8}
+                      />
                       <div>
                         <p style={{ fontWeight: 600, color: '#ffffff' }}>{ex.name}</p>
                         {ex.name_en && (
@@ -1215,16 +1213,6 @@ export const ExercisesView: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiConfig((v) => !v)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 10px' }}
-                  title="Configurar API Key y modelo de Google Gemini"
-                >
-                  <KeyRound size={14} />
-                  <span>{geminiConfig?.configured ? 'Key Gemini' : 'Configurar Key'}</span>
-                </button>
                 <button
                   type="button"
                   onClick={handleAutofillExercise}
@@ -1931,6 +1919,16 @@ export const ExercisesView: React.FC = () => {
         loading={actionLoading}
         onConfirm={handleDelete}
         onCancel={() => setDeleteExercise(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmDeleteVideoOpen}
+        title="Eliminar Video Demostrativo"
+        message="¿Deseas eliminar este video? Se borrará permanentemente del almacenamiento del servidor para liberar espacio en disco."
+        confirmLabel="Eliminar Video"
+        loading={actionLoading}
+        onConfirm={confirmRemoveVideo}
+        onCancel={() => setConfirmDeleteVideoOpen(false)}
       />
 
       {/* Modal Sugerir Ejercicios por Músculo con IA (Gemini) */}

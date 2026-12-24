@@ -13,6 +13,7 @@ import {
 import { apiRequest } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { Modal } from './Modal';
+import { ExerciseThumbnail } from './ExerciseThumbnail';
 
 export type CatalogAiKind = 'muscles' | 'equipment' | 'workouts';
 
@@ -21,6 +22,7 @@ interface CatalogAiSuggestModalProps {
   onClose: () => void;
   kind: CatalogAiKind;
   existingItems: { id: number; name: string; extra?: string }[];
+  muscleGroups?: { id: number; name: string }[];
   onAdded: () => void;
 }
 
@@ -63,8 +65,8 @@ const META: Record<
     plural: 'rutinas',
     suggestPath: '/workouts/suggest',
     bulkPath: '/workouts/bulk-create',
-    counts: [2, 3, 4, 6],
-    defaultCount: 3,
+    counts: [1, 2, 3, 4, 6],
+    defaultCount: 1,
     placeholder: 'Ej: hipertrofia push/pull, fuerza principiante, full body rápido...',
   },
 };
@@ -96,6 +98,7 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
   onClose,
   kind,
   existingItems,
+  muscleGroups = [],
   onAdded,
 }) => {
   const { showToast } = useToast();
@@ -105,6 +108,9 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('');
   const [focusNotes, setFocusNotes] = useState('');
+  const [selectedMuscleIds, setSelectedMuscleIds] = useState<number[]>([]);
+  const [existingExercisesCount, setExistingExercisesCount] = useState<number>(3);
+  const [newExercisesCount, setNewExercisesCount] = useState<number>(2);
 
   const [generating, setGenerating] = useState(false);
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -124,7 +130,24 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
     setLastModel(null);
   }, [isOpen, cfg.defaultCount]);
 
+  const toggleMuscle = (id: number) => {
+    setSelectedMuscleIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleGenerate = async () => {
+    if (kind === 'workouts') {
+      if (muscleGroups.length > 0 && selectedMuscleIds.length === 0) {
+        showToast('error', 'Selecciona al menos 1 grupo muscular para sugerir rutinas.');
+        return;
+      }
+      if (existingExercisesCount + newExercisesCount <= 0) {
+        showToast('error', 'Indica al menos 1 ejercicio (existente o nuevo) por rutina.');
+        return;
+      }
+    }
+
     setGenerating(true);
     setSuggestions([]);
     setSkippedDuplicates([]);
@@ -137,7 +160,12 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
         focusNotes: focusNotes.trim() || null,
       };
       if (kind === 'equipment' && categoryFilter) body.category = categoryFilter;
-      if (kind === 'workouts' && difficultyFilter) body.difficultyLevel = difficultyFilter;
+      if (kind === 'workouts') {
+        if (difficultyFilter) body.difficultyLevel = difficultyFilter;
+        if (selectedMuscleIds.length > 0) body.muscleGroupIds = selectedMuscleIds;
+        body.existingExercisesCount = existingExercisesCount;
+        body.newExercisesCount = newExercisesCount;
+      }
 
       const res = await apiRequest<{
         suggestions: any[];
@@ -312,7 +340,7 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
               >
                 {cfg.counts.map((c) => (
                   <option key={c} value={c}>
-                    {c} {cfg.plural}
+                    {c} {c === 1 ? cfg.singular : cfg.plural}
                   </option>
                 ))}
               </select>
@@ -340,22 +368,60 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
             )}
 
             {kind === 'workouts' && (
-              <div style={{ width: '160px' }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>
-                  Dificultad
-                </label>
-                <select
-                  className="form-select"
-                  value={difficultyFilter}
-                  onChange={(e) => setDifficultyFilter(e.target.value)}
-                  disabled={generating || adding}
-                >
-                  <option value="">Variada</option>
-                  <option value="beginner">Principiante</option>
-                  <option value="intermediate">Intermedio</option>
-                  <option value="advanced">Avanzado</option>
-                </select>
-              </div>
+              <>
+                <div style={{ width: '160px' }}>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                    Dificultad
+                  </label>
+                  <select
+                    className="form-select"
+                    value={difficultyFilter}
+                    onChange={(e) => setDifficultyFilter(e.target.value)}
+                    disabled={generating || adding}
+                  >
+                    <option value="">Variada</option>
+                    <option value="beginner">Principiante</option>
+                    <option value="intermediate">Intermedio</option>
+                    <option value="advanced">Avanzado</option>
+                  </select>
+                </div>
+
+                <div style={{ width: '145px' }}>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                    Existentes / rutina
+                  </label>
+                  <select
+                    className="form-select"
+                    value={existingExercisesCount}
+                    onChange={(e) => setExistingExercisesCount(Number(e.target.value))}
+                    disabled={generating || adding}
+                  >
+                    {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                      <option key={n} value={n}>
+                        {n} existente{n === 1 ? '' : 's'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ width: '145px' }}>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }}>
+                    Nuevos / rutina
+                  </label>
+                  <select
+                    className="form-select"
+                    value={newExercisesCount}
+                    onChange={(e) => setNewExercisesCount(Number(e.target.value))}
+                    disabled={generating || adding}
+                  >
+                    {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                      <option key={n} value={n}>
+                        {n} nuevo{n === 1 ? '' : 's'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
             )}
 
             <div style={{ flex: 1, minWidth: '200px' }}>
@@ -392,6 +458,63 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
               )}
             </button>
           </div>
+
+          {kind === 'workouts' && muscleGroups.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '6px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.76rem', color: '#cbd5e1', fontWeight: 600 }}>
+                  Músculos objetivo ({selectedMuscleIds.length} seleccionado{selectedMuscleIds.length === 1 ? '' : 's'}) *
+                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>
+                    • Total por rutina: {existingExercisesCount} existente(s) + {newExercisesCount} nuevo(s) = {existingExercisesCount + newExercisesCount} ejercicios
+                  </span>
+                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMuscleIds(muscleGroups.map((m) => m.id))}
+                    disabled={generating || adding}
+                    style={{ background: 'none', border: 'none', color: '#00E0FF', fontSize: '0.72rem', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMuscleIds([])}
+                    disabled={generating || adding || selectedMuscleIds.length === 0}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {muscleGroups.map((m) => {
+                  const active = selectedMuscleIds.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => toggleMuscle(m.id)}
+                      disabled={generating || adding}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.75rem',
+                        fontWeight: active ? 700 : 500,
+                        cursor: 'pointer',
+                        border: active ? '1px solid #00E0FF' : '1px solid rgba(255,255,255,0.16)',
+                        background: active ? 'rgba(0, 224, 255, 0.2)' : 'rgba(255,255,255,0.04)',
+                        color: active ? '#e0f2fe' : '#cbd5e1',
+                        transition: 'all 0.12s ease',
+                      }}
+                    >
+                      {active ? `✓ ${m.name}` : m.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Lista de existentes */}
@@ -564,7 +687,17 @@ export const CatalogAiSuggestModal: React.FC<CatalogAiSuggestModalProps> = ({
                             {isExpanded && (
                               <div style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(0,0,0,0.3)', fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                 {item.exercises.map((ex: any, i: number) => (
-                                  <div key={`${item.name}-${ex.exerciseName}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <div key={`${item.name}-${ex.exerciseName}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    <ExerciseThumbnail
+                                      exerciseId={ex.exerciseId || null}
+                                      name={ex.exerciseName}
+                                      nameEn={ex.exerciseNameEn}
+                                      imageUrl={ex.demoImageUrl}
+                                      videoUrl={ex.demoVideoUrl}
+                                      width={30}
+                                      height={38}
+                                      borderRadius={5}
+                                    />
                                     <strong style={{ color: '#ffffff' }}>{i + 1}. {ex.exerciseName}</strong>
                                     {ex.isNew && (
                                       <span

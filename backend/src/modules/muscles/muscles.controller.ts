@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { MusclesService } from './muscles.service';
 import { CatalogAiService } from '../ai/catalogAi.service';
+import { RoutineCoverAiService } from '../ai/routineCoverAi.service';
 import { sendSuccess, parseIdParam } from '../../utils/response';
 
 export class MusclesController {
@@ -93,6 +94,19 @@ export class MusclesController {
         req.admin?.email
       );
       sendSuccess(res, result, `Se añadieron ${result.created.length} grupo(s) musculares.`, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async generateCover(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await RoutineCoverAiService.generateMuscleCover({
+        name: String(req.body?.name || ''),
+        description: req.body?.description ? String(req.body.description) : undefined,
+        extraNotes: req.body?.extraNotes ? String(req.body.extraNotes) : undefined,
+      });
+      sendSuccess(res, result, `Portada de grupo muscular generada con ${result.model}.`);
     } catch (error) {
       next(error);
     }
