@@ -262,5 +262,58 @@ interface KynectiaApiService {
 
     @DELETE("reminders/{id}")
     suspend fun deleteReminder(@Path("id") id: Int, @Query("userId") userId: Int): ApiResponse<JsonElement?>
+
+    @GET("nutrition/goals")
+    suspend fun getNutritionGoals(@Query("userId") userId: Int): ApiResponse<NutritionGoalDto>
+
+    @PUT("nutrition/goals")
+    suspend fun updateNutritionGoals(@Body body: UpdateNutritionGoalsRequest): ApiResponse<NutritionGoalDto>
+
+    @GET("nutrition/foods")
+    suspend fun getNutritionFoods(
+        @Query("userId") userId: Int,
+        @Query("search") search: String? = null
+    ): ApiResponse<List<FoodCatalogItem>>
+
+    @POST("nutrition/foods")
+    suspend fun createNutritionFood(@Body body: CreateFoodRequest): ApiResponse<FoodCatalogItem>
+
+    @GET("nutrition/daily")
+    suspend fun getNutritionDaily(
+        @Query("userId") userId: Int,
+        @Query("date") date: String? = null
+    ): ApiResponse<NutritionDailyResponse>
+
+    @POST("nutrition/logs")
+    suspend fun createNutritionLog(@Body body: CreateNutritionLogRequest): ApiResponse<NutritionLogItem>
+
+    @DELETE("nutrition/logs/{id}")
+    suspend fun deleteNutritionLog(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int
+    ): ApiResponse<JsonElement?>
+
+    @POST("nutrition/water")
+    suspend fun addNutritionWater(@Body body: AddNutritionWaterRequest): ApiResponse<JsonElement?>
+
+    @DELETE("nutrition/water/{id}")
+    suspend fun deleteNutritionWater(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int
+    ): ApiResponse<JsonElement?>
+
+    @GET("nutrition/stats")
+    suspend fun getNutritionStats(
+        @Query("userId") userId: Int,
+        @Query("range") range: String = "7d"
+    ): ApiResponse<NutritionStatsResponse>
+
+    @Multipart
+    @POST("nutrition/ai-estimate")
+    suspend fun estimateMealWithAi(
+        @Part("userId") userId: okhttp3.RequestBody,
+        @Part("description") description: okhttp3.RequestBody? = null,
+        @Part photo: okhttp3.MultipartBody.Part? = null
+    ): ApiResponse<AiMealEstimateResponse>
 }
 

@@ -141,6 +141,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private var lastExercisesVersion: Long = 0L
     private var lastBodyProgressVersion: Long = 0L
     private var lastRemindersVersion: Long = 0L
+    private var lastNutritionVersion: Long = 0L
 
     // Estado del motor de entrenamiento autónomo en TV
     private data class StandaloneSetConfig(
@@ -1786,6 +1787,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     TvTrainingRepository.bumpRemindersRefresh()
                 }
+                "nutrition" -> {
+                    val ver = obj.optLong("nutritionVersion", 0L)
+                    if (ver > 0L) {
+                        lastNutritionVersion = ver
+                    }
+                    TvTrainingRepository.bumpNutritionRefresh()
+                }
                 "ble_scale" -> {
                     val mac = if (obj.isNull("mac_address")) null else obj.optString("mac_address", "").ifBlank { null }
                     val name = if (obj.isNull("name")) null else obj.optString("name", "").ifBlank { null }
@@ -2296,6 +2304,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                                     TvTrainingRepository.bumpRemindersRefresh()
                                 }
                                 lastRemindersVersion = status.remindersVersion
+                            }
+                            if (status.nutritionVersion > 0L) {
+                                if (lastNutritionVersion != 0L && status.nutritionVersion > lastNutritionVersion) {
+                                    TvTrainingRepository.bumpNutritionRefresh()
+                                }
+                                lastNutritionVersion = status.nutritionVersion
                             }
                         }
 

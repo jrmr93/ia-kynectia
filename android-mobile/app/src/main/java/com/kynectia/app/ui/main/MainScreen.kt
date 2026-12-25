@@ -327,7 +327,7 @@ fun MainScreen(
                     BodyProgressScreen(repository = repository)
                 }
                 MainTab.NUTRITION -> {
-                    NutritionScreen()
+                    NutritionScreen(repository = repository)
                 }
                 MainTab.REMINDERS -> {
                     RemindersScreen(repository = repository)

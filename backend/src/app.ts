@@ -28,6 +28,7 @@ import spotifyRoutes from './modules/spotify/spotify.routes';
 import bodyProgressRoutes from './modules/bodyProgress/bodyProgress.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
 import remindersRoutes from './modules/reminders/reminders.routes';
+import nutritionRoutes from './modules/nutrition/nutrition.routes';
 
 export const createApp = (): Application => {
   const app = express();
@@ -157,6 +158,7 @@ export const createApp = (): Application => {
   apiV1.use('/body-progress', bodyProgressRoutes);
   apiV1.use('/notifications', notificationsRoutes);
   apiV1.use('/reminders', remindersRoutes);
+  apiV1.use('/nutrition', nutritionRoutes);
 
   app.use('/api/v1', apiV1);
 

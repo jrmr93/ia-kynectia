@@ -180,6 +180,7 @@ data class TvSessionStatus(
     val exercisesVersion: Long = 0L,
     val bodyProgressVersion: Long = 0L,
     val remindersVersion: Long = 0L,
+    val nutritionVersion: Long = 0L,
     val pairedScaleMac: String? = null,
     val pairedScaleName: String? = null,
     val userRoutines: List<WorkoutRoutine>? = null,

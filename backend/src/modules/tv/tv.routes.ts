@@ -1382,6 +1382,8 @@ router.get('/session/:sessionId', async (req: Request, res: Response) => {
     routinesVersion: versions.routinesVersion,
     exercisesVersion: versions.exercisesVersion,
     bodyProgressVersion: versions.bodyProgressVersion,
+    remindersVersion: versions.remindersVersion,
+    nutritionVersion: versions.nutritionVersion,
     pairedScaleMac: session.isPaired ? pairedScaleMac : null,
     pairedScaleName: session.isPaired ? pairedScaleName : null,
     userRoutines: session.userRoutines || [],

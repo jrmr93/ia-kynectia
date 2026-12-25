@@ -399,6 +399,7 @@ data class SyncStatusData(
     val usersVersion: Long = 0L,
     val bodyProgressVersion: Long = 0L,
     val remindersVersion: Long = 0L,
+    val nutritionVersion: Long = 0L,
     val isUserActive: Boolean = true,
     val checkedUserId: Int? = null,
     val subscription: UserSubscriptionEntitlements? = null,

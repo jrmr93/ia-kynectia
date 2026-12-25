@@ -118,6 +118,13 @@ class TvTrainingRepository(private val context: Context) {
             _remindersRefreshTrigger.value = System.currentTimeMillis()
         }
 
+        private val _nutritionRefreshTrigger = MutableStateFlow(0L)
+        val nutritionRefreshTrigger: StateFlow<Long> = _nutritionRefreshTrigger.asStateFlow()
+
+        fun bumpNutritionRefresh() {
+            _nutritionRefreshTrigger.value = System.currentTimeMillis()
+        }
+
         fun applyRemoteMyRoutines(data: TvMyRoutinesResponse) {
             _myRoutinesState.value = data
         }

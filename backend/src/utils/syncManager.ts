@@ -4,6 +4,7 @@ export interface SyncVersions {
   usersVersion: number;
   bodyProgressVersion: number;
   remindersVersion: number;
+  nutritionVersion: number;
   lastUpdated: number;
 }
 
@@ -13,6 +14,7 @@ class SyncManager {
   private usersVersion: number = Date.now();
   private bodyProgressVersion: number = Date.now();
   private remindersVersion: number = Date.now();
+  private nutritionVersion: number = Date.now();
 
   bumpRoutines(): number {
     this.routinesVersion = Date.now();
@@ -39,6 +41,11 @@ class SyncManager {
     return this.remindersVersion;
   }
 
+  bumpNutrition(): number {
+    this.nutritionVersion = Date.now();
+    return this.nutritionVersion;
+  }
+
   getVersions(): SyncVersions {
     return {
       routinesVersion: this.routinesVersion,
@@ -46,12 +53,14 @@ class SyncManager {
       usersVersion: this.usersVersion,
       bodyProgressVersion: this.bodyProgressVersion,
       remindersVersion: this.remindersVersion,
+      nutritionVersion: this.nutritionVersion,
       lastUpdated: Math.max(
         this.routinesVersion,
         this.exercisesVersion,
         this.usersVersion,
         this.bodyProgressVersion,
-        this.remindersVersion
+        this.remindersVersion,
+        this.nutritionVersion
       ),
     };
   }

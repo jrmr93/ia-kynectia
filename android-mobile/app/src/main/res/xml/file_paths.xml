@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="progress_camera_cache" path="progress_photos/" />
     <files-path name="progress_camera_files" path="progress_photos/" />
+    <cache-path name="nutrition_camera_cache" path="nutrition_photos/" />
+    <files-path name="nutrition_camera_files" path="nutrition_photos/" />
 </paths>

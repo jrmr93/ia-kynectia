@@ -45,6 +45,7 @@ class TrainingRepository(private val context: Context) {
     private var lastExercisesVersion: Long = 0L
     private var lastBodyProgressVersion: Long = 0L
     private var lastRemindersVersion: Long = 0L
+    private var lastNutritionVersion: Long = 0L
 
     companion object {
         private const val TAG = "TrainingRepository"
@@ -78,6 +79,13 @@ class TrainingRepository(private val context: Context) {
 
         fun bumpRemindersRefresh() {
             _remindersRefreshTrigger.value = System.currentTimeMillis()
+        }
+
+        private val _nutritionRefreshTrigger = MutableStateFlow(0L)
+        val nutritionRefreshTrigger: StateFlow<Long> = _nutritionRefreshTrigger.asStateFlow()
+
+        fun bumpNutritionRefresh() {
+            _nutritionRefreshTrigger.value = System.currentTimeMillis()
         }
 
         private val _globalAppConnectionMode = MutableStateFlow("internet")
@@ -219,6 +227,12 @@ class TrainingRepository(private val context: Context) {
                                     }
                                 }
                                 lastRemindersVersion = data.remindersVersion
+                            }
+                            if (data.nutritionVersion > 0L) {
+                                if (lastNutritionVersion != 0L && data.nutritionVersion > lastNutritionVersion) {
+                                    bumpNutritionRefresh()
+                                }
+                                lastNutritionVersion = data.nutritionVersion
                             }
                         }
                     }
