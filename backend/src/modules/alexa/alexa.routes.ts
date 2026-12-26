@@ -5,6 +5,9 @@ import { URL } from 'url';
 import { TvService, TvSession } from '../tv/tv.routes';
 import { sendSuccess } from '../../utils/response';
 import { pool } from '../../database/pool';
+import { syncManager } from '../../utils/syncManager';
+import { PlansService } from '../plans/plans.service';
+import { WorkoutsService } from '../workouts/workouts.service';
 import {
   AlexaTimerContext,
   cancelRestTimer,
@@ -30,6 +33,7 @@ interface AlexaRequestEnvelope {
     sessionId?: string;
     application?: { applicationId?: string };
     user?: { userId?: string; accessToken?: string; permissions?: { consentToken?: string } };
+    attributes?: Record<string, any>;
   };
   context?: {
     System?: {
@@ -164,7 +168,12 @@ async function verifyAlexaSignatureIfPresent(req: Request): Promise<{ ok: boolea
   }
 }
 
-function buildAlexaResponse(speechText: string, shouldEndSession = true, repromptText?: string) {
+function buildAlexaResponse(
+  speechText: string,
+  shouldEndSession = true,
+  repromptText?: string,
+  sessionAttributes?: Record<string, any>
+) {
   const response: any = {
     version: '1.0',
     response: {
@@ -180,6 +189,10 @@ function buildAlexaResponse(speechText: string, shouldEndSession = true, repromp
       shouldEndSession,
     },
   };
+
+  if (sessionAttributes && Object.keys(sessionAttributes).length > 0) {
+    response.sessionAttributes = sessionAttributes;
+  }
 
   if (!shouldEndSession && repromptText) {
     response.response.reprompt = {
@@ -272,6 +285,182 @@ function normalizeRoutineText(raw: string): string {
     .replace(/\b(de|del|la|el|los|las|y|con|para|rutina|entrenamiento|mi)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function todayGuayaquil(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Guayaquil',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function resolveAthleteIdForAlexa(session: TvSession | null): number | null {
+  if (session?.pairedAthleteId && session.pairedAthleteId > 0) {
+    return session.pairedAthleteId;
+  }
+  const envId = process.env.ALEXA_DEFAULT_ATHLETE_ID
+    ? parseInt(process.env.ALEXA_DEFAULT_ATHLETE_ID, 10)
+    : NaN;
+  return Number.isInteger(envId) && envId > 0 ? envId : null;
+}
+
+function normalizeExerciseText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(de|del|la|el|los|las|y|con|para|en|al|un|una|ejercicio|muestrame|muestra|ver|abre|abrir)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function findExerciseBySpokenName(
+  spokenName: string
+): Promise<{ match: { id: number; name: string } | null; suggestions: string[] }> {
+  let rows: any[] = [];
+  try {
+    const res = await pool.query(
+      `SELECT id, name, name_en FROM exercises WHERE deleted_at IS NULL AND is_active = true ORDER BY name ASC LIMIT 500;`
+    );
+    rows = res.rows;
+  } catch (err) {
+    console.warn('⚠️ Error consultando ejercicios para Alexa:', err);
+    return { match: null, suggestions: [] };
+  }
+
+  const target = normalizeExerciseText(spokenName);
+  if (!target || rows.length === 0) {
+    return { match: null, suggestions: rows.slice(0, 4).map((r) => String(r.name)) };
+  }
+
+  // 1. Coincidencia exacta normalizada (español o inglés)
+  const exact = rows.find(
+    (r) =>
+      normalizeExerciseText(String(r.name || '')) === target ||
+      (r.name_en && normalizeExerciseText(String(r.name_en)) === target)
+  );
+  if (exact) return { match: { id: Number(exact.id), name: String(exact.name) }, suggestions: [] };
+
+  // 2. Coincidencia por inclusión
+  const includesMatch = rows.find((r) => {
+    const es = normalizeExerciseText(String(r.name || ''));
+    const en = r.name_en ? normalizeExerciseText(String(r.name_en)) : '';
+    return (es && (es.includes(target) || target.includes(es))) ||
+           (en && (en.includes(target) || target.includes(en)));
+  });
+  if (includesMatch) {
+    return { match: { id: Number(includesMatch.id), name: String(includesMatch.name) }, suggestions: [] };
+  }
+
+  // 3. Puntuación por palabras compartidas
+  const targetWords = target.split(' ').filter((w) => w.length >= 2);
+  let best: { id: number; name: string; score: number } | null = null;
+  const scored: Array<{ id: number; name: string; score: number }> = [];
+  for (const r of rows) {
+    const combined = `${normalizeExerciseText(String(r.name || ''))} ${normalizeExerciseText(String(r.name_en || ''))}`.trim();
+    const words = combined.split(' ').filter((w) => w.length >= 2);
+    let score = 0;
+    for (const tw of targetWords) {
+      if (words.some((w) => w === tw || w.startsWith(tw) || tw.startsWith(w))) {
+        score += 1;
+      }
+    }
+    if (score > 0) {
+      const entry = { id: Number(r.id), name: String(r.name), score };
+      scored.push(entry);
+      if (!best || score > best.score) best = entry;
+    }
+  }
+  if (best) {
+    return { match: { id: best.id, name: best.name }, suggestions: [] };
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return { match: null, suggestions: scored.slice(0, 4).map((s) => s.name) };
+}
+
+function normalizeMuscleText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(de|del|la|el|los|las|para|ejercicios|ejercicio|musculo|grupo|muscular)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const MUSCLE_SYNONYMS: Array<{ patterns: string[]; target: string }> = [
+  { patterns: ['pecho', 'pectoral', 'pectorales', 'chest'], target: 'pectorales' },
+  { patterns: ['espalda', 'dorsal', 'dorsales', 'back'], target: 'dorsales y espalda' },
+  { patterns: ['hombro', 'hombros', 'deltoide', 'deltoides', 'shoulder', 'shoulders'], target: 'deltoides (hombros)' },
+  { patterns: ['bicep', 'biceps', 'brazo', 'brazos'], target: 'biceps' },
+  { patterns: ['tricep', 'triceps'], target: 'triceps' },
+  { patterns: ['abdomen', 'abdominal', 'abdominales', 'abs', 'core', 'panza'], target: 'abdomen y core' },
+  { patterns: ['pierna', 'piernas', 'cuadricep', 'cuadriceps', 'muslo', 'muslos', 'legs'], target: 'cuadriceps' },
+  { patterns: ['isquio', 'isquios', 'isquiotibial', 'isquiotibiales', 'femoral', 'femorales', 'hamstring'], target: 'isquiotibiales' },
+  { patterns: ['gluteo', 'gluteos', 'cola', 'glutes'], target: 'gluteos' },
+  { patterns: ['pantorrilla', 'pantorrillas', 'gemelo', 'gemelos', 'calf', 'calves'], target: 'pantorrillas' },
+];
+
+async function findMuscleGroupBySpokenName(
+  spokenName: string
+): Promise<{ match: { id: number; name: string } | null; available: string[] }> {
+  let rows: any[] = [];
+  try {
+    const res = await pool.query(
+      `SELECT id, name FROM muscle_groups WHERE deleted_at IS NULL ORDER BY name ASC;`
+    );
+    rows = res.rows;
+  } catch (err) {
+    console.warn('⚠️ Error consultando grupos musculares para Alexa:', err);
+    return { match: null, available: [] };
+  }
+
+  const available = rows.map((r) => String(r.name));
+  const rawNorm = normalizeMuscleText(spokenName);
+  if (!rawNorm || rows.length === 0) return { match: null, available };
+
+  // Expandir sinónimos frecuentes en español/inglés
+  let canonical = rawNorm;
+  for (const syn of MUSCLE_SYNONYMS) {
+    if (syn.patterns.some((p) => rawNorm === p || rawNorm.includes(p))) {
+      canonical = syn.target;
+      break;
+    }
+  }
+
+  const exact = rows.find((r) => {
+    const n = normalizeMuscleText(String(r.name || ''));
+    return n === canonical || n === rawNorm;
+  });
+  if (exact) return { match: { id: Number(exact.id), name: String(exact.name) }, available };
+
+  const includesMatch = rows.find((r) => {
+    const n = normalizeMuscleText(String(r.name || ''));
+    return n.includes(canonical) || canonical.includes(n) || n.includes(rawNorm) || rawNorm.includes(n);
+  });
+  if (includesMatch) return { match: { id: Number(includesMatch.id), name: String(includesMatch.name) }, available };
+
+  return { match: null, available };
+}
+
+function parseWaterAmountMl(slots: Record<string, AlexaSlot> | undefined): number | null {
+  const num = parseSlotNumber(slots, 'amountMl', 'amount', 'waterAmount');
+  if (num === null || num <= 0) return null;
+  const rawUnit = String(slots?.waterUnit?.value || 'ml').toLowerCase().trim();
+  let ml = num;
+  if (rawUnit.includes('litro') || rawUnit === 'l' || rawUnit === 'lt' || rawUnit === 'lts') {
+    ml = num * 1000;
+  } else if (rawUnit.includes('vaso')) {
+    ml = num * 250;
+  }
+  const rounded = Math.round(ml);
+  if (rounded < 1 || rounded > 5000) return null;
+  return rounded;
 }
 
 async function findRoutineBySpokenName(
@@ -473,7 +662,7 @@ router.post('/', async (req: Request, res: Response) => {
   if (intentName === 'AMAZON.HelpIntent') {
     return res.status(200).json(
       buildAlexaResponse(
-        'Puedes controlar tu entrenamiento en Kynectia diciendo: siguiente serie, salta descanso, siguiente ejercicio, ejercicio anterior, pausa, reanuda, agrega una serie, pon sesenta kilos, pon doce repeticiones, gira la pantalla, o termina el entrenamiento.',
+        'Puedes decir: muéstrame el ejercicio sentadilla, tomé 250 mililitros de agua, qué rutina toca hoy, empieza rutina y el nombre, o durante un entrenamiento: siguiente serie, salta descanso, pon sesenta kilos, gira la pantalla, o termina el entrenamiento.',
         false,
         '¿Qué comando quieres enviar a Kynectia?'
       )
@@ -488,6 +677,187 @@ router.post('/', async (req: Request, res: Response) => {
     return res.status(200).json(
       buildAlexaResponse('No reconocí ese comando de Kynectia. Puedes decir siguiente serie, siguiente ejercicio o salta descanso.', true)
     );
+  }
+
+  // Confirmación Sí/No tras preguntar si desea empezar la rutina sugerida del día
+  const sessionAttrs = envelope?.session?.attributes || {};
+  if (intentName === 'AMAZON.YesIntent' && sessionAttrs.pendingRoutineId) {
+    const pendingId = Number(sessionAttrs.pendingRoutineId);
+    const pendingName = String(sessionAttrs.pendingRoutineName || 'tu rutina');
+    if (!session) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una sesión de Kynectia vinculada. Abre la app en tu TV o celular primero.', true)
+      );
+    }
+    if (live) {
+      return res.status(200).json(
+        buildAlexaResponse(`Ya tienes en curso la rutina ${live.routineName}. Termínala antes de empezar ${pendingName}.`, true)
+      );
+    }
+    TvService.startRoutineRemotely(session.sessionId, pendingId, pendingName);
+    return res.status(200).json(
+      buildAlexaResponse(`Empezando la rutina ${pendingName}. ¡Mucho éxito!`, true)
+    );
+  }
+
+  if (intentName === 'AMAZON.NoIntent' && sessionAttrs.pendingRoutineId) {
+    return res.status(200).json(
+      buildAlexaResponse('Entendido. Cuando quieras empezar, solo dímelo.', true)
+    );
+  }
+
+  // 1) Mostrar información de un ejercicio sincronizado en TV y móvil
+  if (intentName === 'ShowExerciseIntent') {
+    if (!session) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una sesión de Kynectia vinculada. Abre la app en tu TV o celular primero.', true)
+      );
+    }
+    const spokenExercise = String(slots?.exerciseName?.value || '').trim();
+    if (!spokenExercise) {
+      return res.status(200).json(
+        buildAlexaResponse(
+          'Dime el nombre del ejercicio que quieres ver, por ejemplo: muéstrame el ejercicio press de banca.',
+          false,
+          '¿Qué ejercicio quieres visualizar?'
+        )
+      );
+    }
+    const { match, suggestions } = await findExerciseBySpokenName(spokenExercise);
+    if (!match) {
+      const hint = suggestions.length > 0 ? ` Quizás buscabas: ${suggestions.join(', ')}.` : '';
+      return res.status(200).json(
+        buildAlexaResponse(`No encontré el ejercicio ${spokenExercise}.${hint}`, true)
+      );
+    }
+    TvService.showExerciseRemotely(session.sessionId, match.id, match.name);
+    return res.status(200).json(
+      buildAlexaResponse(`Mostrando ${match.name} en tus pantallas.`, true)
+    );
+  }
+
+  // 1B) Mostrar ejercicios filtrados por grupo muscular sincronizado en TV y móvil
+  if (intentName === 'ShowMuscleExercisesIntent') {
+    if (!session) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una sesión de Kynectia vinculada. Abre la app en tu TV o celular primero.', true)
+      );
+    }
+    const spokenMuscle = String(slots?.muscleName?.value || '').trim();
+    if (!spokenMuscle) {
+      return res.status(200).json(
+        buildAlexaResponse(
+          'Dime de qué grupo muscular quieres ver ejercicios, por ejemplo: muéstrame ejercicios de espalda.',
+          false,
+          '¿De qué grupo muscular quieres ver ejercicios?'
+        )
+      );
+    }
+    const { match, available } = await findMuscleGroupBySpokenName(spokenMuscle);
+    if (!match) {
+      const hint = available.length > 0 ? ` Los grupos disponibles son: ${available.slice(0, 6).join(', ')}.` : '';
+      return res.status(200).json(
+        buildAlexaResponse(`No encontré el grupo muscular ${spokenMuscle}.${hint}`, true)
+      );
+    }
+    TvService.showMuscleExercisesRemotely(session.sessionId, match.name);
+    return res.status(200).json(
+      buildAlexaResponse(`Mostrando ejercicios de ${match.name} en tus pantallas.`, true)
+    );
+  }
+
+  // 2) Registrar consumo de agua automáticamente
+  if (intentName === 'LogWaterIntent') {
+    const userId = resolveAthleteIdForAlexa(session);
+    if (!userId) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una cuenta de Kynectia vinculada para registrar el agua. Vincula tu app primero.', true)
+      );
+    }
+    const amountMl = parseWaterAmountMl(slots);
+    if (!amountMl) {
+      return res.status(200).json(
+        buildAlexaResponse(
+          'No entendí la cantidad de agua. Por ejemplo di: tomé 250 mililitros de agua.',
+          false,
+          '¿Cuántos mililitros de agua tomaste?'
+        )
+      );
+    }
+    try {
+      const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
+      if (!entitlements.features.allowNutritionModule) {
+        return res.status(200).json(
+          buildAlexaResponse(`Tu plan ${entitlements.planName} no incluye el módulo de alimentación y agua.`, true)
+        );
+      }
+      const date = todayGuayaquil();
+      await pool.query(
+        `INSERT INTO nutrition_water_logs (user_id, log_date, amount_ml) VALUES ($1, $2::date, $3);`,
+        [userId, date, amountMl]
+      );
+      const totalRes = await pool.query(
+        `SELECT COALESCE(SUM(amount_ml), 0)::int AS total_ml FROM nutrition_water_logs WHERE user_id = $1 AND log_date = $2::date;`,
+        [userId, date]
+      );
+      const totalMl = Number(totalRes.rows[0]?.total_ml || amountMl);
+      const nutritionVersion = syncManager.bumpNutrition();
+      TvService.notifyUserEvent(userId, 'nutrition', { action: 'water', date, amountMl, nutritionVersion });
+      return res.status(200).json(
+        buildAlexaResponse(`Listo, registré ${amountMl} mililitros de agua. Hoy llevas ${totalMl} mililitros.`, true)
+      );
+    } catch (err) {
+      console.warn('⚠️ Error registrando agua desde Alexa:', err);
+      return res.status(200).json(
+        buildAlexaResponse('Ocurrió un error al registrar el agua. Intenta nuevamente en unos segundos.', true)
+      );
+    }
+  }
+
+  // 3) Consultar qué rutina toca hoy según la sugerencia cíclica
+  if (intentName === 'TodayRoutineIntent') {
+    const userId = resolveAthleteIdForAlexa(session);
+    if (!userId) {
+      return res.status(200).json(
+        buildAlexaResponse('No encuentro una cuenta de Kynectia vinculada. Abre la app y vincula tu cuenta primero.', true)
+      );
+    }
+    try {
+      const data = await WorkoutsService.getMyRoutines(userId);
+      if (!data.cyclicRoutinesEnabled) {
+        return res.status(200).json(
+          buildAlexaResponse(
+            'La sugerencia cíclica de rutinas está desactivada. Activa la opción de rutinas cíclicas en Ajustes de la app para que pueda decirte qué rutina toca hoy.',
+            true
+          )
+        );
+      }
+      if (!data.suggestedNextRoutineId || !data.suggestedNextRoutineName) {
+        return res.status(200).json(
+          buildAlexaResponse(
+            'Tienes activada la sugerencia cíclica, pero todavía no tienes rutinas agregadas en Mis Rutinas.',
+            true
+          )
+        );
+      }
+      const rName = data.suggestedNextRoutineName;
+      return res.status(200).json(
+        buildAlexaResponse(
+          `Hoy te toca la rutina ${rName}. ¿Deseas empezar esta rutina?`,
+          false,
+          `¿Quieres que inicie la rutina ${rName}? Di sí o no.`,
+          {
+            pendingRoutineId: data.suggestedNextRoutineId,
+            pendingRoutineName: rName,
+          }
+        )
+      );
+    } catch (err) {
+      console.warn('⚠️ Error consultando rutina del día desde Alexa:', err);
+      return res.status(200).json(
+        buildAlexaResponse('No pude consultar la rutina de hoy en este momento. Intenta de nuevo.', true)
+      );
+    }
   }
 
   // Comandos que solo requieren TV vinculada (iniciar rutina, rotar pantalla y música)
@@ -745,6 +1115,12 @@ router.post('/', async (req: Request, res: Response) => {
       TvService.pushCommand(session.sessionId, 'FINISH_WORKOUT');
       await cancelRestTimer(session.sessionId, alexaTimerCtx);
       return res.status(200).json(buildAlexaResponse('Entrenamiento terminado y guardado en tu historial. ¡Buen trabajo!', true));
+    }
+
+    case 'DiscardWorkoutIntent': {
+      TvService.pushCommand(session.sessionId, 'DISCARD_WORKOUT');
+      await cancelRestTimer(session.sessionId, alexaTimerCtx);
+      return res.status(200).json(buildAlexaResponse('Entrenamiento terminado sin guardar.', true));
     }
 
     default:

@@ -129,7 +129,7 @@ fun SubscriptionPlanBadge(
                     PlanFeatureRow("Recomendaciones de seguridad", f.allowSafetyRecommendations)
                     PlanFeatureRow("Historial y calendario", f.allowWorkoutHistory)
                     PlanFeatureRow("Peso y medidas corporales", f.allowBodyMeasurements)
-                    PlanFeatureRow("Báscula Bluetooth (OKOK)", f.allowBleScale)
+                    PlanFeatureRow("Báscula Bluetooth (BLE)", f.allowBleScale)
                     PlanFeatureRow("Fotografías de progreso", f.allowProgressPhotos)
                     PlanFeatureRow("Módulo de alimentación", f.allowNutritionModule)
                     PlanFeatureRow(

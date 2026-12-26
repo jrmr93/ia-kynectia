@@ -9,11 +9,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.HealthAndSafety
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,41 +28,46 @@ import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.theme.*
 import kotlinx.coroutines.launch
 
-private data class ChoiceOption(val value: String, val label: String, val subtitle: String = "")
+private data class ChoiceOption(
+    val value: String,
+    val label: String,
+    val subtitle: String = "",
+    val icon: ImageVector = Icons.Default.CheckCircle
+)
 
 private val GENDER_OPTIONS = listOf(
-    ChoiceOption("male", "Masculino"),
-    ChoiceOption("female", "Femenino"),
-    ChoiceOption("other", "Otro"),
-    ChoiceOption("unspecified", "Prefiero no decir"),
+    ChoiceOption("male", "Masculino", icon = Icons.Default.Male),
+    ChoiceOption("female", "Femenino", icon = Icons.Default.Female),
+    ChoiceOption("other", "Otro", icon = Icons.Default.Transgender),
+    ChoiceOption("unspecified", "Prefiero no decir", icon = Icons.Default.PersonOutline),
 )
 
 private val GOAL_OPTIONS = listOf(
-    ChoiceOption("hypertrophy", "Hipertrofia Muscular", "Ganar masa muscular y volumen"),
-    ChoiceOption("strength", "Fuerza y Potencia", "Aumentar cargas y fuerza máxima"),
-    ChoiceOption("fat_loss", "Pérdida de Grasa", "Definición y gasto calórico"),
-    ChoiceOption("endurance", "Resistencia", "Capacidad aeróbica y aguante"),
-    ChoiceOption("mobility", "Movilidad y Salud", "Flexibilidad, postura y bienestar"),
+    ChoiceOption("hypertrophy", "Hipertrofia Muscular", "Ganar masa muscular y volumen", Icons.Default.FitnessCenter),
+    ChoiceOption("strength", "Fuerza y Potencia", "Aumentar cargas y fuerza máxima", Icons.Default.Bolt),
+    ChoiceOption("fat_loss", "Pérdida de Grasa", "Definición y gasto calórico", Icons.Default.LocalFireDepartment),
+    ChoiceOption("endurance", "Resistencia", "Capacidad aeróbica y aguante", Icons.AutoMirrored.Filled.DirectionsRun),
+    ChoiceOption("mobility", "Movilidad y Salud", "Flexibilidad, postura y bienestar", Icons.Default.SelfImprovement),
 )
 
 private val LEVEL_OPTIONS = listOf(
-    ChoiceOption("beginner", "Principiante", "Menos de 6 meses entrenando"),
-    ChoiceOption("intermediate", "Intermedio", "6 meses a 2 años de experiencia"),
-    ChoiceOption("advanced", "Avanzado", "Más de 2 años entrenando constante"),
+    ChoiceOption("beginner", "Principiante", "Menos de 6 meses entrenando", Icons.Default.Spa),
+    ChoiceOption("intermediate", "Intermedio", "6 meses a 2 años de experiencia", Icons.Default.TrendingUp),
+    ChoiceOption("advanced", "Avanzado", "Más de 2 años entrenando constante", Icons.Default.EmojiEvents),
 )
 
 private val ACTIVITY_OPTIONS = listOf(
-    ChoiceOption("sedentary", "Sedentario", "Trabajo sentado, poco movimiento"),
-    ChoiceOption("light", "Ligero", "Caminatas ocasionales"),
-    ChoiceOption("moderate", "Moderado", "Activo varios días a la semana"),
-    ChoiceOption("high", "Alto", "Trabajo físico o deporte frecuente"),
+    ChoiceOption("sedentary", "Sedentario", "Trabajo sentado, poco movimiento", Icons.Default.EventSeat),
+    ChoiceOption("light", "Ligero", "Caminatas ocasionales", Icons.AutoMirrored.Filled.DirectionsWalk),
+    ChoiceOption("moderate", "Moderado", "Activo varios días a la semana", Icons.AutoMirrored.Filled.DirectionsRun),
+    ChoiceOption("high", "Alto", "Trabajo físico o deporte frecuente", Icons.Default.FlashOn),
 )
 
 private val LOCATION_OPTIONS = listOf(
-    ChoiceOption("gym", "Gimnasio"),
-    ChoiceOption("home", "Casa"),
-    ChoiceOption("outdoor", "Aire libre"),
-    ChoiceOption("mixed", "Mixto"),
+    ChoiceOption("gym", "Gimnasio", icon = Icons.Default.FitnessCenter),
+    ChoiceOption("home", "Casa", icon = Icons.Default.Home),
+    ChoiceOption("outdoor", "Aire libre", icon = Icons.Default.Park),
+    ChoiceOption("mixed", "Mixto", icon = Icons.Default.SwapHoriz),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -261,6 +265,7 @@ fun OnboardingScreen(
                             value = fullName,
                             onValueChange = { fullName = it },
                             label = { Text("Nombre completo") },
+                            leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = CianTech, modifier = Modifier.size(19.dp)) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -271,6 +276,7 @@ fun OnboardingScreen(
                                 value = heightText,
                                 onValueChange = { heightText = it; errorMsg = null },
                                 label = { Text("Estatura (cm) *") },
+                                leadingIcon = { Icon(Icons.Default.Straighten, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(19.dp)) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -281,6 +287,7 @@ fun OnboardingScreen(
                                 value = weightText,
                                 onValueChange = { weightText = it; errorMsg = null },
                                 label = { Text("Peso actual (kg) *") },
+                                leadingIcon = { Icon(Icons.Default.MonitorWeight, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(19.dp)) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -294,6 +301,7 @@ fun OnboardingScreen(
                                 onValueChange = { birthDate = it },
                                 label = { Text("Nacimiento (AAAA-MM-DD)") },
                                 placeholder = { Text("1995-08-20") },
+                                leadingIcon = { Icon(Icons.Default.Cake, contentDescription = null, tint = CianTech, modifier = Modifier.size(19.dp)) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -303,6 +311,7 @@ fun OnboardingScreen(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 label = { Text("Teléfono (opcional)") },
+                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = CianTech, modifier = Modifier.size(19.dp)) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -310,12 +319,13 @@ fun OnboardingScreen(
                                 colors = onboardingFieldColors()
                             )
                         }
-                        Text("Género", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.Default.Wc, "Género")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GENDER_OPTIONS.forEach { opt ->
                                 FilterChip(
                                     selected = gender == opt.value,
                                     onClick = { gender = opt.value },
+                                    leadingIcon = { Icon(opt.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                     label = { Text(opt.label) },
                                     colors = onboardingChipColors()
                                 )
@@ -328,6 +338,7 @@ fun OnboardingScreen(
                             SelectableOptionCard(
                                 title = opt.label,
                                 subtitle = opt.subtitle,
+                                icon = opt.icon,
                                 selected = fitnessGoal == opt.value,
                                 onClick = { fitnessGoal = opt.value }
                             )
@@ -337,6 +348,7 @@ fun OnboardingScreen(
                             onValueChange = { targetWeightText = it },
                             label = { Text("Peso objetivo en kg (opcional)") },
                             placeholder = { Text("Ej. 72") },
+                            leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(19.dp)) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -346,29 +358,31 @@ fun OnboardingScreen(
                     }
 
                     2 -> {
-                        Text("Nivel de experiencia", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.Default.MilitaryTech, "Nivel de experiencia")
                         LEVEL_OPTIONS.forEach { opt ->
                             SelectableOptionCard(
                                 title = opt.label,
                                 subtitle = opt.subtitle,
+                                icon = opt.icon,
                                 selected = fitnessLevel == opt.value,
                                 onClick = { fitnessLevel = opt.value }
                             )
                         }
 
-                        Text("Nivel de actividad diaria", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.AutoMirrored.Filled.DirectionsRun, "Nivel de actividad diaria")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ACTIVITY_OPTIONS.forEach { opt ->
                                 FilterChip(
                                     selected = activityLevel == opt.value,
                                     onClick = { activityLevel = opt.value },
+                                    leadingIcon = { Icon(opt.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                     label = { Text(opt.label) },
                                     colors = onboardingChipColors()
                                 )
                             }
                         }
 
-                        Text("¿Cuántos días por semana entrenas? ($daysPerWeek días)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.Default.CalendarMonth, "¿Cuántos días por semana entrenas? ($daysPerWeek días)")
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             (1..7).forEach { d ->
                                 FilterChip(
@@ -381,7 +395,7 @@ fun OnboardingScreen(
                             }
                         }
 
-                        Text("Duración preferida por sesión", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.Default.Timer, "Duración preferida por sesión")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(30, 45, 60, 75, 90).forEach { mins ->
                                 FilterChip(
@@ -393,12 +407,13 @@ fun OnboardingScreen(
                             }
                         }
 
-                        Text("¿Dónde entrenas normalmente?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        OnboardingSectionTitle(Icons.Default.Place, "¿Dónde entrenas normalmente?")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             LOCATION_OPTIONS.forEach { opt ->
                                 FilterChip(
                                     selected = trainingLocation == opt.value,
                                     onClick = { trainingLocation = opt.value },
+                                    leadingIcon = { Icon(opt.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                     label = { Text(opt.label) },
                                     colors = onboardingChipColors()
                                 )
@@ -412,6 +427,7 @@ fun OnboardingScreen(
                             onValueChange = { injuriesNotes = it },
                             label = { Text("Lesiones o molestias articulares (opcional)") },
                             placeholder = { Text("Ej. Molestia leve en hombro derecho o rodilla...") },
+                            leadingIcon = { Icon(Icons.Default.Healing, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(19.dp)) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 100.dp),
@@ -423,6 +439,7 @@ fun OnboardingScreen(
                             onValueChange = { healthNotes = it },
                             label = { Text("Otras notas de salud (opcional)") },
                             placeholder = { Text("Ej. Asma, hipertensión controlada, recomendaciones médicas...") },
+                            leadingIcon = { Icon(Icons.Default.MedicalInformation, contentDescription = null, tint = CianTech, modifier = Modifier.size(19.dp)) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 100.dp),
@@ -435,12 +452,18 @@ fun OnboardingScreen(
                             border = BorderStroke(1.dp, CianTech.copy(alpha = 0.3f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "Toda esta información se sincroniza de forma segura con tu cuenta Kynectia y podrás actualizarla en cualquier momento desde Ajustes.",
-                                fontSize = 12.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Sync, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Toda esta información se sincroniza de forma segura con tu cuenta Kynectia y podrás actualizarla en cualquier momento desde Ajustes.",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -537,9 +560,18 @@ fun OnboardingScreen(
 }
 
 @Composable
+private fun OnboardingSectionTitle(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+    }
+}
+
+@Composable
 private fun SelectableOptionCard(
     title: String,
     subtitle: String,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -553,8 +585,22 @@ private fun SelectableOptionCard(
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) CianTech.copy(alpha = 0.2f) else Color(0x18FFFFFF),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) KynectiaLime else CianTech,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,

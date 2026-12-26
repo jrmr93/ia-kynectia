@@ -12,6 +12,7 @@ data class TvNutritionGoalDto(
     val fiber_g: Double = 30.0,
     val water_ml: Int = 2500,
     val meal_slots: List<String> = listOf("Desayuno", "Almuerzo", "Cena", "Snacks"),
+    val calc_formula: String = "mifflin_st_jeor",
     val is_auto_calculated: Boolean = true
 )
 
@@ -148,5 +149,6 @@ data class TvUpdateNutritionGoalsRequest(
     val fat_g: Double? = null,
     val fiber_g: Double? = null,
     val water_ml: Int? = null,
-    val meal_slots: List<String>? = null
+    val meal_slots: List<String>? = null,
+    val calc_formula: String? = null
 )

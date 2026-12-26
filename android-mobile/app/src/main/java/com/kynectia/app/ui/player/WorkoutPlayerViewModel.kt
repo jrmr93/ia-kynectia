@@ -300,6 +300,18 @@ class WorkoutPlayerViewModel(
                     if (setNum != null && setNum >= 1) {
                         selectSet(setNum - 1, reopenIfCompleted = true)
                     }
+                } else if (cmd.command.startsWith("SHOW_EXERCISE:", ignoreCase = true)) {
+                    val exId = cmd.command.substringAfter(":").toIntOrNull()
+                    if (exId != null && exId > 0) {
+                        TvCastManager.requestShowExercise(exId)
+                    }
+                } else if (cmd.command.startsWith("SHOW_MUSCLE_EXERCISES:", ignoreCase = true)) {
+                    val muscle = cmd.command.substringAfter(":").trim()
+                    if (muscle.isNotBlank()) {
+                        TvCastManager.requestShowMuscleExercises(muscle)
+                    }
+                } else if (cmd.command.equals("NUTRITION_REFRESH", ignoreCase = true)) {
+                    TrainingRepository.bumpNutritionRefresh()
                 }
             }
         }

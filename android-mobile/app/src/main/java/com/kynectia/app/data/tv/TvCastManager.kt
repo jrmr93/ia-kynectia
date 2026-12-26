@@ -133,11 +133,38 @@ object TvCastManager {
     private val _pendingStartRoutineId = MutableStateFlow<Int?>(null)
     val pendingStartRoutineId: StateFlow<Int?> = _pendingStartRoutineId.asStateFlow()
 
+    private val _pendingShowExerciseId = MutableStateFlow<Int?>(null)
+    val pendingShowExerciseId: StateFlow<Int?> = _pendingShowExerciseId.asStateFlow()
+
+    private val _pendingShowMuscleExercises = MutableStateFlow<String?>(null)
+    val pendingShowMuscleExercises: StateFlow<String?> = _pendingShowMuscleExercises.asStateFlow()
+
     @Volatile
     private var lastAutoOpenedTvSessionId: Int? = null
 
     fun consumePendingStartRoutineId() {
         _pendingStartRoutineId.value = null
+    }
+
+    fun consumePendingShowExerciseId() {
+        _pendingShowExerciseId.value = null
+    }
+
+    fun requestShowExercise(exerciseId: Int) {
+        if (exerciseId > 0) {
+            _pendingShowExerciseId.value = exerciseId
+        }
+    }
+
+    fun consumePendingShowMuscleExercises() {
+        _pendingShowMuscleExercises.value = null
+    }
+
+    fun requestShowMuscleExercises(muscleName: String) {
+        val clean = muscleName.trim()
+        if (clean.isNotBlank()) {
+            _pendingShowMuscleExercises.value = clean
+        }
     }
 
     /**
@@ -272,6 +299,21 @@ object TvCastManager {
                                                 if (rId != null && rId > 0) {
                                                     _pendingStartRoutineId.value = rId
                                                 }
+                                            }
+                                            raw.startsWith("SHOW_EXERCISE:", ignoreCase = true) -> {
+                                                val exId = raw.substringAfter(":").toIntOrNull()
+                                                if (exId != null && exId > 0) {
+                                                    _pendingShowExerciseId.value = exId
+                                                }
+                                            }
+                                            raw.startsWith("SHOW_MUSCLE_EXERCISES:", ignoreCase = true) -> {
+                                                val muscle = raw.substringAfter(":").trim()
+                                                if (muscle.isNotBlank()) {
+                                                    _pendingShowMuscleExercises.value = muscle
+                                                }
+                                            }
+                                            raw.equals("NUTRITION_REFRESH", ignoreCase = true) -> {
+                                                TrainingRepository.bumpNutritionRefresh()
                                             }
                                             raw.equals("MEDIA_PLAY_PAUSE", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "PLAY_PAUSE")
                                             raw.equals("MEDIA_NEXT", ignoreCase = true) -> MusicControlManager.executeLocalAction(context, "NEXT")
@@ -643,6 +685,18 @@ object TvCastManager {
                                                 ctx,
                                                 cmd.command.removePrefix("MEDIA_")
                                             )
+                                        } else if (cmd.command.startsWith("SHOW_EXERCISE:", ignoreCase = true)) {
+                                            val exId = cmd.command.substringAfter(":").toIntOrNull()
+                                            if (exId != null && exId > 0) {
+                                                _pendingShowExerciseId.value = exId
+                                            }
+                                        } else if (cmd.command.startsWith("SHOW_MUSCLE_EXERCISES:", ignoreCase = true)) {
+                                            val muscle = cmd.command.substringAfter(":").trim()
+                                            if (muscle.isNotBlank()) {
+                                                _pendingShowMuscleExercises.value = muscle
+                                            }
+                                        } else if (cmd.command.equals("NUTRITION_REFRESH", ignoreCase = true)) {
+                                            TrainingRepository.bumpNutritionRefresh()
                                         } else if (cmd.command.isNotBlank()) {
                                             onCommand(cmd)
                                         }

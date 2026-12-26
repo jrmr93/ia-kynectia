@@ -7,6 +7,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,11 +37,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,9 +87,215 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+@Composable
+private fun AnimatedBleScaleVisual(
+    isScanning: Boolean,
+    isWeighing: Boolean,
+    isStable: Boolean,
+    stabilityProgress: Float,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "ble_scale_anim")
+    val radarPulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radar_pulse"
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_pulse"
+    )
+    val weighBounce by infinite.animateFloat(
+        initialValue = -1.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "weigh_bounce"
+    )
+    val animatedStability by animateFloatAsState(
+        targetValue = if (isStable) 1f else stabilityProgress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 110f),
+        label = "stability_arc"
+    )
+
+    val accent = when {
+        isStable -> SuccessGreen
+        isWeighing -> CianTech
+        isScanning -> KynectiaLime
+        else -> Color(0xFF64748B)
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = if (isWeighing) weighBounce else 0f
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+
+            // Ondas de radar Bluetooth mientras busca señal o está pesando
+            if (isScanning && !isStable) {
+                listOf(0f, 0.5f).forEach { offset ->
+                    val p = (radarPulse + offset) % 1f
+                    val radius = w * (0.30f + p * 0.24f)
+                    drawCircle(
+                        color = accent.copy(alpha = (1f - p) * 0.55f),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+
+            // Aro de estabilización progresiva alrededor de la báscula
+            if (isWeighing || isStable) {
+                drawArc(
+                    color = accent.copy(alpha = 0.20f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.04f, h * 0.04f),
+                    size = Size(w * 0.92f, h * 0.92f),
+                    style = Stroke(width = 3.dp.toPx())
+                )
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = animatedStability * 360f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.04f, h * 0.04f),
+                    size = Size(w * 0.92f, h * 0.92f),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // Cuerpo de vidrio templado de la báscula inteligente
+            val padLeft = w * 0.17f
+            val padTop = h * 0.17f
+            val padSize = w * 0.66f
+            val cornerR = CornerRadius(w * 0.12f, w * 0.12f)
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1E293B), Color(0xFF090F1D)),
+                    startY = padTop,
+                    endY = padTop + padSize
+                ),
+                topLeft = Offset(padLeft, padTop),
+                size = Size(padSize, padSize),
+                cornerRadius = cornerR
+            )
+
+            // Contorno de la plataforma
+            drawRoundRect(
+                color = accent.copy(alpha = if (isScanning || isWeighing || isStable) 0.85f else 0.45f),
+                topLeft = Offset(padLeft, padTop),
+                size = Size(padSize, padSize),
+                cornerRadius = cornerR,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+
+            // 4 electrodos metálicos de bioimpedancia en las esquinas
+            val elecAlpha = if (isWeighing) glowPulse else if (isStable) 1f else 0.72f
+            val elecBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFE2E8F0).copy(alpha = elecAlpha),
+                    Color(0xFF94A3B8).copy(alpha = elecAlpha)
+                )
+            )
+            val eW = padSize * 0.18f
+            val eH = padSize * 0.25f
+            val eOffX = padSize * 0.08f
+            val eOffY = padSize * 0.24f
+            listOf(
+                Offset(padLeft + eOffX, padTop + eOffY),
+                Offset(padLeft + padSize - eOffX - eW, padTop + eOffY),
+                Offset(padLeft + eOffX, padTop + padSize - eOffY - eH),
+                Offset(padLeft + padSize - eOffX - eW, padTop + padSize - eOffY - eH)
+            ).forEach { pos ->
+                drawRoundRect(
+                    brush = elecBrush,
+                    topLeft = pos,
+                    size = Size(eW, eH),
+                    cornerRadius = CornerRadius(eW * 0.45f, eW * 0.45f)
+                )
+            }
+
+            // Líneas curvas deportivas centrales
+            val curveL = Path().apply {
+                moveTo(padLeft + padSize * 0.30f, padTop + padSize * 0.06f)
+                quadraticTo(padLeft + padSize * 0.40f, cy, padLeft + padSize * 0.30f, padTop + padSize * 0.94f)
+            }
+            val curveR = Path().apply {
+                moveTo(padLeft + padSize * 0.70f, padTop + padSize * 0.06f)
+                quadraticTo(padLeft + padSize * 0.60f, cy, padLeft + padSize * 0.70f, padTop + padSize * 0.94f)
+            }
+            drawPath(curveL, Color.White.copy(alpha = 0.28f), style = Stroke(width = 1.dp.toPx()))
+            drawPath(curveR, Color.White.copy(alpha = 0.28f), style = Stroke(width = 1.dp.toPx()))
+
+            // Pantalla LCD superior iluminada
+            val lcdW = padSize * 0.44f
+            val lcdH = padSize * 0.19f
+            val lcdLeft = cx - lcdW / 2f
+            val lcdTop = padTop + padSize * 0.09f
+            val lcdColor = when {
+                isStable -> SuccessGreen
+                isWeighing -> Color(0xFF0EA5E9)
+                isScanning -> Color(0xFF0284C7).copy(alpha = 0.55f + 0.45f * glowPulse)
+                else -> Color(0xFF1E3A5F)
+            }
+            drawRoundRect(
+                color = lcdColor,
+                topLeft = Offset(lcdLeft, lcdTop),
+                size = Size(lcdW, lcdH),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            )
+            // Segmentos luminosos en la pantalla LCD
+            val segAlpha = if (isScanning || isWeighing || isStable) 0.92f else 0.38f
+            val segW = lcdW * 0.14f
+            val segH = lcdH * 0.46f
+            val segTop = lcdTop + (lcdH - segH) / 2f
+            val segGap = lcdW * 0.055f
+            var sx = lcdLeft + lcdW * 0.14f
+            repeat(3) { idx ->
+                val lit = when {
+                    isStable -> true
+                    isWeighing -> idx <= ((radarPulse * 3f).toInt())
+                    isScanning -> idx == ((radarPulse * 3f).toInt() % 3)
+                    else -> false
+                }
+                drawRoundRect(
+                    color = if (lit) Color.White.copy(alpha = segAlpha) else Color.White.copy(alpha = 0.25f),
+                    topLeft = Offset(sx, segTop),
+                    size = Size(segW, segH),
+                    cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                )
+                sx += segW + segGap
+            }
+        }
+    }
+}
+
 private enum class PhotoSlot(val label: String) {
     FRONT("Frontal"),
-    SIDE("Lateral"),
+    SIDE("Lat. Izq."),
+    SIDE_RIGHT("Lat. Der."),
     BACK("Espalda")
 }
 
@@ -177,6 +398,7 @@ fun BodyProgressScreen(
     // Fotos opcionales con cámara (EXCLUSIVO Mobile)
     var photoFrontFile by remember { mutableStateOf<File?>(null) }
     var photoSideFile by remember { mutableStateOf<File?>(null) }
+    var photoSideRightFile by remember { mutableStateOf<File?>(null) }
     var photoBackFile by remember { mutableStateOf<File?>(null) }
     var activePhotoSlot by remember { mutableStateOf<PhotoSlot?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -203,6 +425,7 @@ fun BodyProgressScreen(
             when (slot) {
                 PhotoSlot.FRONT -> photoFrontFile = file
                 PhotoSlot.SIDE -> photoSideFile = file
+                PhotoSlot.SIDE_RIGHT -> photoSideRightFile = file
                 PhotoSlot.BACK -> photoBackFile = file
             }
         }
@@ -387,7 +610,7 @@ fun BodyProgressScreen(
             reqBody.left_arm_cm != null || reqBody.right_arm_cm != null ||
             reqBody.left_thigh_cm != null || reqBody.right_thigh_cm != null ||
             reqBody.left_calf_cm != null || reqBody.right_calf_cm != null ||
-            photoFrontFile != null || photoSideFile != null || photoBackFile != null
+            photoFrontFile != null || photoSideFile != null || photoSideRightFile != null || photoBackFile != null
 
         if (!hasAny) {
             feedbackMsg = "Ingresa al menos un peso, medida corporal o fotografía."
@@ -401,11 +624,13 @@ fun BodyProgressScreen(
             try {
                 val frontUrl = uploadPhotoIfPresent(photoFrontFile)
                 val sideUrl = uploadPhotoIfPresent(photoSideFile)
+                val sideRightUrl = uploadPhotoIfPresent(photoSideRightFile)
                 val backUrl = uploadPhotoIfPresent(photoBackFile)
 
                 val finalReq = reqBody.copy(
                     photo_front_url = frontUrl,
                     photo_side_url = sideUrl,
+                    photo_side_right_url = sideRightUrl,
                     photo_back_url = backUrl
                 )
                 val res = withContext(Dispatchers.IO) {
@@ -435,6 +660,7 @@ fun BodyProgressScreen(
                     notesInput = ""
                     photoFrontFile = null
                     photoSideFile = null
+                    photoSideRightFile = null
                     photoBackFile = null
                     OkokScaleBleManager.clearLiveReading()
                     feedbackMsg = "Registro guardado correctamente."
@@ -479,13 +705,21 @@ fun BodyProgressScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    KynectiaBrandLogo(size = 36.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "PESO Y MEDIDAS",
-                        color = TextPrimary,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontFamily = Exo2,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        color = CianTech,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = { loadProgress() }) {
@@ -557,7 +791,7 @@ fun BodyProgressScreen(
             }
         }
 
-        // Tarjeta 1: Báscula Bluetooth OKOK
+        // Tarjeta 1: Báscula Bluetooth BLE
         item {
             Surface(
                 color = DarkSurface,
@@ -581,7 +815,7 @@ fun BodyProgressScreen(
                             Icon(Icons.Default.MonitorWeight, contentDescription = null, tint = KynectiaLime)
                             Column {
                                 Text(
-                                    text = "Báscula Bluetooth (OKOK)",
+                                    text = "Báscula Bluetooth (BLE)",
                                     color = TextPrimary,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleSmall
@@ -605,20 +839,35 @@ fun BodyProgressScreen(
                         }
                     }
 
-                    // Lectura en vivo
+                    // Lectura en vivo con animación profesional de báscula Bluetooth
                     Surface(
                         color = DarkBackground,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                liveReading?.isStable == true -> SuccessGreen.copy(alpha = 0.55f)
+                                isScanning -> CianTech.copy(alpha = 0.4f)
+                                else -> Color(0x1FFFFFFF)
+                            }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            AnimatedBleScaleVisual(
+                                isScanning = isScanning,
+                                isWeighing = liveReading != null && liveReading?.isStable != true,
+                                isStable = liveReading?.isStable == true,
+                                stabilityProgress = liveReading?.stabilityProgress ?: 0f,
+                                modifier = Modifier.size(86.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = liveReading?.let { "${formatKg(it.weightKg)} kg" } ?: "--.-- kg",
                                     color = if (liveReading?.isStable == true) SuccessGreen else TextPrimary,
@@ -823,56 +1072,71 @@ fun BodyProgressScreen(
 
                     AnimatedVisibility(visible = showMeasurementsForm) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PairDecimalRow("Grasa (%)", bodyFatInput, { bodyFatInput = it }, "Músculo (kg)", muscleInput, { muscleInput = it })
-                            PairDecimalRow("Cuello (cm)", neckInput, { neckInput = it }, "Hombros (cm)", shouldersInput, { shouldersInput = it })
-                            PairDecimalRow("Pecho (cm)", chestInput, { chestInput = it }, "Cintura (cm)", waistInput, { waistInput = it })
-                            PairDecimalRow("Abdomen (cm)", abdomenInput, { abdomenInput = it }, "Cadera (cm)", hipsInput, { hipsInput = it })
-                            PairDecimalRow("Brazo Izq (cm)", leftArmInput, { leftArmInput = it }, "Brazo Der (cm)", rightArmInput, { rightArmInput = it })
-                            PairDecimalRow("Muslo Izq (cm)", leftThighInput, { leftThighInput = it }, "Muslo Der (cm)", rightThighInput, { rightThighInput = it })
-                            PairDecimalRow("Pantorrilla Izq", leftCalfInput, { leftCalfInput = it }, "Pantorrilla Der", rightCalfInput, { rightCalfInput = it })
+                            PairDecimalRow("Grasa (%)", bodyFatInput, { bodyFatInput = it }, BodyMeasureKind.BODY_FAT, "Músculo (kg)", muscleInput, { muscleInput = it }, BodyMeasureKind.MUSCLE)
+                            PairDecimalRow("Cuello (cm)", neckInput, { neckInput = it }, BodyMeasureKind.NECK, "Hombros (cm)", shouldersInput, { shouldersInput = it }, BodyMeasureKind.SHOULDERS)
+                            PairDecimalRow("Pecho (cm)", chestInput, { chestInput = it }, BodyMeasureKind.CHEST, "Cintura (cm)", waistInput, { waistInput = it }, BodyMeasureKind.WAIST)
+                            PairDecimalRow("Abdomen (cm)", abdomenInput, { abdomenInput = it }, BodyMeasureKind.ABDOMEN, "Cadera (cm)", hipsInput, { hipsInput = it }, BodyMeasureKind.HIPS)
+                            PairDecimalRow("Brazo Izq (cm)", leftArmInput, { leftArmInput = it }, BodyMeasureKind.LEFT_ARM, "Brazo Der (cm)", rightArmInput, { rightArmInput = it }, BodyMeasureKind.RIGHT_ARM)
+                            PairDecimalRow("Muslo Izq (cm)", leftThighInput, { leftThighInput = it }, BodyMeasureKind.LEFT_THIGH, "Muslo Der (cm)", rightThighInput, { rightThighInput = it }, BodyMeasureKind.RIGHT_THIGH)
+                            PairDecimalRow("Pantorrilla Izq", leftCalfInput, { leftCalfInput = it }, BodyMeasureKind.LEFT_CALF, "Pantorrilla Der", rightCalfInput, { rightCalfInput = it }, BodyMeasureKind.RIGHT_CALF)
                             OutlinedTextField(
                                 value = notesInput,
                                 onValueChange = { notesInput = it },
                                 label = { Text("Notas (opcional)") },
                                 placeholder = { Text("Ej: En ayunas, post entrenamiento...") },
+                                leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null, tint = TextSecondary.copy(alpha = 0.75f), modifier = Modifier.size(18.dp)) },
                                 maxLines = 2,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
 
-                    // Fotografías de progreso con cámara (SOLO ANDROID MOBILE)
+                    // Fotografías de progreso con cámara (SOLO ANDROID MOBILE — 4 ángulos)
                     Text(
-                        text = "Fotografías de progreso (opcional, cámara)",
+                        text = "Fotografías de progreso (4 ángulos opcionales, cámara)",
                         color = TextSecondary,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PhotoSlotCard(
-                            slot = PhotoSlot.FRONT,
-                            file = photoFrontFile,
-                            onCapture = { requestCameraFor(PhotoSlot.FRONT) },
-                            onRemove = { photoFrontFile = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PhotoSlotCard(
-                            slot = PhotoSlot.SIDE,
-                            file = photoSideFile,
-                            onCapture = { requestCameraFor(PhotoSlot.SIDE) },
-                            onRemove = { photoSideFile = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PhotoSlotCard(
-                            slot = PhotoSlot.BACK,
-                            file = photoBackFile,
-                            onCapture = { requestCameraFor(PhotoSlot.BACK) },
-                            onRemove = { photoBackFile = null },
-                            modifier = Modifier.weight(1f)
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PhotoSlotCard(
+                                slot = PhotoSlot.FRONT,
+                                file = photoFrontFile,
+                                onCapture = { requestCameraFor(PhotoSlot.FRONT) },
+                                onRemove = { photoFrontFile = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PhotoSlotCard(
+                                slot = PhotoSlot.BACK,
+                                file = photoBackFile,
+                                onCapture = { requestCameraFor(PhotoSlot.BACK) },
+                                onRemove = { photoBackFile = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PhotoSlotCard(
+                                slot = PhotoSlot.SIDE,
+                                file = photoSideFile,
+                                onCapture = { requestCameraFor(PhotoSlot.SIDE) },
+                                onRemove = { photoSideFile = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PhotoSlotCard(
+                                slot = PhotoSlot.SIDE_RIGHT,
+                                file = photoSideRightFile,
+                                onCapture = { requestCameraFor(PhotoSlot.SIDE_RIGHT) },
+                                onRemove = { photoSideRightFile = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     Button(
@@ -1036,7 +1300,7 @@ fun BodyProgressScreen(
                         }
                     }
                     Text(
-                        text = "Súbete o pisa tu báscula OKOK para que aparezca en la lista y selecciona la que deseas usar.",
+                        text = "Súbete o pisa tu báscula Bluetooth para que aparezca en la lista y selecciona la que deseas usar.",
                         color = TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1291,9 +1555,11 @@ private fun PairDecimalRow(
     label1: String,
     value1: String,
     onChange1: (String) -> Unit,
+    kind1: BodyMeasureKind,
     label2: String,
     value2: String,
-    onChange2: (String) -> Unit
+    onChange2: (String) -> Unit,
+    kind2: BodyMeasureKind
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1302,7 +1568,10 @@ private fun PairDecimalRow(
         OutlinedTextField(
             value = value1,
             onValueChange = onChange1,
-            label = { Text(label1, fontSize = 11.sp, maxLines = 1) },
+            label = { Text(label1, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = {
+                BodyMeasureIcon(kind = kind1, size = 20.dp)
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.weight(1f)
@@ -1310,7 +1579,10 @@ private fun PairDecimalRow(
         OutlinedTextField(
             value = value2,
             onValueChange = onChange2,
-            label = { Text(label2, fontSize = 11.sp, maxLines = 1) },
+            label = { Text(label2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = {
+                BodyMeasureIcon(kind = kind2, size = 20.dp)
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.weight(1f)
@@ -1452,7 +1724,8 @@ private fun BodyMeasurementHistoryCard(
     }
     val photos = listOfNotNull(
         entry.photo_front_url?.let { ApiClient.resolveMediaUrl(context, it)?.let { url -> "Frontal" to url } },
-        entry.photo_side_url?.let { ApiClient.resolveMediaUrl(context, it)?.let { url -> "Lateral" to url } },
+        entry.photo_side_url?.let { ApiClient.resolveMediaUrl(context, it)?.let { url -> "Lat. Izq." to url } },
+        entry.photo_side_right_url?.let { ApiClient.resolveMediaUrl(context, it)?.let { url -> "Lat. Der." to url } },
         entry.photo_back_url?.let { ApiClient.resolveMediaUrl(context, it)?.let { url -> "Espalda" to url } }
     )
 
@@ -1685,6 +1958,7 @@ private fun BodyProgressCalendarCard(
                                 val hasPhotos = dayEntries.any {
                                     !it.photo_front_url.isNullOrBlank() ||
                                         !it.photo_side_url.isNullOrBlank() ||
+                                        !it.photo_side_right_url.isNullOrBlank() ||
                                         !it.photo_back_url.isNullOrBlank()
                                 }
                                 val isSelected = selectedDate == date

@@ -278,6 +278,12 @@ interface KynectiaApiService {
     @POST("nutrition/foods")
     suspend fun createNutritionFood(@Body body: CreateFoodRequest): ApiResponse<FoodCatalogItem>
 
+    @Multipart
+    @POST("nutrition/foods/upload-image")
+    suspend fun uploadFoodImage(
+        @Part photo: okhttp3.MultipartBody.Part
+    ): ApiResponse<NutritionFoodImageUploadResponse>
+
     @GET("nutrition/daily")
     suspend fun getNutritionDaily(
         @Query("userId") userId: Int,

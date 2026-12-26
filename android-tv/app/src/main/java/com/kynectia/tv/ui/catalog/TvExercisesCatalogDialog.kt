@@ -59,7 +59,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun TvExercisesCatalogDialog(
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    initialMuscle: String? = null
 ) {
     val context = LocalContext.current
     val orientation = LocalTvOrientation.current
@@ -73,7 +74,7 @@ fun TvExercisesCatalogDialog(
         mutableStateOf(TvOfflineCacheStorage.getCachedExercises().orEmpty())
     }
     var isLoading by remember { mutableStateOf(exercises.isEmpty()) }
-    var selectedMuscle by remember { mutableStateOf<String?>(null) }
+    var selectedMuscle by remember(initialMuscle) { mutableStateOf<String?>(initialMuscle) }
     var selectedExercise by remember { mutableStateOf<Exercise?>(null) }
     // En modo vertical, al pulsar OK en un ejercicio se abre su ficha completa con video 9:16
     var openedVerticalDetail by remember { mutableStateOf<Exercise?>(null) }

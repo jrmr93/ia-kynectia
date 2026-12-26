@@ -46,17 +46,33 @@ function normalizeAdsSettings(raw: any): AdsSettings {
   };
 }
 
+const ADS_CACHE_TTL_MS = 60_000;
+let adsSettingsCache: { data: AdsSettings; expiresAt: number } | null = null;
+const activeAdsCache = new Map<string, { data: { settings: AdsSettings; ads: any[] }; expiresAt: number }>();
+
+export function invalidateAdsCache(): void {
+  adsSettingsCache = null;
+  activeAdsCache.clear();
+}
+
 export class AdsService {
   static async getSettings(): Promise<AdsSettings> {
+    if (adsSettingsCache && adsSettingsCache.expiresAt > Date.now()) {
+      return adsSettingsCache.data;
+    }
     const { rows } = await pool.query(
       `SELECT setting_value FROM app_settings WHERE setting_key = 'ads_settings' LIMIT 1;`
     );
-    if (rows.length === 0) return { ...DEFAULT_ADS_SETTINGS };
-    try {
-      return normalizeAdsSettings(JSON.parse(rows[0].setting_value));
-    } catch {
-      return { ...DEFAULT_ADS_SETTINGS };
+    let parsed = { ...DEFAULT_ADS_SETTINGS };
+    if (rows.length > 0) {
+      try {
+        parsed = normalizeAdsSettings(JSON.parse(rows[0].setting_value));
+      } catch {
+        parsed = { ...DEFAULT_ADS_SETTINGS };
+      }
     }
+    adsSettingsCache = { data: parsed, expiresAt: Date.now() + ADS_CACHE_TTL_MS };
+    return parsed;
   }
 
   static async updateSettings(dto: Partial<AdsSettings>, adminId?: number, adminEmail?: string): Promise<AdsSettings> {
@@ -69,6 +85,7 @@ export class AdsService {
        DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW();`,
       [JSON.stringify(next)]
     );
+    invalidateAdsCache();
     await recordAuditLog({
       adminId,
       adminEmail,
@@ -82,6 +99,11 @@ export class AdsService {
   }
 
   static async listActive(placement?: string) {
+    const cacheKey = placement || '__all__';
+    const cached = activeAdsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
     const settings = await this.getSettings();
     const conditions: string[] = [
       'deleted_at IS NULL',
@@ -102,10 +124,12 @@ export class AdsService {
        ORDER BY priority DESC, created_at DESC;`,
       params
     );
-    return {
+    const result = {
       settings,
       ads: settings.enabled ? rows : [],
     };
+    activeAdsCache.set(cacheKey, { data: result, expiresAt: Date.now() + ADS_CACHE_TTL_MS });
+    return result;
   }
 
   static async recordImpression(id: number) {
@@ -193,6 +217,7 @@ export class AdsService {
 
     const { rows } = await pool.query(query, values);
     const created = rows[0];
+    invalidateAdsCache();
 
     await recordAuditLog({
       adminId,
@@ -238,6 +263,7 @@ export class AdsService {
 
     const { rows } = await pool.query(query, values);
     const updated = rows[0];
+    invalidateAdsCache();
 
     await recordAuditLog({
       adminId,
@@ -258,6 +284,7 @@ export class AdsService {
       'UPDATE ads SET is_active = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING id, title, is_active;',
       [isActive, id]
     );
+    invalidateAdsCache();
 
     await recordAuditLog({
       adminId,
@@ -276,6 +303,7 @@ export class AdsService {
     const existing = await this.getById(id);
 
     await pool.query('UPDATE ads SET deleted_at = NOW(), is_active = FALSE WHERE id = $1;', [id]);
+    invalidateAdsCache();
 
     await recordAuditLog({
       adminId,

@@ -580,11 +580,26 @@ export class TvService {
   static notifyUserEvent(userId: number, eventName: string, payload: Record<string, any>): void {
     if (!Number.isFinite(userId) || userId <= 0) return;
     loadSessionsFromDisk();
+    const notified = new Set<string>();
+    const notifySid = (sid: string) => {
+      if (notified.has(sid)) return;
+      notified.add(sid);
+      broadcastSse(tvStreamClients, sid, eventName, payload);
+      if (eventName === 'nutrition') {
+        const now = Date.now();
+        broadcastSse(mobileCommandClients, sid, 'command', {
+          id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
+          command: 'NUTRITION_REFRESH',
+          timestamp: now,
+        });
+      }
+    };
     for (const [sid, session] of tvSessions.entries()) {
       if (session.isPaired && session.pairedAthleteId === userId) {
-        broadcastSse(tvStreamClients, sid, eventName, payload);
+        notifySid(sid);
       }
     }
+    notifySid(`mobile_user_${userId}`);
   }
 
   static resetWorkout(sessionId: string): boolean {
@@ -748,6 +763,131 @@ export class TvService {
       serverNow: now,
     });
     return { started: true, target: 'tv' };
+  }
+
+  /**
+   * Muestra la ficha detallada de un ejercicio de forma sincronizada tanto en TV como en Móvil
+   * (usado por Amazon Alexa al decir "muéstrame el ejercicio <nombre>").
+   */
+  static showExerciseRemotely(
+    sessionId: string,
+    exerciseId: number,
+    exerciseName: string
+  ): { sent: boolean; mobileCount: number; tvCount: number } {
+    const session = this.getSession(sessionId);
+    if (!session) return { sent: false, mobileCount: 0, tvCount: 0 };
+
+    const now = Date.now();
+    const cmdObj: TvRemoteCommand = {
+      id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
+      command: `SHOW_EXERCISE:${exerciseId}`,
+      timestamp: now,
+    };
+
+    const targetSessions = new Set<string>([sessionId]);
+    if (session.pairedAthleteId) {
+      for (const [sid, s] of tvSessions.entries()) {
+        if (s.isPaired && s.pairedAthleteId === session.pairedAthleteId) {
+          targetSessions.add(sid);
+        }
+      }
+      targetSessions.add(`mobile_user_${session.pairedAthleteId}`);
+    }
+
+    let mobileCount = 0;
+    let tvCount = 0;
+    for (const sid of targetSessions) {
+      const targetSession = tvSessions.get(sid);
+      if (targetSession) {
+        if (!targetSession.pendingCommands) targetSession.pendingCommands = [];
+        targetSession.pendingCommands.push(cmdObj);
+        if (targetSession.pendingCommands.length > 30) {
+          targetSession.pendingCommands = targetSession.pendingCommands.slice(-30);
+        }
+        if (!targetSession.pendingTvCommands) targetSession.pendingTvCommands = [];
+        targetSession.pendingTvCommands.push(cmdObj);
+        if (targetSession.pendingTvCommands.length > 30) {
+          targetSession.pendingTvCommands = targetSession.pendingTvCommands.slice(-30);
+        }
+      }
+      const mSet = mobileCommandClients.get(sid);
+      if (mSet && mSet.size > 0) mobileCount += mSet.size;
+      const tSet = tvStreamClients.get(sid);
+      if (tSet && tSet.size > 0) tvCount += tSet.size;
+
+      broadcastSse(mobileCommandClients, sid, 'command', cmdObj);
+      broadcastSse(tvStreamClients, sid, 'show_exercise', {
+        sessionId: sid,
+        exerciseId,
+        exerciseName,
+        id: cmdObj.id,
+        serverNow: now,
+      });
+    }
+
+    return { sent: true, mobileCount, tvCount };
+  }
+
+  /**
+   * Abre el catálogo de ejercicios filtrado por grupo muscular de forma sincronizada
+   * tanto en TV como en Móvil (usado por Amazon Alexa al decir "muéstrame ejercicios de <músculo>").
+   */
+  static showMuscleExercisesRemotely(
+    sessionId: string,
+    muscleName: string
+  ): { sent: boolean; mobileCount: number; tvCount: number } {
+    const session = this.getSession(sessionId);
+    if (!session) return { sent: false, mobileCount: 0, tvCount: 0 };
+
+    const now = Date.now();
+    const cleanMuscle = muscleName.trim();
+    const cmdObj: TvRemoteCommand = {
+      id: `${now}_${Math.random().toString(36).substring(2, 7)}`,
+      command: `SHOW_MUSCLE_EXERCISES:${cleanMuscle}`,
+      timestamp: now,
+    };
+
+    const targetSessions = new Set<string>([sessionId]);
+    if (session.pairedAthleteId) {
+      for (const [sid, s] of tvSessions.entries()) {
+        if (s.isPaired && s.pairedAthleteId === session.pairedAthleteId) {
+          targetSessions.add(sid);
+        }
+      }
+      targetSessions.add(`mobile_user_${session.pairedAthleteId}`);
+    }
+
+    let mobileCount = 0;
+    let tvCount = 0;
+    for (const sid of targetSessions) {
+      const targetSession = tvSessions.get(sid);
+      if (targetSession) {
+        if (!targetSession.pendingCommands) targetSession.pendingCommands = [];
+        targetSession.pendingCommands.push(cmdObj);
+        if (targetSession.pendingCommands.length > 30) {
+          targetSession.pendingCommands = targetSession.pendingCommands.slice(-30);
+        }
+        if (!targetSession.pendingTvCommands) targetSession.pendingTvCommands = [];
+        targetSession.pendingTvCommands.push(cmdObj);
+        if (targetSession.pendingTvCommands.length > 30) {
+          targetSession.pendingTvCommands = targetSession.pendingTvCommands.slice(-30);
+        }
+      }
+      const mSet = mobileCommandClients.get(sid);
+      if (mSet && mSet.size > 0) mobileCount += mSet.size;
+      const tSet = tvStreamClients.get(sid);
+      if (tSet && tSet.size > 0) tvCount += tSet.size;
+
+      broadcastSse(mobileCommandClients, sid, 'command', cmdObj);
+      broadcastSse(tvStreamClients, sid, 'show_muscle_exercises', {
+        sessionId: sid,
+        muscleName: cleanMuscle,
+        id: cmdObj.id,
+        serverNow: now,
+      });
+    }
+
+    return { sent: true, mobileCount, tvCount };
   }
 
   static rotateScreen(sessionId: string, orientation?: string): { rotateCount: number; orientation?: string } | null {

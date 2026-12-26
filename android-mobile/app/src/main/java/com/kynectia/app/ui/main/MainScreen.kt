@@ -99,6 +99,13 @@ fun MainScreen(
     }
 
     val pendingDeepLink by KynectiaNotificationHelper.pendingDeepLink.collectAsState()
+    val pendingShowMuscleExercises by com.kynectia.app.data.tv.TvCastManager.pendingShowMuscleExercises.collectAsState()
+    LaunchedEffect(pendingShowMuscleExercises) {
+        val muscle = pendingShowMuscleExercises ?: return@LaunchedEffect
+        com.kynectia.app.data.tv.TvCastManager.consumePendingShowMuscleExercises()
+        exercisesViewModel.onMuscleSelected(muscle)
+        selectedTab = MainTab.EXERCISES
+    }
     LaunchedEffect(pendingDeepLink) {
         val (actionType, actionTarget) = KynectiaNotificationHelper.consumeDeepLink() ?: return@LaunchedEffect
         when (actionType) {

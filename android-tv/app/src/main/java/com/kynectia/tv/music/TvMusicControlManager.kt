@@ -122,6 +122,9 @@ object TvMusicControlManager {
     private var lastAutoResumeTriggeredMs: Long = 0L
     @Volatile
     private var lastScreenOffPauseMs: Long = 0L
+    @Volatile
+    private var lastAutoTransferFailAtMs: Long = 0L
+    private const val AUTO_TRANSFER_FAIL_COOLDOWN_MS = 20_000L
     private var autoResumeJob: Job? = null
 
     private val _autoResumeEnabled = MutableStateFlow(true)
@@ -443,13 +446,17 @@ object TvMusicControlManager {
                             if (shouldStartPlayback) {
                                 var targetDeviceId = savedDeviceId?.takeIf { it.isNotBlank() } ?: sp.deviceId
                                 var resumed = false
-                                if (!targetDeviceId.isNullOrBlank()) {
+                                val failedRecently = (System.currentTimeMillis() - lastAutoTransferFailAtMs) < AUTO_TRANSFER_FAIL_COOLDOWN_MS
+                                if (!targetDeviceId.isNullOrBlank() && !failedRecently) {
                                     try {
                                         val transferRes = TvApiClient.getService().transferSpotifyPlayback(
                                             SpotifyTransferRequest(userId = uid, deviceId = targetDeviceId)
                                         )
                                         resumed = transferRes.success && transferRes.data?.transferred == true
-                                    } catch (_: Exception) {}
+                                        if (!resumed) lastAutoTransferFailAtMs = System.currentTimeMillis()
+                                    } catch (_: Exception) {
+                                        lastAutoTransferFailAtMs = System.currentTimeMillis()
+                                    }
                                 }
                                 if (!resumed) {
                                     try {
@@ -463,21 +470,24 @@ object TvMusicControlManager {
                                         resumed = playRes.success && playRes.data?.ok == true
                                     } catch (_: Exception) {}
                                 }
-                                if (!resumed) {
+                                if (!resumed && !failedRecently) {
                                     try {
                                         val devRes = TvApiClient.getService().getSpotifyDevices(userId = uid)
                                         val devices = devRes.data?.devices.orEmpty()
                                         val preferred = devices.firstOrNull { !it.isRestricted && it.id == savedDeviceId }
                                             ?: devices.firstOrNull { !it.isRestricted && !savedDeviceName.isNullOrBlank() && it.name.equals(savedDeviceName, ignoreCase = true) }
                                             ?: devices.firstOrNull { !it.isRestricted }
-                                        if (preferred != null && preferred.id.isNotBlank()) {
+                                        if (preferred != null && preferred.id.isNotBlank() && preferred.id != targetDeviceId) {
                                             targetDeviceId = preferred.id
                                             val tr = TvApiClient.getService().transferSpotifyPlayback(
                                                 SpotifyTransferRequest(userId = uid, deviceId = preferred.id)
                                             )
                                             resumed = tr.success && tr.data?.transferred == true
+                                            if (!resumed) lastAutoTransferFailAtMs = System.currentTimeMillis()
                                         }
-                                    } catch (_: Exception) {}
+                                    } catch (_: Exception) {
+                                        lastAutoTransferFailAtMs = System.currentTimeMillis()
+                                    }
                                 }
                                 if (!savedDeviceName.isNullOrBlank()) {
                                     _spotifyStatusMessage.value = "Reanudando en $savedDeviceName..."

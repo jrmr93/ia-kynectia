@@ -6,6 +6,15 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,18 +29,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -160,11 +176,13 @@ fun NutritionScreen(
     var isErrorFeedback by remember { mutableStateOf(false) }
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var showCreateFoodDialog by remember { mutableStateOf(false) }
     var addDialogInitialMode by remember { mutableIntStateOf(0) } // 0=IA, 1=Catálogo, 2=Manual
     var addDialogMealType by remember { mutableStateOf("Almuerzo") }
     var pendingDeleteLog by remember { mutableStateOf<NutritionLogItem?>(null) }
     var showAddSlotDialog by remember { mutableStateOf(false) }
     var newSlotName by remember { mutableStateOf("") }
+    var showDateCalendar by remember { mutableStateOf(false) }
 
     val configuredMealSlots = remember(daily?.goal?.meal_slots) {
         val raw = daily?.goal?.meal_slots.orEmpty().map { normalizeMealLabel(it) }.distinctBy { it.lowercase(Locale.ROOT) }
@@ -316,58 +334,87 @@ fun NutritionScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Encabezado
+        // Encabezado limpio (logo + nombre completo sin recortes)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                KynectiaBrandLogo(size = 32.dp)
-                Text(
-                    text = "ALIMENTACIÓN",
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-            if (allowNutrition) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        onClick = {
-                            addDialogInitialMode = 0
-                            addDialogMealType = defaultMealTypeNow(configuredMealSlots)
-                            showAddDialog = true
-                        },
-                        color = CianTech.copy(alpha = 0.18f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.65f))
+            KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "ALIMENTACIÓN",
+                fontFamily = Exo2,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                color = CianTech,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        // Acciones rápidas de registro a ancho completo
+        if (allowNutrition) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        addDialogInitialMode = 0
+                        addDialogMealType = defaultMealTypeNow(configuredMealSlots)
+                        showAddDialog = true
+                    },
+                    color = CianTech.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
-                            Text("Foto IA", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = CianTech, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Foto IA", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
-                    Surface(
-                        onClick = {
-                            addDialogInitialMode = 1
-                            addDialogMealType = defaultMealTypeNow(configuredMealSlots)
-                            showAddDialog = true
-                        },
-                        color = KynectiaLime,
-                        shape = RoundedCornerShape(10.dp)
+                }
+                Surface(
+                    onClick = {
+                        addDialogInitialMode = 1
+                        addDialogMealType = defaultMealTypeNow(configuredMealSlots)
+                        showAddDialog = true
+                    },
+                    color = KynectiaLime,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Text("Comida", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                        }
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Comida", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Surface(
+                    onClick = { showCreateFoodDialog = true },
+                    color = DarkSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.65f)),
+                    modifier = Modifier.weight(1.05f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.Fastfood, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Alimento", color = KynectiaLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -420,7 +467,7 @@ fun NutritionScreen(
             }
         }
 
-        // Pestañas
+        // Pestañas con iconos
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -428,7 +475,11 @@ fun NutritionScreen(
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf("Hoy", "Estadísticas", "Metas").forEachIndexed { idx, title ->
+            listOf(
+                "Hoy" to Icons.Default.RestaurantMenu,
+                "Estadísticas" to Icons.Default.BarChart,
+                "Metas" to Icons.Default.Tune
+            ).forEachIndexed { idx, (title, icon) ->
                 val selected = activeTab == idx
                 Surface(
                     onClick = { activeTab = idx },
@@ -436,14 +487,26 @@ fun NutritionScreen(
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = title,
-                        color = if (selected) Color.Black else TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) Color.Black else TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = title,
+                            color = if (selected) Color.Black else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -455,10 +518,8 @@ fun NutritionScreen(
                 mealSlots = configuredMealSlots,
                 isLoading = isLoadingDaily,
                 onPrevDay = { selectedDate = selectedDate.minusDays(1) },
-                onNextDay = {
-                    val today = LocalDate.now(ZoneId.of("America/Guayaquil"))
-                    if (selectedDate.isBefore(today)) selectedDate = selectedDate.plusDays(1)
-                },
+                onNextDay = { selectedDate = selectedDate.plusDays(1) },
+                onOpenCalendar = { showDateCalendar = true },
                 onAddWater = { addWater(it) },
                 onUndoWater = { undoLastWater() },
                 onAddMeal = { mealType, mode ->
@@ -529,7 +590,37 @@ fun NutritionScreen(
                     notify("Comida registrada correctamente")
                     loadDaily(selectedDate)
                 }
+                loadFoods()
                 if (activeTab == 1) loadStats(statsRange)
+            }
+        )
+    }
+
+    if (showCreateFoodDialog) {
+        CreateCustomFoodDialog(
+            userId = userId,
+            totalFoodsCount = foods.size,
+            customFoodsCount = foods.count { it.owner_user_id != null },
+            api = api,
+            onDismiss = { showCreateFoodDialog = false },
+            onCreated = { msg, err ->
+                if (!err) {
+                    showCreateFoodDialog = false
+                    TrainingRepository.bumpNutritionRefresh()
+                    loadFoods()
+                }
+                notify(msg, err)
+            }
+        )
+    }
+
+    if (showDateCalendar) {
+        NutritionCalendarDialog(
+            selectedDate = selectedDate,
+            onDismiss = { showDateCalendar = false },
+            onSelectDate = { d ->
+                selectedDate = d
+                showDateCalendar = false
             }
         )
     }
@@ -619,6 +710,19 @@ fun NutritionScreen(
     }
 }
 
+private fun mealSlotIcon(title: String): ImageVector {
+    val l = title.lowercase(Locale.ROOT)
+    return when {
+        l.contains("desayuno") -> Icons.Default.FreeBreakfast
+        l.contains("media") || l.contains("snack") || l.contains("colaci") || l.contains("merienda") -> Icons.Default.BakeryDining
+        l.contains("pre") -> Icons.Default.Bolt
+        l.contains("post") -> Icons.Default.FitnessCenter
+        l.contains("almuerzo") -> Icons.Default.LunchDining
+        l.contains("cena") -> Icons.Default.DinnerDining
+        else -> Icons.Default.Restaurant
+    }
+}
+
 private fun defaultMealTypeNow(slots: List<String>): String {
     if (slots.isEmpty()) return "Almuerzo"
     val hour = java.time.LocalTime.now(ZoneId.of("America/Guayaquil")).hour
@@ -641,6 +745,7 @@ private fun NutritionTodayTab(
     isLoading: Boolean,
     onPrevDay: () -> Unit,
     onNextDay: () -> Unit,
+    onOpenCalendar: () -> Unit,
     onAddWater: (Int) -> Unit,
     onUndoWater: () -> Unit,
     onAddMeal: (String, Int) -> Unit,
@@ -672,33 +777,66 @@ private fun NutritionTodayTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 18.dp)
     ) {
-        // Selector de fecha
+        // Selector de fecha interactivo con calendario (pasado, hoy y fechas futuras)
         item {
+            val isFuture = date.isAfter(today)
             Surface(
                 color = DarkSurface,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                border = BorderStroke(1.dp, if (isFuture) KynectiaLime.copy(alpha = 0.45f) else Color(0x22FFFFFF)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     IconButton(onClick = onPrevDay) {
                         Icon(Icons.Default.ChevronLeft, contentDescription = "Anterior", tint = TextPrimary)
                     }
-                    Text(
-                        text = formatDateEs(date),
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onNextDay, enabled = date.isBefore(today)) {
+                    Surface(
+                        onClick = onOpenCalendar,
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "Abrir calendario",
+                                tint = if (isFuture) KynectiaLime else CianTech,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = formatDateEs(date),
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isFuture) {
+                                Spacer(Modifier.width(6.dp))
+                                Surface(color = KynectiaLime.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = "PLAN",
+                                        color = KynectiaLime,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    IconButton(onClick = onNextDay) {
                         Icon(
                             Icons.Default.ChevronRight,
                             contentDescription = "Siguiente",
-                            tint = if (date.isBefore(today)) TextPrimary else TextSecondary.copy(alpha = 0.35f)
+                            tint = TextPrimary
                         )
                     }
                 }
@@ -747,79 +885,126 @@ private fun NutritionTodayTab(
                                     color = TextSecondary,
                                     fontSize = 11.sp
                                 )
-                                MacroProgressBar("Proteína", totals.protein_g, goal.protein_g, ProteinColor)
-                                MacroProgressBar("Carbohidratos", totals.carbs_g, goal.carbs_g, CarbsColor)
-                                MacroProgressBar("Grasas", totals.fat_g, goal.fat_g, FatColor)
-                                MacroProgressBar("Fibra", totals.fiber_g, goal.fiber_g, FiberColor)
+                                MacroProgressBar("Proteína", totals.protein_g, goal.protein_g, ProteinColor, Icons.Default.Egg)
+                                MacroProgressBar("Carbohidratos", totals.carbs_g, goal.carbs_g, CarbsColor, Icons.Default.Grain)
+                                MacroProgressBar("Grasas", totals.fat_g, goal.fat_g, FatColor, Icons.Default.Opacity)
+                                MacroProgressBar("Fibra", totals.fiber_g, goal.fiber_g, FiberColor, Icons.Default.Eco)
                             }
                         }
                     }
                 }
             }
 
-            // Hidratación rápida
+            // Hidratación rápida con botellita animada
             item {
-                val waterPct = if (goal.water_ml > 0) (totals.water_ml.toFloat() / goal.water_ml).coerceIn(0f, 1.5f) else 0f
+                val rawRatio = if (goal.water_ml > 0) totals.water_ml.toFloat() / goal.water_ml else 0f
+                val isGoalReached = totals.water_ml >= goal.water_ml && goal.water_ml > 0
+                val remainingMl = (goal.water_ml - totals.water_ml).coerceAtLeast(0)
+                val accentColor = if (isGoalReached) Color(0xFF2DD4BF) else WaterColor
                 Surface(
                     color = DarkSurface,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, WaterColor.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Default.WaterDrop, contentDescription = null, tint = WaterColor, modifier = Modifier.size(18.dp))
-                                Text("Hidratación", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Text(
-                                text = "${totals.water_ml} / ${goal.water_ml} ml",
-                                color = WaterColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { waterPct.coerceIn(0f, 1f) },
-                            color = WaterColor,
-                            trackColor = Color(0x22FFFFFF),
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AnimatedWaterBottle(
+                            progress = rawRatio.coerceIn(0f, 1f),
+                            isGoalReached = isGoalReached,
+                            modifier = Modifier
+                                .width(78.dp)
+                                .height(126.dp)
                         )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(250 to "+250 ml", 500 to "+500 ml", 1000 to "+1 L").forEach { (ml, lbl) ->
-                                Surface(
-                                    onClick = { onAddWater(ml) },
-                                    color = WaterColor.copy(alpha = 0.16f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, WaterColor.copy(alpha = 0.5f)),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = lbl,
-                                        color = WaterColor,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 7.dp)
-                                    )
-                                }
-                            }
-                            if ((daily?.water_logs?.isNotEmpty()) == true) {
-                                Surface(
-                                    onClick = onUndoWater,
-                                    color = Color(0x22FFFFFF),
-                                    shape = RoundedCornerShape(8.dp)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.Undo,
-                                        contentDescription = "Deshacer",
-                                        tint = TextSecondary,
-                                        modifier = Modifier.padding(6.dp).size(18.dp)
+                                        Icons.Default.WaterDrop,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(17.dp)
                                     )
+                                    Text(
+                                        "Hidratación",
+                                        color = TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                if ((daily?.water_logs?.isNotEmpty()) == true) {
+                                    Surface(
+                                        onClick = onUndoWater,
+                                        color = Color(0x20FFFFFF),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.Undo,
+                                                contentDescription = "Deshacer",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text("Deshacer", color = TextSecondary, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${totals.water_ml} / ${goal.water_ml} ml",
+                                    color = accentColor,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = if (isGoalReached) "¡Meta de hidratación alcanzada!" else "Te faltan $remainingMl ml para tu meta",
+                                    color = if (isGoalReached) Color(0xFF34D399) else TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isGoalReached) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(250 to "+250", 500 to "+500", 1000 to "+1 L").forEach { (ml, lbl) ->
+                                    Surface(
+                                        onClick = { onAddWater(ml) },
+                                        color = accentColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = if (ml < 1000) "$lbl ml" else lbl,
+                                            color = accentColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(vertical = 8.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -845,13 +1030,28 @@ private fun NutritionTodayTab(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(mealTitle, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text(
-                                        text = if (groupLogs.isEmpty()) "Sin registros" else "${groupKcal.toInt()} kcal · ${groupLogs.size} ${if (groupLogs.size == 1) "item" else "items"}",
-                                        color = TextSecondary,
-                                        fontSize = 11.sp
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Surface(
+                                        color = KynectiaLime.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(mealSlotIcon(mealTitle), contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Column {
+                                        Text(mealTitle, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(
+                                            text = if (groupLogs.isEmpty()) "Sin registros" else "${groupKcal.toInt()} kcal · ${groupLogs.size} ${if (groupLogs.size == 1) "item" else "items"}",
+                                            color = TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (groupLogs.isEmpty() && isConfiguredSlot && mealSlots.size > 1) {
@@ -969,6 +1169,364 @@ private fun NutritionTodayTab(
 }
 
 @Composable
+private fun NutritionCalendarDialog(
+    selectedDate: LocalDate,
+    onDismiss: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val today = remember { LocalDate.now(ZoneId.of("America/Guayaquil")) }
+    var displayedMonth by remember { mutableStateOf(java.time.YearMonth.from(selectedDate)) }
+    val monthNames = remember {
+        listOf(
+            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+        )
+    }
+    val dayHeaders = remember { listOf("L", "M", "X", "J", "V", "S", "D") }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = DarkBackground,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, CianTech.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 390.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                        Text("Elegir fecha", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
+                    }
+                }
+                Text(
+                    text = "Consulta días anteriores o selecciona una fecha futura para programar tus comidas.",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = { displayedMonth = displayedMonth.minusMonths(1) }) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "Mes anterior", tint = TextPrimary)
+                    }
+                    Text(
+                        text = "${monthNames[displayedMonth.monthValue - 1]} ${displayedMonth.year}",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = { displayedMonth = displayedMonth.plusMonths(1) }) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "Mes siguiente", tint = TextPrimary)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    dayHeaders.forEach { d ->
+                        Text(
+                            text = d,
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                val firstDay = displayedMonth.atDay(1)
+                val offset = firstDay.dayOfWeek.value - 1
+                val daysInMonth = displayedMonth.lengthOfMonth()
+                val totalCells = offset + daysInMonth
+                val rows = (totalCells + 6) / 7
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    for (r in 0 until rows) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            for (c in 0 until 7) {
+                                val cellIdx = r * 7 + c
+                                val dayNum = cellIdx - offset + 1
+                                if (dayNum < 1 || dayNum > daysInMonth) {
+                                    Spacer(modifier = Modifier.weight(1f).height(38.dp))
+                                } else {
+                                    val cellDate = displayedMonth.atDay(dayNum)
+                                    val isSel = cellDate == selectedDate
+                                    val isToday = cellDate == today
+                                    val isFuture = cellDate.isAfter(today)
+                                    Surface(
+                                        onClick = { onSelectDate(cellDate) },
+                                        color = when {
+                                            isSel -> KynectiaLime
+                                            isToday -> CianTech.copy(alpha = 0.2f)
+                                            else -> DarkSurface
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            when {
+                                                isSel -> KynectiaLime
+                                                isToday -> CianTech
+                                                isFuture -> KynectiaLime.copy(alpha = 0.22f)
+                                                else -> Color(0x18FFFFFF)
+                                            }
+                                        ),
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "$dayNum",
+                                                color = if (isSel) Color.Black else if (isToday) CianTech else TextPrimary,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSel || isToday) FontWeight.ExtraBold else FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onSelectDate(today) },
+                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.7f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Ir a hoy", color = CianTech, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { onSelectDate(today.plusDays(1)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Mañana", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedWaterBottle(
+    progress: Float,
+    isGoalReached: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val animatedFill by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = 75f
+        ),
+        label = "water_fill"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "water_waves")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+    val bubbleProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bubble_rise"
+    )
+
+    val displayPct = (animatedFill * 100f).toInt().coerceIn(0, 100)
+    val backWaveColor = if (isGoalReached) Color(0xFF0D9488) else Color(0xFF0284C7)
+    val frontTopColor = if (isGoalReached) Color(0xFF5EEAD4) else Color(0xFF38BDF8)
+    val frontBottomColor = if (isGoalReached) Color(0xFF0F766E) else Color(0xFF0369A1)
+    val rimColor = if (isGoalReached) Color(0xFF5EEAD4) else WaterColor
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Tapa deportiva superior
+            val capW = w * 0.40f
+            val capH = h * 0.085f
+            val capLeft = (w - capW) / 2f
+            val capTop = h * 0.02f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(rimColor.copy(alpha = 0.95f), backWaveColor.copy(alpha = 0.95f)),
+                    startY = capTop,
+                    endY = capTop + capH
+                ),
+                topLeft = Offset(capLeft, capTop),
+                size = Size(capW, capH),
+                cornerRadius = CornerRadius(capH * 0.42f, capH * 0.42f)
+            )
+            // Detalle anillo del cuello
+            val collarW = w * 0.46f
+            val collarH = h * 0.03f
+            drawRoundRect(
+                color = Color(0x55FFFFFF),
+                topLeft = Offset((w - collarW) / 2f, capTop + capH + h * 0.01f),
+                size = Size(collarW, collarH),
+                cornerRadius = CornerRadius(collarH * 0.5f, collarH * 0.5f)
+            )
+
+            // Silueta de la botella deportiva
+            val neckLeft = w * 0.31f
+            val neckRight = w * 0.69f
+            val neckTop = h * 0.145f
+            val shoulderBottom = h * 0.275f
+            val bodyLeft = w * 0.12f
+            val bodyRight = w * 0.88f
+            val bodyBottom = h * 0.97f
+            val corner = w * 0.16f
+
+            val bottlePath = Path().apply {
+                moveTo(neckLeft, neckTop)
+                lineTo(neckRight, neckTop)
+                lineTo(neckRight, h * 0.185f)
+                cubicTo(neckRight, h * 0.225f, bodyRight, h * 0.23f, bodyRight, shoulderBottom)
+                lineTo(bodyRight, bodyBottom - corner)
+                quadraticTo(bodyRight, bodyBottom, bodyRight - corner, bodyBottom)
+                lineTo(bodyLeft + corner, bodyBottom)
+                quadraticTo(bodyLeft, bodyBottom, bodyLeft, bodyBottom - corner)
+                lineTo(bodyLeft, shoulderBottom)
+                cubicTo(bodyLeft, h * 0.23f, neckLeft, h * 0.225f, neckLeft, h * 0.185f)
+                close()
+            }
+
+            // Fondo translúcido del cristal
+            drawPath(
+                path = bottlePath,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color(0x26FFFFFF), Color(0x120EA5E9), Color(0x18FFFFFF)),
+                    startX = bodyLeft,
+                    endX = bodyRight
+                )
+            )
+
+            // Contenido líquido recortado a la forma de la botella
+            val liquidTopLimit = neckTop + h * 0.02f
+            val liquidHeight = (bodyBottom - liquidTopLimit) * animatedFill
+            val surfaceY = bodyBottom - liquidHeight
+
+            clipPath(bottlePath) {
+                if (animatedFill > 0.005f) {
+                    val amp = (h * 0.022f) * (if (animatedFill > 0.97f) 0.4f else 1f)
+                    val step = 6f
+
+                    // Ola trasera (más profunda, desfasada)
+                    val backPath = Path().apply {
+                        moveTo(bodyLeft - 6f, bodyBottom + 6f)
+                        var x = bodyLeft - 6f
+                        while (x <= bodyRight + 6f) {
+                            val relX = (x - bodyLeft) / (bodyRight - bodyLeft)
+                            val y = surfaceY + kotlin.math.sin((relX * 2.0 * Math.PI) + wavePhase + 1.8).toFloat() * amp * 0.9f
+                            lineTo(x, y)
+                            x += step
+                        }
+                        lineTo(bodyRight + 6f, bodyBottom + 6f)
+                        close()
+                    }
+                    drawPath(path = backPath, color = backWaveColor.copy(alpha = 0.72f))
+
+                    // Ola frontal (gradiente luminoso)
+                    val frontPath = Path().apply {
+                        moveTo(bodyLeft - 6f, bodyBottom + 6f)
+                        var x = bodyLeft - 6f
+                        while (x <= bodyRight + 6f) {
+                            val relX = (x - bodyLeft) / (bodyRight - bodyLeft)
+                            val y = surfaceY + kotlin.math.sin((relX * 2.2 * Math.PI) - wavePhase).toFloat() * amp
+                            lineTo(x, y)
+                            x += step
+                        }
+                        lineTo(bodyRight + 6f, bodyBottom + 6f)
+                        close()
+                    }
+                    drawPath(
+                        path = frontPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(frontTopColor.copy(alpha = 0.95f), frontBottomColor.copy(alpha = 0.96f)),
+                            startY = surfaceY - amp,
+                            endY = bodyBottom
+                        )
+                    )
+
+                    // Burbujas ascendentes sutiles cuando hay agua suficiente
+                    if (animatedFill > 0.12f) {
+                        val bSpan = (bodyBottom - surfaceY).coerceAtLeast(10f)
+                        val b1Y = bodyBottom - ((bubbleProgress * bSpan) % bSpan)
+                        val b2Y = bodyBottom - ((((bubbleProgress + 0.45f) % 1f) * bSpan) % bSpan)
+                        val b3Y = bodyBottom - ((((bubbleProgress + 0.76f) % 1f) * bSpan) % bSpan)
+                        if (b1Y > surfaceY + amp) {
+                            drawCircle(Color.White.copy(alpha = 0.36f), radius = w * 0.032f, center = Offset(bodyLeft + (bodyRight - bodyLeft) * 0.30f, b1Y))
+                        }
+                        if (b2Y > surfaceY + amp) {
+                            drawCircle(Color.White.copy(alpha = 0.28f), radius = w * 0.022f, center = Offset(bodyLeft + (bodyRight - bodyLeft) * 0.68f, b2Y))
+                        }
+                        if (b3Y > surfaceY + amp) {
+                            drawCircle(Color.White.copy(alpha = 0.22f), radius = w * 0.018f, center = Offset(bodyLeft + (bodyRight - bodyLeft) * 0.52f, b3Y))
+                        }
+                    }
+                }
+
+                // Marcas sutiles de medición (25%, 50%, 75%)
+                val tickRight = bodyRight - w * 0.05f
+                listOf(0.25f, 0.50f, 0.75f).forEach { frac ->
+                    val ty = bodyBottom - (bodyBottom - shoulderBottom) * frac
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.32f),
+                        start = Offset(tickRight - (if (frac == 0.50f) w * 0.13f else w * 0.08f), ty),
+                        end = Offset(tickRight, ty),
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Reflejo de cristal vertical izquierdo
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f)),
+                        startY = shoulderBottom,
+                        endY = bodyBottom - corner * 0.6f
+                    ),
+                    topLeft = Offset(bodyLeft + w * 0.09f, shoulderBottom + h * 0.02f),
+                    size = Size(w * 0.065f, (bodyBottom - shoulderBottom) * 0.78f),
+                    cornerRadius = CornerRadius(w * 0.035f, w * 0.035f)
+                )
+            }
+
+            // Contorno nítido de la botella
+            drawPath(
+                path = bottlePath,
+                color = rimColor.copy(alpha = if (isGoalReached) 0.9f else 0.65f),
+                style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+            )
+        }
+
+        // Porcentaje centrado sobre el cuerpo de la botella
+        Text(
+            text = "$displayPct%",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.padding(top = 24.dp)
+        )
+    }
+}
+
+@Composable
 private fun CalorieRing(consumed: Double, goal: Double, sizeDp: Int) {
     val pct = if (goal > 0) (consumed / goal).toFloat().coerceIn(0f, 1.35f) else 0f
     val ringColor = when {
@@ -1007,11 +1565,14 @@ private fun CalorieRing(consumed: Double, goal: Double, sizeDp: Int) {
 }
 
 @Composable
-private fun MacroProgressBar(label: String, value: Double, goal: Double, color: Color) {
+private fun MacroProgressBar(label: String, value: Double, goal: Double, color: Color, icon: ImageVector? = null) {
     val pct = if (goal > 0) (value / goal).toFloat().coerceIn(0f, 1f) else 0f
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = TextSecondary, fontSize = 10.sp)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(11.dp))
+                Text(label, color = TextSecondary, fontSize = 10.sp)
+            }
             Text("${fmtNum(value)} / ${fmtNum(goal)} g", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
         LinearProgressIndicator(
@@ -1252,15 +1813,18 @@ private fun NutritionGoalsAndFoodsTab(
         mutableStateOf(if (raw.isNotEmpty()) raw else DEFAULT_MEAL_SLOTS)
     }
     var newSlotInput by remember { mutableStateOf("") }
+    var selectedFormula by remember(currentGoal) { mutableStateOf(currentGoal.calc_formula.ifBlank { "mifflin_st_jeor" }) }
     var busy by remember { mutableStateOf(false) }
 
-    var foodName by remember { mutableStateOf("") }
-    var foodServing by remember { mutableStateOf("100") }
-    var foodUnit by remember { mutableStateOf("g") }
-    var foodKcal by remember { mutableStateOf("") }
-    var foodP by remember { mutableStateOf("") }
-    var foodC by remember { mutableStateOf("") }
-    var foodF by remember { mutableStateOf("") }
+    val formulaOptions = remember {
+        listOf(
+            Triple("mifflin_st_jeor", "Mifflin-St Jeor", "Estándar clínico actual (1990)"),
+            Triple("harris_benedict", "Harris-Benedict (1984)", "Versión revisada Roza y Shizgal"),
+            Triple("harris_benedict_1919", "Harris-Benedict (1919)", "Ecuación clásica original"),
+            Triple("katch_mcardle", "Katch-McArdle", "Basada en masa magra (% grasa)")
+        )
+    }
+    val activeFormulaLabel = formulaOptions.firstOrNull { it.first == selectedFormula }?.second ?: "Mifflin-St Jeor"
 
     Column(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1273,12 +1837,50 @@ private fun NutritionGoalsAndFoodsTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Metas diarias personalizadas", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(Icons.Default.TrackChanges, contentDescription = null, tint = CianTech, modifier = Modifier.size(18.dp))
+                    Text("Metas diarias personalizadas", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Text(
-                    text = if (currentGoal.is_auto_calculated) "Actualmente calculadas automáticamente con tu perfil físico (Mifflin-St Jeor)." else "Actualmente configuradas manualmente.",
+                    text = if (currentGoal.is_auto_calculated) "Actualmente calculadas automáticamente con tu perfil físico ($activeFormulaLabel)." else "Actualmente configuradas manualmente.",
                     color = TextSecondary,
                     fontSize = 11.sp
                 )
+                Text("Autor / fórmula metabólica", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    formulaOptions.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (code, title, desc) ->
+                                val isSelected = selectedFormula == code
+                                Surface(
+                                    onClick = { selectedFormula = code },
+                                    color = if (isSelected) CianTech.copy(alpha = 0.2f) else Color(0x14FFFFFF),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isSelected) CianTech else Color(0x22FFFFFF)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = title,
+                                            color = if (isSelected) CianTech else TextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = desc,
+                                            color = TextSecondary,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NumField("Calorías (kcal)", kcal, { kcal = it }, Modifier.weight(1f))
                     NumField("Agua (ml)", water, { water = it }, Modifier.weight(1f))
@@ -1299,9 +1901,15 @@ private fun NutritionGoalsAndFoodsTab(
                                 busy = true
                                 try {
                                     val res = withContext(Dispatchers.IO) {
-                                        api.updateNutritionGoals(UpdateNutritionGoalsRequest(user_id = userId, recalculate = true))
+                                        api.updateNutritionGoals(
+                                            UpdateNutritionGoalsRequest(
+                                                user_id = userId,
+                                                recalculate = true,
+                                                calc_formula = selectedFormula
+                                            )
+                                        )
                                     }
-                                    if (res.success) onUpdated("Metas recalculadas con tu perfil físico", false)
+                                    if (res.success) onUpdated("Metas recalculadas con $activeFormulaLabel", false)
                                     else onUpdated(res.message.orEmpty().ifBlank { "Error recalculando metas." }, true)
                                 } catch (_: Exception) {
                                     onUpdated("Error de red recalculando metas.", true)
@@ -1330,7 +1938,8 @@ private fun NutritionGoalsAndFoodsTab(
                                                 fat_g = fat.replace(',', '.').toDoubleOrNull(),
                                                 fiber_g = fiber.replace(',', '.').toDoubleOrNull(),
                                                 water_ml = water.toIntOrNull(),
-                                                meal_slots = mealSlots
+                                                meal_slots = mealSlots,
+                                                calc_formula = selectedFormula
                                             )
                                         )
                                     }
@@ -1358,7 +1967,10 @@ private fun NutritionGoalsAndFoodsTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Comidas al día (${mealSlots.size})", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(Icons.Default.RestaurantMenu, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(18.dp))
+                    Text("Comidas al día (${mealSlots.size})", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Text(
                     "Elige un ajuste rápido o agrega todas las comidas que necesites (se sincronizan con la TV).",
                     color = TextSecondary,
@@ -1429,16 +2041,93 @@ private fun NutritionGoalsAndFoodsTab(
             }
         }
 
-        // Agregar alimento propio
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun CreateCustomFoodDialog(
+    userId: Int,
+    totalFoodsCount: Int,
+    customFoodsCount: Int,
+    api: com.kynectia.app.data.api.KynectiaApiService,
+    onDismiss: () -> Unit,
+    onCreated: (String, Boolean) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    var foodName by remember { mutableStateOf("") }
+    var foodServing by remember { mutableStateOf("100") }
+    var foodUnit by remember { mutableStateOf("g") }
+    var foodKcal by remember { mutableStateOf("") }
+    var foodP by remember { mutableStateOf("") }
+    var foodC by remember { mutableStateOf("") }
+    var foodF by remember { mutableStateOf("") }
+    var foodPhotoFile by remember { mutableStateOf<File?>(null) }
+    var pendingFoodCameraFile by remember { mutableStateOf<File?>(null) }
+    var inlineError by remember { mutableStateOf<String?>(null) }
+
+    val foodCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = pendingFoodCameraFile
+        if (ok && f != null && f.exists() && f.length() > 0L) foodPhotoFile = f
+        pendingFoodCameraFile = null
+    }
+    val foodCameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val f = createTempMealPhotoFile(ctx)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            pendingFoodCameraFile = f
+            foodCameraLauncher.launch(uri)
+        } else {
+            inlineError = "Permiso de cámara denegado."
+        }
+    }
+    val foodGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val f = copyUriToTempFile(ctx, uri)
+            if (f != null) foodPhotoFile = f
+            else inlineError = "No se pudo leer la imagen seleccionada."
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             color = DarkSurface,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, Color(0x22FFFFFF)),
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 680.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Agregar alimento propio", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Catálogo actual: $totalFoodsCount alimentos ($customFoodsCount propios)", color = TextSecondary, fontSize = 11.sp)
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Fastfood, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Agregar alimento propio", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Catálogo: $totalFoodsCount ($customFoodsCount propios)", color = TextSecondary, fontSize = 10.sp)
+                        }
+                    }
+                    IconButton(onClick = { if (!busy) onDismiss() }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
+                    }
+                }
+                inlineError?.let {
+                    Text(it, color = Color(0xFFF87171), fontSize = 11.sp)
+                }
                 OutlinedTextField(
                     value = foodName,
                     onValueChange = { foodName = it },
@@ -1462,12 +2151,63 @@ private fun NutritionGoalsAndFoodsTab(
                     NumField("Carbs (g)", foodC, { foodC = it }, Modifier.weight(1f))
                     NumField("Grasa (g)", foodF, { foodF = it }, Modifier.weight(1f))
                 }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                val f = createTempMealPhotoFile(ctx)
+                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                                pendingFoodCameraFile = f
+                                foodCameraLauncher.launch(uri)
+                            } else {
+                                foodCameraPermLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Foto", color = KynectiaLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { foodGalleryLauncher.launch("image/*") },
+                        border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Galería", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                foodPhotoFile?.let { f ->
+                    Box(modifier = Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(10.dp))) {
+                        AsyncImage(model = f, contentDescription = "Foto del alimento", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Surface(
+                            onClick = { foodPhotoFile = null },
+                            color = Color(0xAA000000),
+                            shape = CircleShape,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Quitar", tint = Color.White, modifier = Modifier.padding(4.dp).size(16.dp))
+                        }
+                    }
+                }
                 Button(
-                    enabled = !busy && foodName.trim().length >= 2 && (foodKcal.toDoubleOrNull() ?: -1.0) >= 0.0,
+                    enabled = !busy && foodName.trim().length >= 2 && (foodKcal.replace(',', '.').toDoubleOrNull() ?: -1.0) >= 0.0,
                     onClick = {
                         scope.launch {
                             busy = true
+                            inlineError = null
                             try {
+                                val uploadedUrl = foodPhotoFile?.let { file ->
+                                    val part = MultipartBody.Part.createFormData("photo", file.name, file.asRequestBody("image/jpeg".toMediaType()))
+                                    val up = withContext(Dispatchers.IO) { api.uploadFoodImage(part) }
+                                    if (up.success) up.data?.file_path else null
+                                }
                                 val res = withContext(Dispatchers.IO) {
                                     api.createNutritionFood(
                                         CreateFoodRequest(
@@ -1478,33 +2218,32 @@ private fun NutritionGoalsAndFoodsTab(
                                             calories = foodKcal.replace(',', '.').toDoubleOrNull() ?: 0.0,
                                             protein_g = foodP.replace(',', '.').toDoubleOrNull() ?: 0.0,
                                             carbs_g = foodC.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                            fat_g = foodF.replace(',', '.').toDoubleOrNull() ?: 0.0
+                                            fat_g = foodF.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                            image_url = uploadedUrl
                                         )
                                     )
                                 }
                                 if (res.success) {
-                                    foodName = ""
-                                    foodKcal = ""
-                                    foodP = ""
-                                    foodC = ""
-                                    foodF = ""
-                                    onUpdated("Alimento agregado a tu catálogo", false)
+                                    onCreated("Alimento agregado a tu catálogo", false)
                                 } else {
-                                    onUpdated(res.message.orEmpty().ifBlank { "No se pudo guardar." }, true)
+                                    inlineError = res.message.orEmpty().ifBlank { "No se pudo guardar." }
                                 }
                             } catch (_: Exception) {
-                                onUpdated("Error de red guardando alimento.", true)
+                                inlineError = "Error de red guardando alimento."
                             } finally { busy = false }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CianTech),
+                    colors = ButtonDefaults.buttonColors(containerColor = KynectiaLime),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Guardar alimento en mi catálogo", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        if (busy) "Guardando..." else "Guardar alimento en mi catálogo",
+                        color = Color.Black,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
@@ -1541,6 +2280,7 @@ private fun AddMealDialog(
     var customMealInput by remember { mutableStateOf("") }
     var dialogErr by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
+    var saveAlsoToCatalog by remember { mutableStateOf(true) }
 
     // Campos compartidos de comida a guardar
     var foodName by remember { mutableStateOf("") }
@@ -1672,13 +2412,48 @@ private fun AddMealDialog(
         scope.launch {
             isBusy = true
             try {
+                // Si viene de modo manual con foto tomada/elegida pero aún no subida, subirla ahora
+                var finalPhotoUrl = aiPhotoUrl
+                if (finalPhotoUrl.isNullOrBlank() && capturedPhotoFile != null) {
+                    val file = capturedPhotoFile!!
+                    val part = MultipartBody.Part.createFormData("photo", file.name, file.asRequestBody("image/jpeg".toMediaType()))
+                    val up = withContext(Dispatchers.IO) { api.uploadFoodImage(part) }
+                    if (up.success) finalPhotoUrl = up.data?.file_path
+                }
+
+                // Si el usuario marcó guardar también en su catálogo propio (ej. comida creada con IA o manual)
+                var finalFoodId = selectedFoodId
+                if (saveAlsoToCatalog && (mode == 0 || mode == 2) && selectedFoodId == null) {
+                    try {
+                        val foodRes = withContext(Dispatchers.IO) {
+                            api.createNutritionFood(
+                                CreateFoodRequest(
+                                    user_id = userId,
+                                    name = cleanName,
+                                    serving_size = quantity.replace(',', '.').toDoubleOrNull() ?: 1.0,
+                                    serving_unit = unit.ifBlank { "porción" },
+                                    calories = calVal,
+                                    protein_g = protein.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                    carbs_g = carbs.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                    fat_g = fat.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                    fiber_g = fiber.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                    image_url = finalPhotoUrl
+                                )
+                            )
+                        }
+                        if (foodRes.success && foodRes.data != null) {
+                            finalFoodId = foodRes.data.id
+                        }
+                    } catch (_: Exception) {}
+                }
+
                 val res = withContext(Dispatchers.IO) {
                     api.createNutritionLog(
                         CreateNutritionLogRequest(
                             user_id = userId,
                             log_date = dateIso,
                             meal_type = resolvedMealType,
-                            food_id = selectedFoodId,
+                            food_id = finalFoodId,
                             food_name = cleanName,
                             quantity = quantity.replace(',', '.').toDoubleOrNull() ?: 1.0,
                             unit = unit.ifBlank { "porción" },
@@ -1688,7 +2463,7 @@ private fun AddMealDialog(
                             fat_g = fat.replace(',', '.').toDoubleOrNull() ?: 0.0,
                             fiber_g = fiber.replace(',', '.').toDoubleOrNull() ?: 0.0,
                             source = source,
-                            photo_url = aiPhotoUrl,
+                            photo_url = finalPhotoUrl,
                             notes = notes.trim().ifBlank { null }
                         )
                     )
@@ -1884,6 +2659,13 @@ private fun AddMealDialog(
                                             NumField("Grasa (g)", fat, { fat = it }, Modifier.weight(1f))
                                             NumField("Fibra (g)", fiber, { fiber = it }, Modifier.weight(1f))
                                         }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().clickable { saveAlsoToCatalog = !saveAlsoToCatalog }
+                                        ) {
+                                            Checkbox(checked = saveAlsoToCatalog, onCheckedChange = { saveAlsoToCatalog = it })
+                                            Text("Guardar también en mi catálogo (con su foto)", color = TextPrimary, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                             }
@@ -1957,17 +2739,26 @@ private fun AddMealDialog(
                                         fat = fmtNum(item.fat_g)
                                         fiber = fmtNum(item.fiber_g)
                                         source = "catalog"
-                                        aiPhotoUrl = null
+                                        aiPhotoUrl = item.image_url
                                     },
                                     color = if (selectedCatalogFood?.id == item.id) Color(0x2800E5FF) else DarkSurface,
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
+                                    val thumbUrl = item.image_url?.let { ApiClient.resolveMediaUrl(context, it) }
                                     Row(
                                         modifier = Modifier.padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
+                                        if (!thumbUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = thumbUrl,
+                                                contentDescription = item.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.name, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             Text("${fmtNum(item.serving_size)} ${item.serving_unit} · P ${fmtNum(item.protein_g)}g · C ${fmtNum(item.carbs_g)}g · G ${fmtNum(item.fat_g)}g", color = TextSecondary, fontSize = 10.sp)
@@ -1993,6 +2784,48 @@ private fun AddMealDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NumField("Grasa (g)", fat, { fat = it }, Modifier.weight(1f))
                                 NumField("Fibra (g)", fiber, { fiber = it }, Modifier.weight(1f))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { openCamera() },
+                                    enabled = !isBusy,
+                                    border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.6f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Foto", color = KynectiaLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { galleryLauncher.launch("image/*") },
+                                    enabled = !isBusy,
+                                    border = BorderStroke(1.dp, CianTech.copy(alpha = 0.6f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = CianTech, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Galería", color = CianTech, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            capturedPhotoFile?.let { f ->
+                                Box(modifier = Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(10.dp))) {
+                                    AsyncImage(model = f, contentDescription = "Foto de referencia", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Surface(
+                                        onClick = { capturedPhotoFile = null; aiPhotoUrl = null },
+                                        color = Color(0xAA000000),
+                                        shape = CircleShape,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Quitar", tint = Color.White, modifier = Modifier.padding(4.dp).size(16.dp))
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { saveAlsoToCatalog = !saveAlsoToCatalog }
+                            ) {
+                                Checkbox(checked = saveAlsoToCatalog, onCheckedChange = { saveAlsoToCatalog = it })
+                                Text("Guardar también en mi catálogo de alimentos", color = TextPrimary, fontSize = 11.sp)
                             }
                         }
                     }

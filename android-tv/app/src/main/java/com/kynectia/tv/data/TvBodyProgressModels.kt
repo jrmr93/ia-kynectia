@@ -27,6 +27,7 @@ data class TvBodyMeasurementEntry(
     val notes: String? = null,
     val photo_front_url: String? = null,
     val photo_side_url: String? = null,
+    val photo_side_right_url: String? = null,
     val photo_back_url: String? = null,
     val measured_at: String = "",
     val created_at: String = ""
@@ -45,7 +46,7 @@ data class TvBodyProgressSummary(
 @Serializable
 data class TvPairedBleScaleDto(
     val mac_address: String = "",
-    val name: String = "Báscula OKOK"
+    val name: String = "Báscula Bluetooth"
 )
 
 @Serializable

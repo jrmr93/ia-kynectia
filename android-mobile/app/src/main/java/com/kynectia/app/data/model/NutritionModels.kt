@@ -12,6 +12,7 @@ data class NutritionGoalDto(
     val fiber_g: Double = 30.0,
     val water_ml: Int = 2500,
     val meal_slots: List<String> = listOf("Desayuno", "Almuerzo", "Cena", "Snacks"),
+    val calc_formula: String = "mifflin_st_jeor",
     val is_auto_calculated: Boolean = true
 )
 
@@ -27,7 +28,8 @@ data class FoodCatalogItem(
     val protein_g: Double = 0.0,
     val carbs_g: Double = 0.0,
     val fat_g: Double = 0.0,
-    val fiber_g: Double = 0.0
+    val fiber_g: Double = 0.0,
+    val image_url: String? = null
 )
 
 @Serializable
@@ -148,7 +150,8 @@ data class UpdateNutritionGoalsRequest(
     val fat_g: Double? = null,
     val fiber_g: Double? = null,
     val water_ml: Int? = null,
-    val meal_slots: List<String>? = null
+    val meal_slots: List<String>? = null,
+    val calc_formula: String? = null
 )
 
 @Serializable
@@ -161,7 +164,15 @@ data class CreateFoodRequest(
     val protein_g: Double = 0.0,
     val carbs_g: Double = 0.0,
     val fat_g: Double = 0.0,
-    val fiber_g: Double = 0.0
+    val fiber_g: Double = 0.0,
+    val image_url: String? = null
+)
+
+@Serializable
+data class NutritionFoodImageUploadResponse(
+    val file_path: String = "",
+    val filename: String = "",
+    val size: Long = 0L
 )
 
 @Serializable

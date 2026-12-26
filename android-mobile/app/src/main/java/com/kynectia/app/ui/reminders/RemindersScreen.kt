@@ -189,15 +189,22 @@ fun RemindersScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    KynectiaBrandLogo(size = 32.dp, showText = true, horizontal = true)
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KynectiaBrandLogo(size = 28.dp, showText = true, horizontal = true)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "RECORDATORIOS",
+                            fontFamily = Exo2,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = CianTech,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "RECORDATORIOS Y ALARMAS",
-                        color = TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black
-                    )
                     Text(
                         text = if (maxReminders != null) "${reminders.size} / $maxReminders en ${subscription.planName}"
                         else "${reminders.size} configurados (ilimitado)",
@@ -362,12 +369,26 @@ fun RemindersScreen(
                                             )
                                             if (item.is_alarm_style) {
                                                 Surface(shape = RoundedCornerShape(6.dp), color = Color(0x33F59E0B)) {
-                                                    Text("ALARMA", color = Color(0xFFFBBF24), fontSize = 8.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Alarm, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(10.dp))
+                                                        Text("ALARMA", color = Color(0xFFFBBF24), fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                                    }
                                                 }
                                             }
                                             if (item.notify_on_tv) {
                                                 Surface(shape = RoundedCornerShape(6.dp), color = CianTech.copy(alpha = 0.2f)) {
-                                                    Text("TV", color = CianTech, fontSize = 8.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Tv, contentDescription = null, tint = CianTech, modifier = Modifier.size(10.dp))
+                                                        Text("TV", color = CianTech, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                                                    }
                                                 }
                                             }
                                         }

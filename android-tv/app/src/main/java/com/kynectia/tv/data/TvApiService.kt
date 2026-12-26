@@ -248,6 +248,12 @@ interface TvApiService {
     @POST("nutrition/water")
     suspend fun addNutritionWater(@Body body: TvAddNutritionWaterRequest): ApiResponse<JsonElement?>
 
+    @DELETE("nutrition/water/{id}")
+    suspend fun deleteNutritionWater(
+        @Path("id") id: Int,
+        @Query("userId") userId: Int
+    ): ApiResponse<JsonElement?>
+
     @GET("nutrition/stats")
     suspend fun getNutritionStats(
         @Query("userId") userId: Int,

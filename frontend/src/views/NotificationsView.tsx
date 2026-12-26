@@ -15,6 +15,7 @@ import {
   CalendarCheck2,
   Activity,
   CreditCard,
+  Trash2,
 } from 'lucide-react';
 
 interface NotificationStatus {
@@ -74,6 +75,13 @@ export const NotificationsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<
+    | { mode: 'single'; item: NotificationHistoryItem }
+    | { mode: 'bulk'; ids: number[] }
+    | null
+  >(null);
 
   const [preview, setPreview] = useState<{ usersCount: number; tokensCount: number } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -99,8 +107,10 @@ export const NotificationsView: React.FC = () => {
         apiRequest<any[]>('/workouts', { params: { limit: 200 } }),
         apiRequest<any[]>('/exercises', { params: { limit: 300 } }),
       ]);
+      const nextHistory = histRes.data || [];
       setStatus(statusRes.data);
-      setHistory(histRes.data || []);
+      setHistory(nextHistory);
+      setSelectedIds((prev) => prev.filter((id) => nextHistory.some((h) => h.id === id)));
       setUsers(usersRes.data || []);
       setRoutines(routinesRes.data || []);
       setExercises(exercisesRes.data || []);
@@ -222,6 +232,44 @@ export const NotificationsView: React.FC = () => {
       showToast('error', err.message || 'Error al enviar la notificación.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const allSelected = history.length > 0 && selectedIds.length === history.length;
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(history.map((h) => h.id));
+    }
+  };
+
+  const toggleSelectOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteTarget) return;
+    setDeleting(true);
+    try {
+      const res =
+        confirmDeleteTarget.mode === 'single'
+          ? await apiRequest(`/notifications/admin/history/${confirmDeleteTarget.item.id}`, {
+              method: 'DELETE',
+            })
+          : await apiRequest('/notifications/admin/history/delete-bulk', {
+              method: 'POST',
+              body: { ids: confirmDeleteTarget.ids },
+            });
+      showToast('success', res.message || 'Registro(s) eliminado(s) del historial.');
+      setConfirmDeleteTarget(null);
+      setSelectedIds([]);
+      loadAll();
+    } catch (err: any) {
+      showToast('error', err.message || 'Error al eliminar del historial.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -477,32 +525,89 @@ export const NotificationsView: React.FC = () => {
 
       {/* Historial */}
       <div className="table-container">
-        <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-subtle)', fontWeight: 700, fontSize: '0.92rem' }}>
-          Historial de notificaciones enviadas ({history.length})
+        <div
+          style={{
+            padding: '14px 16px',
+            borderBottom: '1px solid var(--border-subtle)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+            Historial de notificaciones enviadas ({history.length})
+          </span>
+          {selectedIds.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectedIds([])}
+                disabled={deleting}
+              >
+                Limpiar selección
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => setConfirmDeleteTarget({ mode: 'bulk', ids: [...selectedIds] })}
+                disabled={deleting}
+              >
+                <Trash2 size={14} />
+                <span>Eliminar seleccionadas ({selectedIds.length})</span>
+              </button>
+            </div>
+          )}
         </div>
         <table className="custom-table">
           <thead>
             <tr>
+              <th style={{ width: '40px', textAlign: 'center' }}>
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                  disabled={history.length === 0}
+                  aria-label="Seleccionar todas las notificaciones"
+                  style={{ width: '16px', height: '16px', cursor: history.length === 0 ? 'default' : 'pointer' }}
+                />
+              </th>
               <th>Fecha</th>
               <th>Notificación</th>
               <th>Categoría</th>
               <th>Audiencia</th>
               <th>Entregadas</th>
               <th>Fallidas</th>
+              <th style={{ width: '68px', textAlign: 'center' }}>Acción</th>
             </tr>
           </thead>
           <tbody>
             {history.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                   Aún no se han enviado notificaciones push.
                 </td>
               </tr>
             ) : (
               history.map((item) => {
                 const cat = CATEGORY_LABELS[item.category] || { label: item.category, color: 'badge-info' };
+                const isSelected = selectedIds.includes(item.id);
                 return (
-                  <tr key={item.id}>
+                  <tr
+                    key={item.id}
+                    style={isSelected ? { background: 'rgba(239, 68, 68, 0.08)' } : undefined}
+                  >
+                    <td style={{ textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectOne(item.id)}
+                        aria-label={`Seleccionar notificación ${item.title}`}
+                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                      />
+                    </td>
                     <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {new Date(item.sent_at).toLocaleString('es-EC', { timeZone: 'America/Guayaquil' })}
                     </td>
@@ -533,6 +638,19 @@ export const NotificationsView: React.FC = () => {
                     <td style={{ color: item.failed_count > 0 ? '#f87171' : 'var(--text-muted)', fontWeight: 600 }}>
                       {item.failed_count}
                     </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        title="Eliminar notificación"
+                        aria-label={`Eliminar notificación ${item.title}`}
+                        onClick={() => setConfirmDeleteTarget({ mode: 'single', item })}
+                        disabled={deleting}
+                        style={{ padding: '6px 8px' }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
                   </tr>
                 );
               })
@@ -549,6 +667,27 @@ export const NotificationsView: React.FC = () => {
         loading={sending}
         onConfirm={handleSendConfirmed}
         onCancel={() => setConfirmSendOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmDeleteTarget !== null}
+        title={
+          confirmDeleteTarget?.mode === 'bulk'
+            ? `Eliminar ${confirmDeleteTarget.ids.length} notificaciones`
+            : 'Eliminar notificación del historial'
+        }
+        message={
+          confirmDeleteTarget?.mode === 'bulk'
+            ? `¿Seguro que deseas eliminar permanentemente las ${confirmDeleteTarget.ids.length} notificaciones seleccionadas del historial? También se quitarán de la bandeja de entrada de los usuarios.`
+            : confirmDeleteTarget
+            ? `¿Seguro que deseas eliminar permanentemente "${confirmDeleteTarget.item.title}" del historial? También se quitará de la bandeja de entrada de los usuarios.`
+            : ''
+        }
+        confirmLabel={confirmDeleteTarget?.mode === 'bulk' ? 'Eliminar seleccionadas' : 'Eliminar'}
+        isDanger
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setConfirmDeleteTarget(null)}
       />
     </div>
   );

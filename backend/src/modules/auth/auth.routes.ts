@@ -46,7 +46,7 @@ router.post('/login', validateRequest({ body: loginSchema }), AuthController.log
 router.get('/google-config', AuthController.googleConfig);
 router.put('/google-config', requireAuth, requirePermission('users:manage'), validateRequest({ body: googleConfigSchema }), AuthController.saveGoogleConfig);
 router.post('/google', validateRequest({ body: googleLoginSchema }), AuthController.googleLogin);
-router.put('/onboarding', requireAuth, validateRequest({ body: onboardingSchema }), AuthController.onboarding);
+router.put('/onboarding', requireUserAuthAllowExpired, validateRequest({ body: onboardingSchema }), AuthController.onboarding);
 router.get('/me', requireAuth, AuthController.me);
 router.post('/change-password', requireAuth, validateRequest({ body: changePasswordSchema }), AuthController.changePassword);
 router.post('/mobile-logout', requireUserAuthAllowExpired, AuthController.mobileLogout);

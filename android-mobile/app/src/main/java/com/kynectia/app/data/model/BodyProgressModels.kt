@@ -27,6 +27,7 @@ data class BodyMeasurementEntry(
     val notes: String? = null,
     val photo_front_url: String? = null,
     val photo_side_url: String? = null,
+    val photo_side_right_url: String? = null,
     val photo_back_url: String? = null,
     val measured_at: String = "",
     val created_at: String = ""
@@ -45,7 +46,7 @@ data class BodyProgressSummary(
 @Serializable
 data class PairedBleScaleDto(
     val mac_address: String = "",
-    val name: String = "Báscula OKOK"
+    val name: String = "Báscula Bluetooth"
 )
 
 @Serializable
@@ -87,6 +88,7 @@ data class CreateBodyMeasurementRequest(
     val notes: String? = null,
     val photo_front_url: String? = null,
     val photo_side_url: String? = null,
+    val photo_side_right_url: String? = null,
     val photo_back_url: String? = null
 )
 

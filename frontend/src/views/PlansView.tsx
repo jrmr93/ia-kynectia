@@ -94,8 +94,8 @@ const FEATURE_CATEGORIES: FeatureCategory[] = [
     features: [
       { key: 'allowWorkoutHistory', label: 'Historial y calendario', desc: 'Consulta y filtrado por fecha de sesiones pasadas', icon: <Calendar size={15} color="var(--accent-cyan)" /> },
       { key: 'allowBodyMeasurements', label: 'Registro de peso y medidas', desc: 'Guardar peso manual, % grasa y perímetros corporales', icon: <Scale size={15} color="var(--accent-green)" /> },
-      { key: 'allowBleScale', label: 'Báscula Bluetooth (OKOK)', desc: 'Emparejamiento y pesaje automático por BLE', icon: <Bluetooth size={15} color="#60a5fa" /> },
-      { key: 'allowProgressPhotos', label: 'Fotos de progreso', desc: 'Captura con cámara (frontal/lateral/espalda) en móvil', icon: <Camera size={15} color="var(--accent-orange)" /> },
+      { key: 'allowBleScale', label: 'Báscula Bluetooth (BLE)', desc: 'Emparejamiento y pesaje automático por BLE', icon: <Bluetooth size={15} color="#60a5fa" /> },
+      { key: 'allowProgressPhotos', label: 'Fotos de progreso', desc: 'Captura con cámara (frontal/lateral izq./lateral der./espalda) en móvil', icon: <Camera size={15} color="var(--accent-orange)" /> },
       { key: 'allowBodyProgressCharts', label: 'Gráficas de evolución', desc: 'Tendencias visuales de peso y estadísticas avanzadas', icon: <BarChart3 size={15} color="var(--accent-green)" /> },
       { key: 'allowNutritionModule', label: 'Módulo de Alimentación', desc: 'Acceso al apartado de nutrición y planes alimenticios', icon: <Utensils size={15} color="#fbbf24" /> },
       { key: 'allowReminders', label: 'Recordatorios y alarmas', desc: 'Alarmas exactas de pesaje, agua, comidas y rutinas (Móvil/TV)', icon: <Bell size={15} color="var(--accent-cyan)" /> },

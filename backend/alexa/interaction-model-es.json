@@ -20,6 +20,109 @@
           "samples": []
         },
         {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "ShowExerciseIntent",
+          "slots": [
+            {
+              "name": "exerciseName",
+              "type": "KYNECTIA_EXERCISE_NAME"
+            }
+          ],
+          "samples": [
+            "muéstrame el ejercicio {exerciseName}",
+            "muestrame el ejercicio {exerciseName}",
+            "que me muestre el ejercicio {exerciseName}",
+            "muestra el ejercicio {exerciseName}",
+            "ver el ejercicio {exerciseName}",
+            "ver ejercicio {exerciseName}",
+            "abre el ejercicio {exerciseName}",
+            "abrir ejercicio {exerciseName}",
+            "información del ejercicio {exerciseName}",
+            "informacion del ejercicio {exerciseName}",
+            "cómo se hace {exerciseName}",
+            "como se hace {exerciseName}"
+          ]
+        },
+        {
+          "name": "ShowMuscleExercisesIntent",
+          "slots": [
+            {
+              "name": "muscleName",
+              "type": "KYNECTIA_MUSCLE_GROUP"
+            }
+          ],
+          "samples": [
+            "muéstrame ejercicios de {muscleName}",
+            "muestrame ejercicios de {muscleName}",
+            "muéstrame los ejercicios de {muscleName}",
+            "muestrame los ejercicios de {muscleName}",
+            "muestra ejercicios de {muscleName}",
+            "ejercicios de {muscleName}",
+            "ver ejercicios de {muscleName}",
+            "qué ejercicios hay de {muscleName}",
+            "que ejercicios hay de {muscleName}",
+            "qué ejercicios hay para {muscleName}",
+            "que ejercicios hay para {muscleName}",
+            "ejercicios para {muscleName}"
+          ]
+        },
+        {
+          "name": "LogWaterIntent",
+          "slots": [
+            {
+              "name": "amountMl",
+              "type": "AMAZON.NUMBER"
+            },
+            {
+              "name": "waterUnit",
+              "type": "KYNECTIA_WATER_UNIT"
+            }
+          ],
+          "samples": [
+            "tome {amountMl} ml de agua",
+            "tomé {amountMl} ml de agua",
+            "tome {amountMl} mililitros de agua",
+            "tomé {amountMl} mililitros de agua",
+            "tome {amountMl} {waterUnit} de agua",
+            "tomé {amountMl} {waterUnit} de agua",
+            "tome {amountMl} de agua",
+            "tomé {amountMl} de agua",
+            "bebi {amountMl} ml de agua",
+            "bebí {amountMl} ml de agua",
+            "bebí {amountMl} mililitros de agua",
+            "registra {amountMl} ml de agua",
+            "registra {amountMl} mililitros de agua",
+            "agrega {amountMl} ml de agua",
+            "agrega {amountMl} mililitros de agua",
+            "anota {amountMl} ml de agua",
+            "anota {amountMl} {waterUnit} de agua"
+          ]
+        },
+        {
+          "name": "TodayRoutineIntent",
+          "slots": [],
+          "samples": [
+            "que rutina toca hoy",
+            "qué rutina toca hoy",
+            "que rutina me toca hoy",
+            "qué rutina me toca hoy",
+            "cual rutina toca hoy",
+            "cuál rutina toca hoy",
+            "cual es la rutina de hoy",
+            "cuál es la rutina de hoy",
+            "rutina de hoy",
+            "qué entreno hoy",
+            "que entreno hoy"
+          ]
+        },
+        {
           "name": "StartRoutineIntent",
           "slots": [
             {
@@ -240,6 +343,23 @@
           ]
         },
         {
+          "name": "DiscardWorkoutIntent",
+          "slots": [],
+          "samples": [
+            "termina entrenamiento sin guardar",
+            "termina el entrenamiento sin guardar",
+            "terminar entrenamiento sin guardar",
+            "terminar el entrenamiento sin guardar",
+            "finaliza entrenamiento sin guardar",
+            "finaliza el entrenamiento sin guardar",
+            "finalizar rutina sin guardar",
+            "cancela el entrenamiento",
+            "cancelar entrenamiento",
+            "descarta el entrenamiento",
+            "salir sin guardar"
+          ]
+        },
+        {
           "name": "RotateTvIntent",
           "slots": [],
           "samples": [
@@ -308,6 +428,75 @@
             { "name": { "value": "full body" } },
             { "name": { "value": "cuerpo completo" } },
             { "name": { "value": "cardio" } }
+          ]
+        },
+        {
+          "name": "KYNECTIA_WATER_UNIT",
+          "values": [
+            { "name": { "value": "ml" } },
+            { "name": { "value": "mililitros" } },
+            { "name": { "value": "mililitro" } },
+            { "name": { "value": "litros" } },
+            { "name": { "value": "litro" } },
+            { "name": { "value": "vaso" } },
+            { "name": { "value": "vasos" } }
+          ]
+        },
+        {
+          "name": "KYNECTIA_EXERCISE_NAME",
+          "values": [
+            { "name": { "value": "sentadilla" } },
+            { "name": { "value": "sentadilla con barra" } },
+            { "name": { "value": "press de banca" } },
+            { "name": { "value": "press inclinado con mancuernas" } },
+            { "name": { "value": "peso muerto" } },
+            { "name": { "value": "peso muerto rumano" } },
+            { "name": { "value": "dominadas" } },
+            { "name": { "value": "jalón al pecho" } },
+            { "name": { "value": "remo con barra" } },
+            { "name": { "value": "press militar" } },
+            { "name": { "value": "elevaciones laterales" } },
+            { "name": { "value": "curl de bíceps" } },
+            { "name": { "value": "extensión de tríceps" } },
+            { "name": { "value": "prensa de piernas" } },
+            { "name": { "value": "zancadas" } },
+            { "name": { "value": "hip thrust" } },
+            { "name": { "value": "plancha" } },
+            { "name": { "value": "bench press" } },
+            { "name": { "value": "squat" } },
+            { "name": { "value": "deadlift" } }
+          ]
+        },
+        {
+          "name": "KYNECTIA_MUSCLE_GROUP",
+          "values": [
+            { "name": { "value": "pectorales" } },
+            { "name": { "value": "pecho" } },
+            { "name": { "value": "dorsales y espalda" } },
+            { "name": { "value": "espalda" } },
+            { "name": { "value": "dorsales" } },
+            { "name": { "value": "deltoides" } },
+            { "name": { "value": "hombros" } },
+            { "name": { "value": "hombro" } },
+            { "name": { "value": "bíceps" } },
+            { "name": { "value": "biceps" } },
+            { "name": { "value": "tríceps" } },
+            { "name": { "value": "triceps" } },
+            { "name": { "value": "brazos" } },
+            { "name": { "value": "cuádriceps" } },
+            { "name": { "value": "cuadriceps" } },
+            { "name": { "value": "piernas" } },
+            { "name": { "value": "pierna" } },
+            { "name": { "value": "isquiotibiales" } },
+            { "name": { "value": "femorales" } },
+            { "name": { "value": "glúteos" } },
+            { "name": { "value": "gluteos" } },
+            { "name": { "value": "pantorrillas" } },
+            { "name": { "value": "gemelos" } },
+            { "name": { "value": "abdomen y core" } },
+            { "name": { "value": "abdomen" } },
+            { "name": { "value": "abdominales" } },
+            { "name": { "value": "core" } }
           ]
         }
       ]

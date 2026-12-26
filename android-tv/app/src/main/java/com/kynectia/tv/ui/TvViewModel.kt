@@ -1883,6 +1883,20 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         handleIncomingTvCommand(cmdId, "START_ROUTINE:$rId")
                     }
                 }
+                "show_exercise" -> {
+                    val cmdId = obj.optString("id", "")
+                    val exId = obj.optInt("exerciseId", -1)
+                    if (exId > 0) {
+                        handleIncomingTvCommand(cmdId, "SHOW_EXERCISE:$exId")
+                    }
+                }
+                "show_muscle_exercises" -> {
+                    val cmdId = obj.optString("id", "")
+                    val muscle = obj.optString("muscleName", "").trim()
+                    if (muscle.isNotBlank()) {
+                        handleIncomingTvCommand(cmdId, "SHOW_MUSCLE_EXERCISES:$muscle")
+                    }
+                }
                 "command" -> {
                     handleIncomingTvCommand(
                         obj.optString("id", ""),
@@ -1969,6 +1983,22 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             val cur = _uiState.value
             if (rId != null && rId > 0 && !isStandaloneWorkout && cur !is TvUiState.LiveWorkout) {
                 startStandaloneWorkoutById(rId)
+            }
+            return
+        }
+
+        if (cmd.startsWith("SHOW_EXERCISE:", ignoreCase = true)) {
+            val exId = cmd.substringAfter(":").toIntOrNull()
+            if (exId != null && exId > 0) {
+                com.kynectia.tv.ui.common.TvRemoteExerciseController.openExercise(exId)
+            }
+            return
+        }
+
+        if (cmd.startsWith("SHOW_MUSCLE_EXERCISES:", ignoreCase = true)) {
+            val muscle = cmd.substringAfter(":").trim()
+            if (muscle.isNotBlank()) {
+                com.kynectia.tv.ui.common.TvRemoteExerciseController.openMuscleExercises(muscle)
             }
             return
         }

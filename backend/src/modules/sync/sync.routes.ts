@@ -10,15 +10,23 @@ import { requireAuth } from '../../middleware/auth';
 
 const router = Router();
 
+const CONNECTION_MODE_TTL_MS = 30_000;
+let connectionModeCache: { mode: 'internet' | 'lan'; expiresAt: number } | null = null;
+
 async function getGlobalAppConnectionMode(): Promise<'internet' | 'lan'> {
+  if (connectionModeCache && connectionModeCache.expiresAt > Date.now()) {
+    return connectionModeCache.mode;
+  }
   try {
     const { rows } = await pool.query(
       "SELECT setting_value FROM app_settings WHERE setting_key = 'app_connection_mode' LIMIT 1;"
     );
     const val = rows[0]?.setting_value?.toLowerCase();
-    return val === 'lan' ? 'lan' : 'internet';
+    const mode: 'internet' | 'lan' = val === 'lan' ? 'lan' : 'internet';
+    connectionModeCache = { mode, expiresAt: Date.now() + CONNECTION_MODE_TTL_MS };
+    return mode;
   } catch {
-    return 'internet';
+    return connectionModeCache?.mode || 'internet';
   }
 }
 
@@ -180,6 +188,7 @@ router.put('/connection-mode', requireAuth, async (req: Request, res: Response) 
        ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW();`,
       [raw]
     );
+    connectionModeCache = { mode: raw as 'internet' | 'lan', expiresAt: Date.now() + CONNECTION_MODE_TTL_MS };
     sendSuccess(
       res,
       { mode: raw },

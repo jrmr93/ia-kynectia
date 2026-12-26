@@ -12,6 +12,60 @@ import { PlansService } from '../plans/plans.service';
 import { resolveGeminiCredentials } from '../exercises/exerciseAutofill.service';
 import { TvService } from '../tv/tv.routes';
 
+const NUTRITION_ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+let lastOrphanCleanupAt = 0;
+
+async function safeUnlinkNutritionFile(photoUrl: string | null | undefined): Promise<void> {
+  if (!photoUrl) return;
+  try {
+    const cleanPath = photoUrl.startsWith('http') ? new URL(photoUrl).pathname : photoUrl;
+    if (!cleanPath.startsWith('/uploads/nutrition/')) return;
+    const [logRef, foodRef] = await Promise.all([
+      pool.query(`SELECT 1 FROM nutrition_logs WHERE photo_url = $1 LIMIT 1;`, [photoUrl]),
+      pool.query(`SELECT 1 FROM foods_catalog WHERE image_url = $1 LIMIT 1;`, [photoUrl]),
+    ]);
+    if (logRef.rows.length > 0 || foodRef.rows.length > 0) return;
+    const filename = path.basename(cleanPath);
+    const fullPath = path.join(nutritionUploadsDir, filename);
+    await fs.promises.unlink(fullPath).catch(() => {});
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function scheduleOrphanNutritionCleanup(): void {
+  const now = Date.now();
+  if (now - lastOrphanCleanupAt < 6 * 60 * 60 * 1000) return;
+  lastOrphanCleanupAt = now;
+  setImmediate(async () => {
+    try {
+      const files = await fs.promises.readdir(nutritionUploadsDir);
+      if (files.length === 0) return;
+      const [logRows, foodRows] = await Promise.all([
+        pool.query(`SELECT DISTINCT photo_url AS url FROM nutrition_logs WHERE photo_url IS NOT NULL;`),
+        pool.query(`SELECT DISTINCT image_url AS url FROM foods_catalog WHERE image_url IS NOT NULL;`),
+      ]);
+      const referenced = new Set(
+        [...logRows.rows, ...foodRows.rows].map((r: any) => path.basename(String(r.url || '')))
+      );
+      const cutoff = Date.now() - NUTRITION_ORPHAN_MAX_AGE_MS;
+      for (const f of files) {
+        if (referenced.has(f)) continue;
+        const full = path.join(nutritionUploadsDir, f);
+        try {
+          const stat = await fs.promises.stat(full);
+          if (stat.isFile() && stat.mtimeMs < cutoff) {
+            await fs.promises.unlink(full).catch(() => {});
+          }
+        } catch {}
+      }
+    } catch {}
+  });
+}
+
+const GLOBAL_FOODS_TTL_MS = 60_000;
+let globalFoodsCache: { rows: any[]; expiresAt: number } | null = null;
+
 const router = Router();
 
 const nutritionUploadsDir = path.resolve(__dirname, '../../../uploads/nutrition');
@@ -94,7 +148,18 @@ function normalizeMealTypeLabel(raw: any): string {
   return s.slice(0, 60) || 'Comida 1';
 }
 
-function computeAutoGoals(user: any) {
+type CalcFormula = 'mifflin_st_jeor' | 'harris_benedict' | 'harris_benedict_1919' | 'katch_mcardle';
+
+function normalizeCalcFormula(raw: any): CalcFormula {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'harris_benedict' || s === 'harris_benedict_1984') return 'harris_benedict';
+  if (s === 'harris_benedict_1919') return 'harris_benedict_1919';
+  if (s === 'katch_mcardle') return 'katch_mcardle';
+  return 'mifflin_st_jeor';
+}
+
+function computeAutoGoals(user: any, formulaRaw: any = 'mifflin_st_jeor', bodyFatPct?: number | null) {
+  const formula = normalizeCalcFormula(formulaRaw);
   const weightKg = Number(user?.weight_kg) > 20 ? Number(user.weight_kg) : 72;
   const heightCm = Number(user?.height_cm) > 100 ? Number(user.height_cm) : 172;
   let age = 28;
@@ -106,10 +171,37 @@ function computeAutoGoals(user: any) {
     }
   }
   const gender = String(user?.gender || 'unspecified').toLowerCase();
-  const bmr =
-    gender === 'female' || gender === 'femenino' || gender === 'mujer'
-      ? 10 * weightKg + 6.25 * heightCm - 5 * age - 161
-      : 10 * weightKg + 6.25 * heightCm - 5 * age + 5;
+  const isFemale = gender === 'female' || gender === 'femenino' || gender === 'mujer';
+
+  let bmr: number;
+  switch (formula) {
+    case 'harris_benedict':
+      // Revisada por Roza & Shizgal (1984)
+      bmr = isFemale
+        ? 447.593 + 9.247 * weightKg + 3.098 * heightCm - 4.330 * age
+        : 88.362 + 13.397 * weightKg + 4.799 * heightCm - 5.677 * age;
+      break;
+    case 'harris_benedict_1919':
+      // Ecuación clásica original (1919)
+      bmr = isFemale
+        ? 655.1 + 9.563 * weightKg + 1.850 * heightCm - 4.676 * age
+        : 66.47 + 13.75 * weightKg + 5.003 * heightCm - 6.755 * age;
+      break;
+    case 'katch_mcardle': {
+      const bf = Number.isFinite(Number(bodyFatPct)) && Number(bodyFatPct) >= 4 && Number(bodyFatPct) <= 60
+        ? Number(bodyFatPct)
+        : isFemale ? 25 : 18;
+      const leanMassKg = weightKg * (1 - bf / 100);
+      bmr = 370 + 21.6 * leanMassKg;
+      break;
+    }
+    case 'mifflin_st_jeor':
+    default:
+      bmr = isFemale
+        ? 10 * weightKg + 6.25 * heightCm - 5 * age - 161
+        : 10 * weightKg + 6.25 * heightCm - 5 * age + 5;
+      break;
+  }
 
   const activityFactor: Record<string, number> = {
     sedentary: 1.25,
@@ -145,8 +237,24 @@ function computeAutoGoals(user: any) {
     fiber_g: fiberG,
     water_ml: waterMl,
     meal_slots: [...DEFAULT_MEAL_SLOTS],
+    calc_formula: formula,
     is_auto_calculated: true,
   };
+}
+
+async function getLatestBodyFatPct(userId: number): Promise<number | null> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT body_fat_pct FROM body_measurements
+       WHERE user_id = $1 AND body_fat_pct IS NOT NULL
+       ORDER BY measured_at DESC, id DESC LIMIT 1;`,
+      [userId]
+    );
+    const v = Number(rows[0]?.body_fat_pct);
+    return Number.isFinite(v) && v >= 4 && v <= 60 ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 async function getOrCreateGoals(userId: number) {
@@ -161,19 +269,23 @@ async function getOrCreateGoals(userId: number) {
       fiber_g: toNum(rows[0].fiber_g),
       water_ml: Number(rows[0].water_ml),
       meal_slots: normalizeMealSlots(rows[0].meal_slots),
+      calc_formula: normalizeCalcFormula(rows[0].calc_formula),
       is_auto_calculated: Boolean(rows[0].is_auto_calculated),
     };
   }
-  const uRes = await pool.query(
-    `SELECT birth_date, gender, height_cm, weight_kg, activity_level, fitness_goal FROM users WHERE id = $1 LIMIT 1;`,
-    [userId]
-  );
-  const calc = computeAutoGoals(uRes.rows[0] || {});
+  const [uRes, bf] = await Promise.all([
+    pool.query(
+      `SELECT birth_date, gender, height_cm, weight_kg, activity_level, fitness_goal FROM users WHERE id = $1 LIMIT 1;`,
+      [userId]
+    ),
+    getLatestBodyFatPct(userId),
+  ]);
+  const calc = computeAutoGoals(uRes.rows[0] || {}, 'mifflin_st_jeor', bf);
   await pool.query(
-    `INSERT INTO nutrition_goals (user_id, daily_calories, protein_g, carbs_g, fat_g, fiber_g, water_ml, meal_slots, is_auto_calculated, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,TRUE,NOW())
+    `INSERT INTO nutrition_goals (user_id, daily_calories, protein_g, carbs_g, fat_g, fiber_g, water_ml, meal_slots, calc_formula, is_auto_calculated, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,TRUE,NOW())
      ON CONFLICT (user_id) DO NOTHING;`,
-    [userId, calc.daily_calories, calc.protein_g, calc.carbs_g, calc.fat_g, calc.fiber_g, calc.water_ml, JSON.stringify(calc.meal_slots)]
+    [userId, calc.daily_calories, calc.protein_g, calc.carbs_g, calc.fat_g, calc.fiber_g, calc.water_ml, JSON.stringify(calc.meal_slots), calc.calc_formula]
   );
   return { user_id: userId, ...calc };
 }
@@ -311,6 +423,7 @@ const goalsSchema = z.object({
   fiber_g: z.coerce.number().min(0).max(150).optional(),
   water_ml: z.coerce.number().min(500).max(8000).optional(),
   meal_slots: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional(),
+  calc_formula: z.enum(['mifflin_st_jeor', 'harris_benedict', 'harris_benedict_1919', 'katch_mcardle']).optional(),
 });
 
 router.put('/goals', async (req: Request, res: Response) => {
@@ -325,13 +438,17 @@ router.put('/goals', async (req: Request, res: Response) => {
 
     let next: any;
     const current = await getOrCreateGoals(userId);
+    const chosenFormula = normalizeCalcFormula(d.calc_formula ?? current.calc_formula);
     if (d.recalculate) {
-      const uRes = await pool.query(
-        `SELECT birth_date, gender, height_cm, weight_kg, activity_level, fitness_goal FROM users WHERE id = $1 LIMIT 1;`,
-        [userId]
-      );
+      const [uRes, bf] = await Promise.all([
+        pool.query(
+          `SELECT birth_date, gender, height_cm, weight_kg, activity_level, fitness_goal FROM users WHERE id = $1 LIMIT 1;`,
+          [userId]
+        ),
+        getLatestBodyFatPct(userId),
+      ]);
       next = {
-        ...computeAutoGoals(uRes.rows[0] || {}),
+        ...computeAutoGoals(uRes.rows[0] || {}, chosenFormula, bf),
         meal_slots: d.meal_slots ? normalizeMealSlots(d.meal_slots) : current.meal_slots,
       };
     } else {
@@ -343,13 +460,14 @@ router.put('/goals', async (req: Request, res: Response) => {
         fiber_g: toNum(d.fiber_g ?? current.fiber_g),
         water_ml: Math.round(d.water_ml ?? current.water_ml),
         meal_slots: d.meal_slots ? normalizeMealSlots(d.meal_slots) : current.meal_slots,
+        calc_formula: chosenFormula,
         is_auto_calculated: d.meal_slots && d.daily_calories == null ? current.is_auto_calculated : false,
       };
     }
 
     await pool.query(
-      `INSERT INTO nutrition_goals (user_id, daily_calories, protein_g, carbs_g, fat_g, fiber_g, water_ml, meal_slots, is_auto_calculated, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,NOW())
+      `INSERT INTO nutrition_goals (user_id, daily_calories, protein_g, carbs_g, fat_g, fiber_g, water_ml, meal_slots, calc_formula, is_auto_calculated, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,NOW())
        ON CONFLICT (user_id) DO UPDATE SET
          daily_calories = EXCLUDED.daily_calories,
          protein_g = EXCLUDED.protein_g,
@@ -358,6 +476,7 @@ router.put('/goals', async (req: Request, res: Response) => {
          fiber_g = EXCLUDED.fiber_g,
          water_ml = EXCLUDED.water_ml,
          meal_slots = EXCLUDED.meal_slots,
+         calc_formula = EXCLUDED.calc_formula,
          is_auto_calculated = EXCLUDED.is_auto_calculated,
          updated_at = NOW();`,
       [
@@ -369,6 +488,7 @@ router.put('/goals', async (req: Request, res: Response) => {
         next.fiber_g,
         next.water_ml,
         JSON.stringify(next.meal_slots),
+        next.calc_formula,
         next.is_auto_calculated,
       ]
     );
@@ -387,19 +507,26 @@ router.get('/foods', async (req: Request, res: Response) => {
   try {
     const userId = resolveUserId(req);
     const search = String(req.query.search || '').trim().toLowerCase();
-    const params: any[] = [userId || 0];
-    let where = `(owner_user_id IS NULL OR owner_user_id = $1)`;
-    if (search) {
-      params.push(`%${search}%`);
-      where += ` AND LOWER(name) LIKE $${params.length}`;
+    let globalRows: any[];
+    if (globalFoodsCache && globalFoodsCache.expiresAt > Date.now()) {
+      globalRows = globalFoodsCache.rows;
+    } else {
+      const { rows } = await pool.query(
+        `SELECT * FROM foods_catalog WHERE owner_user_id IS NULL ORDER BY name ASC;`
+      );
+      globalRows = rows;
+      globalFoodsCache = { rows, expiresAt: Date.now() + GLOBAL_FOODS_TTL_MS };
     }
-    const { rows } = await pool.query(
-      `SELECT * FROM foods_catalog WHERE ${where} ORDER BY (owner_user_id IS NOT NULL) DESC, name ASC LIMIT 120;`,
-      params
-    );
+    const ownRes = userId
+      ? await pool.query(`SELECT * FROM foods_catalog WHERE owner_user_id = $1 ORDER BY name ASC;`, [userId])
+      : { rows: [] as any[] };
+    const combined = [...ownRes.rows, ...globalRows];
+    const filtered = search
+      ? combined.filter((r: any) => String(r.name || '').toLowerCase().includes(search))
+      : combined;
     sendSuccess(
       res,
-      rows.map((r: any) => ({
+      filtered.slice(0, 120).map((r: any) => ({
         id: Number(r.id),
         name: String(r.name),
         brand: r.brand || null,
@@ -411,11 +538,36 @@ router.get('/foods', async (req: Request, res: Response) => {
         carbs_g: toNum(r.carbs_g, 1),
         fat_g: toNum(r.fat_g, 1),
         fiber_g: toNum(r.fiber_g, 1),
+        image_url: r.image_url || null,
       })),
       'Catálogo de alimentos obtenido.'
     );
   } catch (err: any) {
     sendError(res, err?.message || 'Error consultando alimentos.', 500);
+  }
+});
+
+/**
+ * POST /api/v1/nutrition/foods/upload-image
+ * Sube y optimiza una imagen de referencia para un alimento del catálogo o comida manual.
+ */
+router.post('/foods/upload-image', uploadMealPhoto.single('photo'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) {
+      sendError(res, 'No se adjuntó ninguna imagen.', 400);
+      return;
+    }
+    const processed = await optimizeUploadedFileToWebp(req.file, 800, 82);
+    const relPath = `/uploads/nutrition/${processed.filename}`;
+    scheduleOrphanNutritionCleanup();
+    sendSuccess(
+      res,
+      { file_path: relPath, filename: processed.filename, size: processed.size },
+      'Imagen de alimento subida correctamente.',
+      201
+    );
+  } catch (err: any) {
+    sendError(res, err?.message || 'Error subiendo imagen del alimento.', 500);
   }
 });
 
@@ -433,6 +585,7 @@ const foodSchema = z.object({
   carbs_g: z.coerce.number().min(0).max(500).default(0),
   fat_g: z.coerce.number().min(0).max(500).default(0),
   fiber_g: z.coerce.number().min(0).max(200).default(0),
+  image_url: z.string().max(500).nullable().optional(),
 });
 
 router.post('/foods', async (req: Request, res: Response) => {
@@ -443,11 +596,29 @@ router.post('/foods', async (req: Request, res: Response) => {
     const userId = resolveUserId(req, d.user_id ?? d.userId);
     if (!userId) { sendError(res, 'userId es obligatorio.', 400); return; }
     const { rows } = await pool.query(
-      `INSERT INTO foods_catalog (name, owner_user_id, serving_size, serving_unit, calories, protein_g, carbs_g, fat_g, fiber_g)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *;`,
-      [d.name, userId, d.serving_size, d.serving_unit, d.calories, d.protein_g, d.carbs_g, d.fat_g, d.fiber_g]
+      `INSERT INTO foods_catalog (name, owner_user_id, serving_size, serving_unit, calories, protein_g, carbs_g, fat_g, fiber_g, image_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *;`,
+      [d.name, userId, d.serving_size, d.serving_unit, d.calories, d.protein_g, d.carbs_g, d.fat_g, d.fiber_g, d.image_url || null]
     );
-    sendSuccess(res, rows[0], 'Alimento guardado en tu lista.', 201);
+    sendSuccess(
+      res,
+      {
+        id: Number(rows[0].id),
+        name: String(rows[0].name),
+        brand: rows[0].brand || null,
+        owner_user_id: rows[0].owner_user_id != null ? Number(rows[0].owner_user_id) : null,
+        serving_size: toNum(rows[0].serving_size, 2),
+        serving_unit: String(rows[0].serving_unit || 'g'),
+        calories: toNum(rows[0].calories, 1),
+        protein_g: toNum(rows[0].protein_g, 1),
+        carbs_g: toNum(rows[0].carbs_g, 1),
+        fat_g: toNum(rows[0].fat_g, 1),
+        fiber_g: toNum(rows[0].fiber_g, 1),
+        image_url: rows[0].image_url || null,
+      },
+      'Alimento guardado en tu lista.',
+      201
+    );
   } catch (err: any) {
     sendError(res, err?.message || 'Error guardando alimento.', 500);
   }
@@ -584,10 +755,13 @@ router.delete('/logs/:id', async (req: Request, res: Response) => {
     const userId = resolveUserId(req);
     if (!Number.isInteger(id) || id <= 0 || !userId) { sendError(res, 'Parámetros inválidos.', 400); return; }
     const { rows } = await pool.query(
-      `DELETE FROM nutrition_logs WHERE id = $1 AND user_id = $2 RETURNING id, log_date;`,
+      `DELETE FROM nutrition_logs WHERE id = $1 AND user_id = $2 RETURNING id, log_date, photo_url;`,
       [id, userId]
     );
     if (rows.length === 0) { sendError(res, 'Registro no encontrado.', 404); return; }
+    if (rows[0].photo_url) {
+      safeUnlinkNutritionFile(rows[0].photo_url).catch(() => {});
+    }
     const nutritionVersion = syncManager.bumpNutrition();
     TvService.notifyUserEvent(userId, 'nutrition', { action: 'delete_log', id, nutritionVersion });
     sendSuccess(res, { deletedId: id }, 'Comida eliminada.');
@@ -752,7 +926,7 @@ router.post('/ai-estimate', uploadMealPhoto.single('photo'), async (req: Request
     if (!userId) { sendError(res, 'userId es obligatorio.', 400); return; }
     const access = await checkNutritionAccess(userId);
     if (!access.allowed) {
-      if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch {} }
+      if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch { } }
       sendError(res, `Tu plan "${access.planName}" no incluye el módulo de alimentación.`, 403);
       return;
     }
@@ -768,12 +942,13 @@ router.post('/ai-estimate', uploadMealPhoto.single('photo'), async (req: Request
     let mimeType = 'image/webp';
 
     if (req.file) {
-      const processed = await optimizeUploadedFileToWebp(req.file, 1024, 80);
+      const processed = await optimizeUploadedFileToWebp(req.file, 896, 80);
       photoUrl = `/uploads/nutrition/${processed.filename}`;
       const fullPath = path.join(nutritionUploadsDir, processed.filename);
-      const buf = fs.readFileSync(fullPath);
+      const buf = await fs.promises.readFile(fullPath);
       imageBase64 = buf.toString('base64');
       mimeType = processed.mimetype || 'image/webp';
+      scheduleOrphanNutritionCleanup();
     }
 
     const prompt = `Eres un nutricionista experto en gastronomía latinoamericana y mundial.

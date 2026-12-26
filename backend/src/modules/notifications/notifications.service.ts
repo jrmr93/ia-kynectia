@@ -256,14 +256,13 @@ export class NotificationsService {
   static async markRead(userId: number, notificationIds: number[]) {
     const ids = Array.from(new Set(notificationIds.filter((n) => Number.isInteger(n) && n > 0)));
     if (ids.length === 0) return { marked: 0 };
-    for (const nid of ids) {
-      await pool.query(
-        `INSERT INTO notification_reads (notification_id, user_id, read_at)
-         VALUES ($1, $2, NOW())
-         ON CONFLICT (notification_id, user_id) DO NOTHING;`,
-        [nid, userId]
-      );
-    }
+    await pool.query(
+      `INSERT INTO notification_reads (notification_id, user_id, read_at)
+       SELECT nid, $1, NOW()
+       FROM unnest($2::int[]) AS nid
+       ON CONFLICT (notification_id, user_id) DO NOTHING;`,
+      [userId, ids]
+    );
     return { marked: ids.length };
   }
 
@@ -416,6 +415,38 @@ export class NotificationsService {
       [safeLimit]
     );
     return rows;
+  }
+
+  static async deleteHistory(ids: number[], adminId?: number, adminEmail?: string) {
+    const cleanIds = Array.from(new Set(ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)));
+    if (cleanIds.length === 0) {
+      throw { statusCode: 400, message: 'Debes indicar al menos una notificación válida para eliminar.' };
+    }
+    const { rows } = await pool.query(
+      `DELETE FROM notifications_log
+       WHERE id = ANY($1::int[])
+       RETURNING id, title;`,
+      [cleanIds]
+    );
+    const deletedIds = rows.map((r: any) => Number(r.id));
+    if (deletedIds.length > 0) {
+      await recordAuditLog({
+        adminId,
+        adminEmail,
+        action: 'DELETE',
+        entityType: 'notifications_log',
+        entityId: deletedIds.length === 1 ? deletedIds[0] : undefined,
+        oldValues: {
+          deletedCount: deletedIds.length,
+          deletedIds,
+          titles: rows.map((r: any) => r.title),
+        },
+      });
+    }
+    return {
+      deletedCount: deletedIds.length,
+      deletedIds,
+    };
   }
 
   static async getOverviewStats() {

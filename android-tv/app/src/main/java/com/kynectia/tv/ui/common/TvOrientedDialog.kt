@@ -3,8 +3,15 @@ package com.kynectia.tv.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,6 +19,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import com.kynectia.tv.theme.CianTech
+import com.kynectia.tv.theme.DarkBackground
 import com.kynectia.tv.ui.TvDisplayOrientation
 import java.util.UUID
 
@@ -77,30 +87,79 @@ class TvModalOverlayController {
 
 val LocalTvModalController = staticCompositionLocalOf<TvModalOverlayController?> { null }
 
+@Composable
+private fun TvModalBrandHeader(modifier: Modifier = Modifier) {
+    val orientation = LocalTvOrientation.current
+    val isVertical = orientation == TvDisplayOrientation.VERTICAL_90 || orientation == TvDisplayOrientation.VERTICAL_270
+    Surface(
+        color = DarkBackground,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (isVertical) 16.dp else 28.dp,
+                        end = if (isVertical) 16.dp else 28.dp,
+                        top = if (isVertical) 14.dp else 18.dp,
+                        bottom = if (isVertical) 10.dp else 12.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start
+            ) {
+                TvBrandLogo(
+                    size = if (isVertical) 34.dp else 42.dp,
+                    showText = true,
+                    subtitle = if (isVertical) "SALA VERTICAL" else "ENTRENADOR TV"
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(CianTech.copy(alpha = 0.25f))
+            )
+        }
+    }
+}
+
 /**
  * Reemplazo orientado de Compose `Dialog(...)` para Android TV.
- * En lugar de abrir una ventana Android externa sin rotación, renderiza el modal
- * dentro del árbol rotado de `MainActivity`.
+ * Ocupa pantalla completa dentro del árbol rotado de `MainActivity` y muestra
+ * exactamente el mismo logo de cabecera que la pantalla principal en todos los modales.
  */
 @Composable
 fun TvOrientedDialog(
     onDismissRequest: () -> Unit,
     dismissOnClickOutside: Boolean = true,
+    showBrandLogo: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val controller = LocalTvModalController.current
     val entryId = remember { UUID.randomUUID().toString() }
 
-    if (controller == null) {
-        // Respaldo seguro en caso de previews
-        Box(
+    val wrappedContent: @Composable () -> Unit = {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xD8040B1A)),
-            contentAlignment = Alignment.Center
+                .background(DarkBackground),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            content()
+            if (showBrandLogo) TvModalBrandHeader()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
         }
+    }
+
+    if (controller == null) {
+        wrappedContent()
         return
     }
 
@@ -109,7 +168,7 @@ fun TvOrientedDialog(
             id = entryId,
             dismissOnClickOutside = dismissOnClickOutside,
             onDismiss = onDismissRequest,
-            content = content
+            content = wrappedContent
         )
     }
 
@@ -153,6 +212,7 @@ fun TvModalOverlayHost(
             ) {
                 Box(
                     modifier = Modifier
+                        .fillMaxSize()
                         .focusGroup()
                         .focusProperties {
                             if (!isTopModal) {

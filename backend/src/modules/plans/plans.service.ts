@@ -148,14 +148,21 @@ export interface PlanDto {
   promoEndDate?: string;
 }
 
-const ENTITLEMENTS_CACHE_TTL_MS = 15_000;
+const ENTITLEMENTS_CACHE_TTL_MS = 60_000;
+const EXPIRE_GLOBAL_INTERVAL_MS = 60_000;
+const EXPIRE_USER_INTERVAL_MS = 30_000;
 const entitlementsCache = new Map<number, { data: any; expiresAt: number; usersVersion: number }>();
+let lastGlobalExpireCheckAt = 0;
+const lastUserExpireCheckAt = new Map<number, number>();
 
 export function invalidateEntitlementsCache(userId?: number): void {
   if (userId !== undefined) {
     entitlementsCache.delete(userId);
+    lastUserExpireCheckAt.delete(userId);
   } else {
     entitlementsCache.clear();
+    lastUserExpireCheckAt.clear();
+    lastGlobalExpireCheckAt = 0;
   }
 }
 
@@ -364,7 +371,23 @@ export class PlansService {
     return { message: 'Plan eliminado exitosamente (soft-delete).' };
   }
 
-  static async expireOverdueSubscriptions(userId?: number): Promise<number> {
+  static async expireOverdueSubscriptions(userId?: number, force = false): Promise<number> {
+    const now = Date.now();
+    if (!force) {
+      if (userId !== undefined) {
+        const last = lastUserExpireCheckAt.get(userId) || 0;
+        if (now - last < EXPIRE_USER_INTERVAL_MS) return 0;
+        lastUserExpireCheckAt.set(userId, now);
+      } else {
+        if (now - lastGlobalExpireCheckAt < EXPIRE_GLOBAL_INTERVAL_MS) return 0;
+        lastGlobalExpireCheckAt = now;
+      }
+    } else if (userId !== undefined) {
+      lastUserExpireCheckAt.set(userId, now);
+    } else {
+      lastGlobalExpireCheckAt = now;
+    }
+
     const params: any[] = [];
     let where = `status = 'active' AND end_date < NOW()`;
     if (userId !== undefined) {

@@ -74,6 +74,7 @@ const createMeasurementSchema = z.object({
   notes: z.string().trim().max(1000).nullable().optional(),
   photo_front_url: z.string().trim().max(500).nullable().optional(),
   photo_side_url: z.string().trim().max(500).nullable().optional(),
+  photo_side_right_url: z.string().trim().max(500).nullable().optional(),
   photo_back_url: z.string().trim().max(500).nullable().optional(),
   measured_at: z.string().trim().nullable().optional(),
 });
@@ -109,6 +110,7 @@ function mapRow(row: any) {
     notes: row.notes || null,
     photo_front_url: row.photo_front_url || null,
     photo_side_url: row.photo_side_url || null,
+    photo_side_right_url: row.photo_side_right_url || null,
     photo_back_url: row.photo_back_url || null,
     measured_at: row.measured_at instanceof Date ? row.measured_at.toISOString() : String(row.measured_at),
     created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
@@ -233,7 +235,7 @@ router.get('/', async (req: Request, res: Response) => {
           height_cm: heightCm,
         },
         paired_scale: pairedScaleMac
-          ? { mac_address: String(pairedScaleMac).toUpperCase(), name: pairedScaleName || 'Báscula OKOK' }
+          ? { mac_address: String(pairedScaleMac).toUpperCase(), name: pairedScaleName || 'Báscula Bluetooth' }
           : null,
         body_progress_version: syncManager.getVersions().bodyProgressVersion,
       },
@@ -263,7 +265,7 @@ router.get('/scale', async (req: Request, res: Response) => {
     const name = rows[0]?.paired_scale_name || null;
     sendSuccess(
       res,
-      mac ? { mac_address: String(mac).toUpperCase(), name: name || 'Báscula OKOK' } : null,
+      mac ? { mac_address: String(mac).toUpperCase(), name: name || 'Báscula Bluetooth' } : null,
       'Báscula vinculada obtenida.'
     );
   } catch (err: any) {
@@ -296,7 +298,7 @@ router.put('/scale', async (req: Request, res: Response) => {
     }
     const macRaw = parsed.data.mac_address?.trim() || null;
     const mac = macRaw ? macRaw.toUpperCase() : null;
-    const name = mac ? (parsed.data.name?.trim() || 'Báscula OKOK') : null;
+    const name = mac ? (parsed.data.name?.trim() || 'Báscula Bluetooth') : null;
 
     if (mac) {
       const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
@@ -361,6 +363,7 @@ router.post('/upload-photo', uploadPhoto.single('photo'), async (req: Request, r
           `SELECT COALESCE(SUM(
               (CASE WHEN photo_front_url IS NOT NULL AND photo_front_url <> '' THEN 1 ELSE 0 END) +
               (CASE WHEN photo_side_url IS NOT NULL AND photo_side_url <> '' THEN 1 ELSE 0 END) +
+              (CASE WHEN photo_side_right_url IS NOT NULL AND photo_side_right_url <> '' THEN 1 ELSE 0 END) +
               (CASE WHEN photo_back_url IS NOT NULL AND photo_back_url <> '' THEN 1 ELSE 0 END)
             ), 0)::int AS total
            FROM body_measurements
@@ -434,6 +437,7 @@ router.post('/', async (req: Request, res: Response) => {
       d.right_calf_cm != null ||
       Boolean(d.photo_front_url) ||
       Boolean(d.photo_side_url) ||
+      Boolean(d.photo_side_right_url) ||
       Boolean(d.photo_back_url);
 
     if (!hasAnyMetric) {
@@ -443,7 +447,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     const entitlements = await PlansService.getUserSubscriptionEntitlements(userId);
     const f = entitlements.features;
-    const incomingPhotosCount = [d.photo_front_url, d.photo_side_url, d.photo_back_url].filter((u) => Boolean(u && u.trim())).length;
+    const incomingPhotosCount = [d.photo_front_url, d.photo_side_url, d.photo_side_right_url, d.photo_back_url].filter((u) => Boolean(u && u.trim())).length;
 
     if (!f.allowBodyMeasurements) {
       sendError(
@@ -492,6 +496,7 @@ router.post('/', async (req: Request, res: Response) => {
         `SELECT COALESCE(SUM(
             (CASE WHEN photo_front_url IS NOT NULL AND photo_front_url <> '' THEN 1 ELSE 0 END) +
             (CASE WHEN photo_side_url IS NOT NULL AND photo_side_url <> '' THEN 1 ELSE 0 END) +
+            (CASE WHEN photo_side_right_url IS NOT NULL AND photo_side_right_url <> '' THEN 1 ELSE 0 END) +
             (CASE WHEN photo_back_url IS NOT NULL AND photo_back_url <> '' THEN 1 ELSE 0 END)
           ), 0)::int AS total
          FROM body_measurements
@@ -524,13 +529,13 @@ router.post('/', async (req: Request, res: Response) => {
         neck_cm, shoulders_cm, chest_cm, waist_cm, abdomen_cm, hips_cm,
         left_arm_cm, right_arm_cm, left_thigh_cm, right_thigh_cm, left_calf_cm, right_calf_cm,
         source, scale_name, scale_mac, notes,
-        photo_front_url, photo_side_url, photo_back_url, measured_at
+        photo_front_url, photo_side_url, photo_side_right_url, photo_back_url, measured_at
       ) VALUES (
         $1, $2, $3, $4,
         $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16,
         $17, $18, $19, $20,
-        $21, $22, $23, $24
+        $21, $22, $23, $24, $25
       ) RETURNING *;`,
       [
         userId,
@@ -555,6 +560,7 @@ router.post('/', async (req: Request, res: Response) => {
         d.notes || null,
         d.photo_front_url || null,
         d.photo_side_url || null,
+        d.photo_side_right_url || null,
         d.photo_back_url || null,
         measuredAt.toISOString(),
       ]
@@ -609,6 +615,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
     const deleted = rows[0];
     safeUnlinkProgressFile(deleted.photo_front_url);
     safeUnlinkProgressFile(deleted.photo_side_url);
+    safeUnlinkProgressFile(deleted.photo_side_right_url);
     safeUnlinkProgressFile(deleted.photo_back_url);
 
     // Recalcular peso actual del usuario al último registro con peso

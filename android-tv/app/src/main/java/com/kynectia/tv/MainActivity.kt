@@ -57,6 +57,7 @@ import com.kynectia.tv.ui.common.LocalTvModalController
 import com.kynectia.tv.ui.common.LocalTvOrientation
 import com.kynectia.tv.ui.common.TvAdOverlayHost
 import com.kynectia.tv.ui.common.TvCatalogInfoHost
+import com.kynectia.tv.ui.common.TvRemoteExerciseHost
 import com.kynectia.tv.ui.common.TvReminderAlertHost
 import com.kynectia.tv.ui.common.TvModalOverlayController
 import com.kynectia.tv.ui.common.TvModalOverlayHost
@@ -193,6 +194,16 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = contentModifier) {
                         val isCristalFullScreenWorkout = TvThemeManager.selectedVisualTheme == TvVisualTheme.CRISTAL &&
                             uiState is TvUiState.LiveWorkout
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(DarkBackground)
+                        ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -402,18 +413,25 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                            if (uiState !is TvUiState.Loading && !isCristalFullScreenWorkout) {
-                                val isTallPortrait = orientationMode == TvDisplayOrientation.VERTICAL_90 ||
-                                    orientationMode == TvDisplayOrientation.VERTICAL_270
-                                TvPersistentMusicBar(isCompact = isTallPortrait)
-                            }
                         }
 
-                        // MODALES Y PANELES ORIENTADOS (Historial, Música, Instrucciones, Confirmaciones)
+                        // MODALES Y PANELES ORIENTADOS (siempre encima de las pantallas y sobre la barra de música)
                         TvModalOverlayHost(controller = modalOverlayController)
 
                         // MODAL DE INFORMACIÓN DE GRUPO MUSCULAR / IMPLEMENTO (siempre encima de cualquier modal)
                         TvCatalogInfoHost()
+
+                        // MODAL DE EJERCICIO SOLICITADO REMOTAMENTE (ej. Amazon Alexa)
+                        TvRemoteExerciseHost()
+                        }
+
+                        // BARRA DE MÚSICA PERSISTENTE (una sola instancia viva debajo de pantallas y modales)
+                        if (uiState !is TvUiState.Loading && !isCristalFullScreenWorkout) {
+                            val isTallPortrait = orientationMode == TvDisplayOrientation.VERTICAL_90 ||
+                                orientationMode == TvDisplayOrientation.VERTICAL_270
+                            TvPersistentMusicBar(isCompact = isTallPortrait)
+                        }
+                        }
 
                         // MODAL DE PUBLICIDAD (solo para planes que muestran publicidad)
                         TvAdOverlayHost(

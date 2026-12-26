@@ -31,6 +31,10 @@ const sendSchema = z.object({
   actionTarget: z.string().max(500).optional().nullable(),
 });
 
+const deleteHistorySchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1, 'Selecciona al menos una notificación.').max(500),
+});
+
 // Rutas de app móvil (firma JWT verificada; acepta JWT expirado igual que mobile-logout para no perder el token FCM)
 router.post('/token', requireUserAuthAllowExpired, validateRequest({ body: tokenSchema }), NotificationsController.registerToken);
 router.delete('/token', requireUserAuthAllowExpired, NotificationsController.removeToken);
@@ -43,6 +47,8 @@ router.post('/read', requireUserAuthAllowExpired, NotificationsController.markRe
 router.get('/admin/status', requireAuth, NotificationsController.adminStatus);
 router.get('/admin/preview', requireAuth, NotificationsController.adminPreview);
 router.get('/admin/history', requireAuth, NotificationsController.adminHistory);
+router.delete('/admin/history/:id', requireAuth, NotificationsController.adminDeleteHistory);
+router.post('/admin/history/delete-bulk', requireAuth, validateRequest({ body: deleteHistorySchema }), NotificationsController.adminDeleteHistory);
 router.post('/admin/send', requireAuth, validateRequest({ body: sendSchema }), NotificationsController.adminSend);
 
 export default router;

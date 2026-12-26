@@ -164,4 +164,30 @@ export class NotificationsController {
       next(error);
     }
   }
+
+  static async adminDeleteHistory(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.admin) {
+        sendError(res, 'Acceso restringido a administradores.', 403);
+        return;
+      }
+      const singleId = req.params?.id ? parseInt(String(req.params.id), 10) : NaN;
+      const bodyIds: number[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => Number(x)) : [];
+      const ids = Number.isInteger(singleId) && singleId > 0 ? [singleId] : bodyIds;
+      const result = await NotificationsService.deleteHistory(ids, req.admin.id, req.admin.email);
+      if (result.deletedCount === 0) {
+        sendError(res, 'No se encontraron registros para eliminar.', 404);
+        return;
+      }
+      sendSuccess(
+        res,
+        result,
+        result.deletedCount === 1
+          ? 'Notificación eliminada del historial.'
+          : `${result.deletedCount} notificaciones eliminadas del historial.`
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
 }

@@ -58,8 +58,21 @@ private val TV_ALEXA_FLAT_ITEMS: List<TvAlexaListItem> = buildList {
         commands = listOf(
             "\"empieza rutina [nombre]\"" to "Inicia una rutina por nombre (ej. pecho y tríceps)",
             "\"inicia entrenamiento [nombre]\"" to "Comienza automáticamente esa rutina",
+            "\"qué rutina toca hoy\"" to "Consulta tu rutina cíclica del día y ofrece iniciarla",
             "\"termina el entrenamiento\"" to "Finaliza y guarda la sesión actual",
+            "\"termina entrenamiento sin guardar\"" to "Termina la sesión actual sin guardarla en el historial",
             "\"finaliza la rutina\"" to "Cierra el entrenamiento en curso"
+        )
+    )
+    addCategory(
+        title = "Ejercicios y Agua",
+        icon = Icons.Default.WaterDrop,
+        accent = Color(0xFF38BDF8),
+        commands = listOf(
+            "\"muéstrame el ejercicio [nombre]\"" to "Abre la ficha y video del ejercicio en TV y móvil",
+            "\"muéstrame ejercicios de [músculo]\"" to "Filtra y muestra ejercicios del grupo muscular en ambas apps",
+            "\"tomé [N] ml de agua\"" to "Registra automáticamente tu consumo de agua del día",
+            "\"tomé [N] mililitros de agua\"" to "También acepta litros y vasos (ej. 1 litro, 2 vasos)"
         )
     )
     addCategory(

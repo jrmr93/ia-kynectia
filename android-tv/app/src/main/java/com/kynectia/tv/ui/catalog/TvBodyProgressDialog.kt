@@ -2,6 +2,16 @@ package com.kynectia.tv.ui.catalog
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,8 +25,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,11 +40,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +120,203 @@ private fun fmtIsoDateTv(iso: String): String {
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(d)
     } catch (_: Exception) {
         iso.take(10)
+    }
+}
+
+@Composable
+private fun TvAnimatedBleScaleVisual(
+    isScanning: Boolean,
+    isWeighing: Boolean,
+    isStable: Boolean,
+    stabilityProgress: Float,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "tv_ble_scale_anim")
+    val radarPulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "tv_radar_pulse"
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "tv_glow_pulse"
+    )
+    val weighBounce by infinite.animateFloat(
+        initialValue = -1.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "tv_weigh_bounce"
+    )
+    val animatedStability by animateFloatAsState(
+        targetValue = if (isStable) 1f else stabilityProgress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 110f),
+        label = "tv_stability_arc"
+    )
+
+    val accent = when {
+        isStable -> SuccessGreen
+        isWeighing -> CianTech
+        isScanning -> KynectiaLime
+        else -> Color(0xFF64748B)
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = if (isWeighing) weighBounce else 0f
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+
+            if (isScanning && !isStable) {
+                listOf(0f, 0.5f).forEach { offset ->
+                    val p = (radarPulse + offset) % 1f
+                    val radius = w * (0.30f + p * 0.24f)
+                    drawCircle(
+                        color = accent.copy(alpha = (1f - p) * 0.55f),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+
+            if (isWeighing || isStable) {
+                drawArc(
+                    color = accent.copy(alpha = 0.20f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.04f, h * 0.04f),
+                    size = Size(w * 0.92f, h * 0.92f),
+                    style = Stroke(width = 3.dp.toPx())
+                )
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = animatedStability * 360f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.04f, h * 0.04f),
+                    size = Size(w * 0.92f, h * 0.92f),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            val padLeft = w * 0.17f
+            val padTop = h * 0.17f
+            val padSize = w * 0.66f
+            val cornerR = CornerRadius(w * 0.12f, w * 0.12f)
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1E293B), Color(0xFF090F1D)),
+                    startY = padTop,
+                    endY = padTop + padSize
+                ),
+                topLeft = Offset(padLeft, padTop),
+                size = Size(padSize, padSize),
+                cornerRadius = cornerR
+            )
+
+            drawRoundRect(
+                color = accent.copy(alpha = if (isScanning || isWeighing || isStable) 0.85f else 0.45f),
+                topLeft = Offset(padLeft, padTop),
+                size = Size(padSize, padSize),
+                cornerRadius = cornerR,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+
+            val elecAlpha = if (isWeighing) glowPulse else if (isStable) 1f else 0.72f
+            val elecBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFE2E8F0).copy(alpha = elecAlpha),
+                    Color(0xFF94A3B8).copy(alpha = elecAlpha)
+                )
+            )
+            val eW = padSize * 0.18f
+            val eH = padSize * 0.25f
+            val eOffX = padSize * 0.08f
+            val eOffY = padSize * 0.24f
+            listOf(
+                Offset(padLeft + eOffX, padTop + eOffY),
+                Offset(padLeft + padSize - eOffX - eW, padTop + eOffY),
+                Offset(padLeft + eOffX, padTop + padSize - eOffY - eH),
+                Offset(padLeft + padSize - eOffX - eW, padTop + padSize - eOffY - eH)
+            ).forEach { pos ->
+                drawRoundRect(
+                    brush = elecBrush,
+                    topLeft = pos,
+                    size = Size(eW, eH),
+                    cornerRadius = CornerRadius(eW * 0.45f, eW * 0.45f)
+                )
+            }
+
+            val curveL = Path().apply {
+                moveTo(padLeft + padSize * 0.30f, padTop + padSize * 0.06f)
+                quadraticTo(padLeft + padSize * 0.40f, cy, padLeft + padSize * 0.30f, padTop + padSize * 0.94f)
+            }
+            val curveR = Path().apply {
+                moveTo(padLeft + padSize * 0.70f, padTop + padSize * 0.06f)
+                quadraticTo(padLeft + padSize * 0.60f, cy, padLeft + padSize * 0.70f, padTop + padSize * 0.94f)
+            }
+            drawPath(curveL, Color.White.copy(alpha = 0.28f), style = Stroke(width = 1.dp.toPx()))
+            drawPath(curveR, Color.White.copy(alpha = 0.28f), style = Stroke(width = 1.dp.toPx()))
+
+            val lcdW = padSize * 0.44f
+            val lcdH = padSize * 0.19f
+            val lcdLeft = cx - lcdW / 2f
+            val lcdTop = padTop + padSize * 0.09f
+            val lcdColor = when {
+                isStable -> SuccessGreen
+                isWeighing -> Color(0xFF0EA5E9)
+                isScanning -> Color(0xFF0284C7).copy(alpha = 0.55f + 0.45f * glowPulse)
+                else -> Color(0xFF1E3A5F)
+            }
+            drawRoundRect(
+                color = lcdColor,
+                topLeft = Offset(lcdLeft, lcdTop),
+                size = Size(lcdW, lcdH),
+                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            )
+            val segAlpha = if (isScanning || isWeighing || isStable) 0.92f else 0.38f
+            val segW = lcdW * 0.14f
+            val segH = lcdH * 0.46f
+            val segTop = lcdTop + (lcdH - segH) / 2f
+            val segGap = lcdW * 0.055f
+            var sx = lcdLeft + lcdW * 0.14f
+            repeat(3) { idx ->
+                val lit = when {
+                    isStable -> true
+                    isWeighing -> idx <= ((radarPulse * 3f).toInt())
+                    isScanning -> idx == ((radarPulse * 3f).toInt() % 3)
+                    else -> false
+                }
+                drawRoundRect(
+                    color = if (lit) Color.White.copy(alpha = segAlpha) else Color.White.copy(alpha = 0.25f),
+                    topLeft = Offset(sx, segTop),
+                    size = Size(segW, segH),
+                    cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                )
+                sx += segW + segGap
+            }
+        }
     }
 }
 
@@ -387,11 +604,8 @@ fun TvBodyProgressDialog(
         }
         Surface(
             color = DarkBackground,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.5.dp, Color(0x5500E5FF)),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp)
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
             Column(
                 modifier = Modifier
@@ -542,16 +756,23 @@ fun TvBodyProgressDialog(
                                     ) {
                                         Text(
                                             text = pairedScale?.let { "Báscula vinculada: ${it.name} (${it.macAddress})" }
-                                                ?: "Báscula OKOK sin vincular (lee la más cercana)",
+                                                ?: "Báscula Bluetooth sin vincular (lee la más cercana)",
                                             color = TextSecondary,
                                             fontSize = 12.sp
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            TvAnimatedBleScaleVisual(
+                                                isScanning = isScanning,
+                                                isWeighing = liveReading != null && liveReading?.isStable != true,
+                                                isStable = liveReading?.isStable == true,
+                                                stabilityProgress = liveReading?.stabilityProgress ?: 0f,
+                                                modifier = Modifier.size(90.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = liveReading?.let { "${fmtKg(it.weightKg)} kg" } ?: "${fmtKg(weightKg)} kg",
                                                     color = if (liveReading?.isStable == true) SuccessGreen else TextPrimary,
@@ -581,9 +802,6 @@ fun TvBodyProgressDialog(
                                                             .height(4.dp)
                                                     )
                                                 }
-                                            }
-                                            if (isScanning) {
-                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = KynectiaLime)
                                             }
                                         }
                                         Row(
@@ -716,20 +934,20 @@ fun TvBodyProgressDialog(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            item { TvStepperRow("Grasa corporal (%)", bodyFatPct, "%", 18.0, 0.5) { bodyFatPct = it } }
-                            item { TvStepperRow("Masa muscular (kg)", muscleKg, "kg", 35.0, 0.5) { muscleKg = it } }
-                            item { TvStepperRow("Cuello (cm)", neckCm, "cm", 38.0, 0.5) { neckCm = it } }
-                            item { TvStepperRow("Hombros (cm)", shouldersCm, "cm", 115.0, 0.5) { shouldersCm = it } }
-                            item { TvStepperRow("Pecho (cm)", chestCm, "cm", 98.0, 0.5) { chestCm = it } }
-                            item { TvStepperRow("Cintura (cm)", waistCm, "cm", 82.0, 0.5) { waistCm = it } }
-                            item { TvStepperRow("Abdomen (cm)", abdomenCm, "cm", 85.0, 0.5) { abdomenCm = it } }
-                            item { TvStepperRow("Cadera (cm)", hipsCm, "cm", 96.0, 0.5) { hipsCm = it } }
-                            item { TvStepperRow("Brazo Izquierdo (cm)", leftArmCm, "cm", 34.0, 0.5) { leftArmCm = it } }
-                            item { TvStepperRow("Brazo Derecho (cm)", rightArmCm, "cm", 34.0, 0.5) { rightArmCm = it } }
-                            item { TvStepperRow("Muslo Izquierdo (cm)", leftThighCm, "cm", 56.0, 0.5) { leftThighCm = it } }
-                            item { TvStepperRow("Muslo Derecho (cm)", rightThighCm, "cm", 56.0, 0.5) { rightThighCm = it } }
-                            item { TvStepperRow("Pantorrilla Izq. (cm)", leftCalfCm, "cm", 37.0, 0.5) { leftCalfCm = it } }
-                            item { TvStepperRow("Pantorrilla Der. (cm)", rightCalfCm, "cm", 37.0, 0.5) { rightCalfCm = it } }
+                            item { TvStepperRow("Grasa corporal (%)", bodyFatPct, "%", 18.0, 0.5, TvBodyMeasureKind.BODY_FAT) { bodyFatPct = it } }
+                            item { TvStepperRow("Masa muscular (kg)", muscleKg, "kg", 35.0, 0.5, TvBodyMeasureKind.MUSCLE) { muscleKg = it } }
+                            item { TvStepperRow("Cuello (cm)", neckCm, "cm", 38.0, 0.5, TvBodyMeasureKind.NECK) { neckCm = it } }
+                            item { TvStepperRow("Hombros (cm)", shouldersCm, "cm", 115.0, 0.5, TvBodyMeasureKind.SHOULDERS) { shouldersCm = it } }
+                            item { TvStepperRow("Pecho (cm)", chestCm, "cm", 98.0, 0.5, TvBodyMeasureKind.CHEST) { chestCm = it } }
+                            item { TvStepperRow("Cintura (cm)", waistCm, "cm", 82.0, 0.5, TvBodyMeasureKind.WAIST) { waistCm = it } }
+                            item { TvStepperRow("Abdomen (cm)", abdomenCm, "cm", 85.0, 0.5, TvBodyMeasureKind.ABDOMEN) { abdomenCm = it } }
+                            item { TvStepperRow("Cadera (cm)", hipsCm, "cm", 96.0, 0.5, TvBodyMeasureKind.HIPS) { hipsCm = it } }
+                            item { TvStepperRow("Brazo Izquierdo (cm)", leftArmCm, "cm", 34.0, 0.5, TvBodyMeasureKind.LEFT_ARM) { leftArmCm = it } }
+                            item { TvStepperRow("Brazo Derecho (cm)", rightArmCm, "cm", 34.0, 0.5, TvBodyMeasureKind.RIGHT_ARM) { rightArmCm = it } }
+                            item { TvStepperRow("Muslo Izquierdo (cm)", leftThighCm, "cm", 56.0, 0.5, TvBodyMeasureKind.LEFT_THIGH) { leftThighCm = it } }
+                            item { TvStepperRow("Muslo Derecho (cm)", rightThighCm, "cm", 56.0, 0.5, TvBodyMeasureKind.RIGHT_THIGH) { rightThighCm = it } }
+                            item { TvStepperRow("Pantorrilla Izq. (cm)", leftCalfCm, "cm", 37.0, 0.5, TvBodyMeasureKind.LEFT_CALF) { leftCalfCm = it } }
+                            item { TvStepperRow("Pantorrilla Der. (cm)", rightCalfCm, "cm", 37.0, 0.5, TvBodyMeasureKind.RIGHT_CALF) { rightCalfCm = it } }
                             item {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 TvFocusablePillButton(
@@ -848,7 +1066,10 @@ fun TvBodyProgressDialog(
                                                     TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Frontal" to url) }
                                                 }
                                                 e.photo_side_url?.takeIf { it.isNotBlank() }?.let { raw ->
-                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Lateral" to url) }
+                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Lat. Izq." to url) }
+                                                }
+                                                e.photo_side_right_url?.takeIf { it.isNotBlank() }?.let { raw ->
+                                                    TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Lat. Der." to url) }
                                                 }
                                                 e.photo_back_url?.takeIf { it.isNotBlank() }?.let { raw ->
                                                     TvApiClient.resolveRemoteMediaUrl(raw)?.let { url -> add("Espalda" to url) }
@@ -961,7 +1182,7 @@ fun TvBodyProgressDialog(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Emparejar báscula Bluetooth", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("Pisa la báscula OKOK y selecciónala con OK en el control remoto.", color = TextSecondary, fontSize = 12.sp)
+                    Text("Pisa la báscula Bluetooth y selecciónala con OK en el control remoto.", color = TextSecondary, fontSize = 12.sp)
                     if (!bleError.isNullOrBlank()) {
                         Text(bleError!!, color = Color(0xFFFF8A80), fontSize = 11.sp)
                     }
@@ -1084,13 +1305,9 @@ fun TvBodyProgressDialog(
                 }
             }
             Surface(
-                color = DarkSurface,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.7f)),
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .fillMaxHeight(0.9f)
-                    .padding(12.dp)
+                color = DarkBackground,
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.fillMaxSize()
             ) {
                 Column(
                     modifier = Modifier
@@ -1221,8 +1438,11 @@ private fun TvStepperRow(
     unit: String,
     defaultStart: Double,
     step: Double,
+    measureKind: TvBodyMeasureKind,
     onValueChange: (Double?) -> Unit
 ) {
+    var showNumericDialog by remember { mutableStateOf(false) }
+
     Surface(
         color = DarkSurface,
         shape = RoundedCornerShape(10.dp),
@@ -1235,7 +1455,14 @@ private fun TvStepperRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(label, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                TvBodyMeasureIcon(kind = measureKind, size = 22.dp)
+                Text(label, color = TextPrimary, fontSize = 12.sp)
+            }
             TvFocusablePillButton(
                 label = "−",
                 onClick = {
@@ -1243,22 +1470,241 @@ private fun TvStepperRow(
                     onValueChange(round1((base - step).coerceAtLeast(1.0)))
                 }
             )
-            Text(
-                text = value?.let { "${fmtCm(it)} $unit" } ?: "—",
-                color = if (value != null) KynectiaLime else TextSecondary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                modifier = Modifier.widthIn(min = 64.dp)
+            TvFocusablePillButton(
+                label = value?.let { "${fmtCm(it)} $unit" } ?: "Escribir",
+                onClick = { showNumericDialog = true }
             )
             TvFocusablePillButton(
                 label = "+",
                 onClick = {
                     val base = value ?: defaultStart
-                    onValueChange(round1(base + step))
+                    onValueChange(round1((base + step).coerceAtMost(350.0)))
                 }
             )
             if (value != null) {
                 TvFocusablePillButton(label = "×", onClick = { onValueChange(null) })
+            }
+        }
+    }
+
+    if (showNumericDialog) {
+        TvNumericKeypadDialog(
+            title = label,
+            unit = unit,
+            measureKind = measureKind,
+            initialText = value?.let { fmtCm(it) } ?: "",
+            placeholder = fmtCm(defaultStart),
+            onDismiss = { showNumericDialog = false },
+            onApply = { parsed ->
+                onValueChange(parsed)
+                showNumericDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TvNumericKeypadDialog(
+    title: String,
+    unit: String,
+    measureKind: TvBodyMeasureKind,
+    initialText: String,
+    placeholder: String,
+    onDismiss: () -> Unit,
+    onApply: (Double?) -> Unit
+) {
+    var text by remember { mutableStateOf(initialText) }
+    val firstKeyFocus = remember { FocusRequester() }
+
+    fun appendChar(ch: String) {
+        if (ch == ".") {
+            if (text.contains(".")) return
+            text = if (text.isEmpty()) "0." else "$text."
+            return
+        }
+        if (text.contains(".")) {
+            val decimals = text.substringAfter(".")
+            if (decimals.length >= 2) return
+        }
+        if (text.length >= 6) return
+        text = if (text == "0") ch else "$text$ch"
+    }
+
+    fun backspace() {
+        if (text.isNotEmpty()) text = text.dropLast(1)
+    }
+
+    TvOrientedDialog(onDismissRequest = onDismiss, dismissOnClickOutside = false) {
+        LaunchedEffect(Unit) {
+            for (attempt in 1..6) {
+                delay(if (attempt == 1) 80L else 80L)
+                if (firstKeyFocus.safeRequestFocus()) break
+            }
+        }
+        Surface(
+            color = DarkBackground,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.5.dp, CianTech.copy(alpha = 0.6f)),
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .widthIn(max = 360.dp)
+                .padding(12.dp)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.nativeKeyEvent.keyCode) {
+                        AndroidKeyEvent.KEYCODE_0, AndroidKeyEvent.KEYCODE_NUMPAD_0 -> { appendChar("0"); true }
+                        AndroidKeyEvent.KEYCODE_1, AndroidKeyEvent.KEYCODE_NUMPAD_1 -> { appendChar("1"); true }
+                        AndroidKeyEvent.KEYCODE_2, AndroidKeyEvent.KEYCODE_NUMPAD_2 -> { appendChar("2"); true }
+                        AndroidKeyEvent.KEYCODE_3, AndroidKeyEvent.KEYCODE_NUMPAD_3 -> { appendChar("3"); true }
+                        AndroidKeyEvent.KEYCODE_4, AndroidKeyEvent.KEYCODE_NUMPAD_4 -> { appendChar("4"); true }
+                        AndroidKeyEvent.KEYCODE_5, AndroidKeyEvent.KEYCODE_NUMPAD_5 -> { appendChar("5"); true }
+                        AndroidKeyEvent.KEYCODE_6, AndroidKeyEvent.KEYCODE_NUMPAD_6 -> { appendChar("6"); true }
+                        AndroidKeyEvent.KEYCODE_7, AndroidKeyEvent.KEYCODE_NUMPAD_7 -> { appendChar("7"); true }
+                        AndroidKeyEvent.KEYCODE_8, AndroidKeyEvent.KEYCODE_NUMPAD_8 -> { appendChar("8"); true }
+                        AndroidKeyEvent.KEYCODE_9, AndroidKeyEvent.KEYCODE_NUMPAD_9 -> { appendChar("9"); true }
+                        AndroidKeyEvent.KEYCODE_PERIOD, AndroidKeyEvent.KEYCODE_NUMPAD_DOT -> { appendChar("."); true }
+                        AndroidKeyEvent.KEYCODE_DEL -> { backspace(); true }
+                        else -> false
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TvBodyMeasureIcon(kind = measureKind, size = 22.dp)
+                    Text(
+                        text = title,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Pantalla digital del valor actual
+                Surface(
+                    color = Color(0xFF07101E),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, KynectiaLime.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = if (text.isBlank()) placeholder else text,
+                            color = if (text.isBlank()) TextSecondary.copy(alpha = 0.45f) else KynectiaLime,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = unit,
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                }
+
+                // Cuadrícula numérica 3x4 orientada con la app (D-Pad 100%)
+                val rows = listOf(
+                    listOf("7", "8", "9"),
+                    listOf("4", "5", "6"),
+                    listOf("1", "2", "3"),
+                    listOf(".", "0", "DEL")
+                )
+                rows.forEachIndexed { rIdx, rowKeys ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowKeys.forEachIndexed { cIdx, key ->
+                            var focused by remember { mutableStateOf(false) }
+                            val isFocusStart = rIdx == 1 && cIdx == 1 // Tecla "5" al centro
+                            Surface(
+                                onClick = {
+                                    if (key == "DEL") backspace() else appendChar(key)
+                                },
+                                color = if (focused) KynectiaLime else DarkSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (focused) 2.5.dp else 1.dp,
+                                    color = if (focused) Color.White else Color(0x33FFFFFF)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .then(if (isFocusStart) Modifier.focusRequester(firstKeyFocus) else Modifier)
+                                    .onFocusChanged { focused = it.isFocused }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (key == "DEL") {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                            contentDescription = "Borrar",
+                                            tint = if (focused) Color.Black else Color(0xFFFCA5A5),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = key,
+                                            color = if (focused) Color.Black else TextPrimary,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Acciones inferiores
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TvFocusablePillButton(
+                        label = "Cancelar",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvFocusablePillButton(
+                        label = "Limpiar",
+                        onClick = { text = "" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvFocusablePillButton(
+                        label = "Aplicar",
+                        selected = true,
+                        onClick = {
+                            if (text.isBlank()) {
+                                onApply(null)
+                            } else {
+                                val parsed = text.replace(',', '.').toDoubleOrNull()
+                                if (parsed != null && parsed in 1.0..350.0) {
+                                    onApply(round1(parsed))
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -1412,6 +1858,7 @@ private fun TvBodyProgressCalendarCard(
                                 val hasPhotos = dayEntries.any {
                                     !it.photo_front_url.isNullOrBlank() ||
                                         !it.photo_side_url.isNullOrBlank() ||
+                                        !it.photo_side_right_url.isNullOrBlank() ||
                                         !it.photo_back_url.isNullOrBlank()
                                 }
                                 var focused by remember(date) { mutableStateOf(false) }

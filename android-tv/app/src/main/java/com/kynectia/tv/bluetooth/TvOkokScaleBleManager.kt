@@ -87,7 +87,7 @@ object TvOkokScaleBleManager {
         val mac = prefs.getString(KEY_SCALE_MAC, null)
         val name = prefs.getString(KEY_SCALE_NAME, null)
         _pairedScale.value = if (!mac.isNullOrBlank()) {
-            TvPairedBleScale(macAddress = mac, name = name?.takeIf { it.isNotBlank() } ?: "Báscula OKOK")
+            TvPairedBleScale(macAddress = mac, name = name?.takeIf { it.isNotBlank() } ?: "Báscula Bluetooth")
         } else {
             null
         }
@@ -95,7 +95,7 @@ object TvOkokScaleBleManager {
 
     fun pairScale(context: Context, macAddress: String, name: String) {
         val normalizedMac = macAddress.uppercase()
-        val displayName = name.trim().ifBlank { "Báscula OKOK" }
+        val displayName = name.trim().ifBlank { "Báscula Bluetooth" }
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_SCALE_MAC, normalizedMac)
@@ -115,7 +115,7 @@ object TvOkokScaleBleManager {
 
     fun applyRemotePairedScale(context: Context, macAddress: String?, name: String?) {
         val normalizedMac = macAddress?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-        val normalizedName = name?.trim()?.takeIf { it.isNotBlank() } ?: "Báscula OKOK"
+        val normalizedName = name?.trim()?.takeIf { it.isNotBlank() } ?: "Báscula Bluetooth"
         val cur = _pairedScale.value
         if (normalizedMac == null) {
             if (cur != null) {
@@ -229,7 +229,7 @@ object TvOkokScaleBleManager {
                     ?: result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
             } catch (_: Exception) {
                 null
-            } ?: "Báscula OKOK (${deviceMac.takeLast(5)})"
+            } ?: "Báscula Bluetooth (${deviceMac.takeLast(5)})"
 
             val nowMs = System.currentTimeMillis()
             discoveredMap[deviceMac] = TvDiscoveredBleScale(

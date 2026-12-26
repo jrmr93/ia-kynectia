@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.kynectia.app.data.model.Exercise
 import com.kynectia.app.data.model.WorkoutSummaryResult
 import com.kynectia.app.data.repository.TrainingRepository
 import com.kynectia.app.data.tv.TvCastManager
@@ -24,6 +25,7 @@ import com.kynectia.app.ui.auth.LoginScreen
 import com.kynectia.app.ui.auth.OnboardingScreen
 import com.kynectia.app.ui.common.MobileUserDeactivatedOverlay
 import com.kynectia.app.ui.common.OfflineModeIndicator
+import com.kynectia.app.ui.exercises.ExerciseDetailDialog
 import com.kynectia.app.ui.main.MainScreen
 import com.kynectia.app.ui.player.WorkoutPlayerScreen
 import com.kynectia.app.ui.player.WorkoutPlayerViewModel
@@ -48,10 +50,27 @@ fun MainNavigation() {
     val isOffline by TrainingRepository.isOfflineOrFallback.collectAsState()
     val isUserDeactivated by TrainingRepository.isUserDeactivated.collectAsState()
     val pendingStartRoutineId by TvCastManager.pendingStartRoutineId.collectAsState()
+    val pendingShowExerciseId by TvCastManager.pendingShowExerciseId.collectAsState()
+    var remoteExerciseDetail by remember { mutableStateOf<Exercise?>(null) }
 
     // Comprobación inicial no bloqueante de conectividad con el servidor backend
     LaunchedEffect(Unit) {
         repository.checkServerConnection()
+    }
+
+    // Visualización remota de ejercicio solicitada (p. ej. desde Amazon Alexa)
+    LaunchedEffect(pendingShowExerciseId, isUserDeactivated) {
+        val exId = pendingShowExerciseId ?: return@LaunchedEffect
+        TvCastManager.consumePendingShowExerciseId()
+        if (isUserDeactivated || !sessionManager.isLoggedIn) return@LaunchedEffect
+        val match = try {
+            repository.getExercises().firstOrNull { it.id == exId }
+        } catch (_: Exception) {
+            null
+        }
+        if (match != null) {
+            remoteExerciseDetail = match
+        }
     }
 
     // Inicio automático de rutina solicitado de forma remota (p. ej. desde Amazon Alexa)
@@ -216,6 +235,14 @@ fun MainNavigation() {
                     }
                     backStack.add(Login)
                 }
+            )
+        }
+
+        // Ficha detallada del ejercicio abierta remotamente desde Alexa
+        remoteExerciseDetail?.let { ex ->
+            ExerciseDetailDialog(
+                exercise = ex,
+                onDismiss = { remoteExerciseDetail = null }
             )
         }
     }

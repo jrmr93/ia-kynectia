@@ -8,8 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +40,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private fun tvReminderCategoryIcon(cat: String): Pair<ImageVector, Color> = when (cat.lowercase(Locale.ROOT)) {
+    "weight" -> Icons.Default.MonitorWeight to Color(0xFF34D399)
+    "workout" -> Icons.Default.FitnessCenter to CianTech
+    "water" -> Icons.Default.WaterDrop to Color(0xFF38BDF8)
+    "nutrition" -> Icons.Default.Restaurant to Color(0xFFFBBF24)
+    "supplement" -> Icons.Default.Medication to Color(0xFFA78BFA)
+    else -> Icons.Default.NotificationsActive to KynectiaLime
+}
 
 private val TV_DAY_LABELS = listOf(1 to "L", 2 to "M", 3 to "X", 4 to "J", 5 to "V", 6 to "S", 7 to "D")
 private val TV_INTERVALS = listOf(30, 60, 90, 120, 180)
@@ -108,12 +117,8 @@ fun TvRemindersDialog(
         }
         Surface(
             color = DarkBackground,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.5.dp, Color(0x6600E5FF)),
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.9f)
-                .padding(10.dp)
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
             Column(
                 modifier = Modifier
@@ -138,7 +143,7 @@ fun TvRemindersDialog(
                             )
                         }
                     }
-                    TvPillBtn("Cerrar", selected = true, onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
+                    TvPillBtn("Cerrar", selected = true, icon = Icons.Default.Close, onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
                 }
 
                 // Plantillas rápidas
@@ -148,8 +153,11 @@ fun TvRemindersDialog(
                         TvReminderItem(title = "Tomar agua", description = "Bebe 1 vaso", category = "water", hour = 8, minute = 0, interval_minutes = 120, end_hour = 20, end_minute = 0, notify_on_tv = true),
                         TvReminderItem(title = "Entrenamiento", category = "workout", hour = 18, minute = 0, days_of_week = listOf(1, 2, 3, 4, 5), is_alarm_style = true, notify_on_tv = true)
                     ).forEach { tpl ->
+                        val (tplIcon, tplTint) = tvReminderCategoryIcon(tpl.category)
                         TvPillBtn(
                             label = "+ ${tpl.title}",
+                            icon = tplIcon,
+                            iconTint = tplTint,
                             onClick = {
                                 if (maxReminders != null && items.size >= maxReminders) {
                                     statusMsg = "Límite de $maxReminders recordatorio(s) alcanzado en ${subscription.planName}."
@@ -200,6 +208,16 @@ fun TvRemindersDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val (catIcon, catTint) = tvReminderCategoryIcon(item.category)
+                                    Surface(
+                                        color = catTint.copy(alpha = if (item.is_enabled) 0.2f else 0.08f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(catIcon, contentDescription = null, tint = if (item.is_enabled) catTint else TextMuted, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(
@@ -212,11 +230,21 @@ fun TvRemindersDialog(
                                             )
                                             if (item.notify_on_tv) {
                                                 Surface(shape = RoundedCornerShape(6.dp), color = CianTech.copy(alpha = 0.2f)) {
-                                                    Text("TV ON", color = CianTech, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Tv, contentDescription = null, tint = CianTech, modifier = Modifier.size(10.dp))
+                                                        Text("TV ON", color = CianTech, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                                    }
                                                 }
                                             }
                                             if (item.interval_minutes != null) {
-                                                Text("c/${item.interval_minutes}m", color = KynectiaLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Icon(Icons.Default.Repeat, contentDescription = null, tint = KynectiaLime, modifier = Modifier.size(11.dp))
+                                                    Text("c/${item.interval_minutes}m", color = KynectiaLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                         Text(item.title, color = if (item.is_enabled) TextPrimary else TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -229,6 +257,7 @@ fun TvRemindersDialog(
 
                                     TvPillBtn(
                                         label = if (item.is_enabled) "ON" else "OFF",
+                                        icon = if (item.is_enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                                         selected = item.is_enabled,
                                         onClick = {
                                             val uid = resolveUserId()
@@ -249,8 +278,8 @@ fun TvRemindersDialog(
                                             }
                                         }
                                     )
-                                    TvPillBtn("Editar", onClick = { editingItem = item })
-                                    TvPillBtn("Borrar", onClick = { pendingDelete = item })
+                                    TvPillBtn("Editar", icon = Icons.Default.Edit, onClick = { editingItem = item })
+                                    TvPillBtn("Borrar", icon = Icons.Default.DeleteOutline, onClick = { pendingDelete = item })
                                 }
                             }
                         }
@@ -570,10 +599,13 @@ private fun TvNativeTimePickerDialog(
 private fun TvPillBtn(
     label: String,
     selected: Boolean = false,
+    icon: ImageVector? = null,
+    iconTint: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
+    val textColor = if (focused || selected) Color.White else TextPrimary
     Surface(
         onClick = onClick,
         color = when {
@@ -589,8 +621,16 @@ private fun TvPillBtn(
         }),
         modifier = modifier.onFocusChanged { focused = it.isFocused }
     ) {
-        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Text(label, color = if (focused || selected) Color.White else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = if (focused) Color.White else (iconTint ?: textColor), modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(label, color = textColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
